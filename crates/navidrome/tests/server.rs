@@ -59,23 +59,31 @@ async fn api_key_and_range_reader_keep_reverse_proxy_path() {
         .respond_with(response(json!({"status":"ok"})))
         .mount(&server)
         .await;
+    // Force a jump beyond the read-ahead window, even on a fast loopback link.
+    const END: usize = 3 * 1024 * 1024;
     Mock::given(path("/prefix/rest/stream"))
-        .and(header("Range", "bytes=7-"))
+        .and(header("Range", format!("bytes={}-", END - 3)))
         .respond_with(
             ResponseTemplate::new(206)
-                .insert_header("Content-Range", "bytes 7-9/10")
+                .insert_header(
+                    "Content-Range",
+                    format!("bytes {}-{}/{END}", END - 3, END - 1),
+                )
                 .set_body_raw(b"789".to_vec(), "audio/flac"),
         )
         .expect(1)
         .mount(&server)
         .await;
+    let mut body = vec![0; END];
+    body[..3].copy_from_slice(b"012");
+    body[END - 3..].copy_from_slice(b"789");
     Mock::given(path("/prefix/rest/stream"))
         .and(query_param("id", "a:b"))
         .and(query_param("apiKey", "k&k"))
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("Accept-Ranges", "bytes")
-                .set_body_bytes(b"0123456789".to_vec()),
+                .set_body_bytes(body),
         )
         .mount(&server)
         .await;

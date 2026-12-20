@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MiniPlayer: View {
     @EnvironmentObject private var model: MusicModel
@@ -79,7 +80,7 @@ struct PlayerSheet: View {
                             Text(track.artist).font(.headline).foregroundStyle(.secondary)
                         }
                         .multilineTextAlignment(.center)
-                        PlaybackPosition(track: track).id(view.current)
+                        PlaybackPosition(track: track).id(track.id).id(view.current)
                         HStack(spacing: 0) {
                             TransportButton("Shuffle", "shuffle", .shuffle, selected: view.shuffled)
                             Spacer(minLength: 0)
@@ -123,25 +124,19 @@ struct PlayerSheet: View {
 
 private struct PlaybackPosition: View {
     @EnvironmentObject private var model: MusicModel
-    @State private var draft: Double?
+    @State private var preview: UInt32?
     let track: TrackView
 
     var body: some View {
-        let end = max(1, Double(track.duration) * 1000)
         TimelineView(.animation(minimumInterval: 0.25, paused: !model.state.playing)) { _ in
-            let elapsed = draft ?? min(end, Double(model.session.positionMs()))
+            let position = model.session.positionMs()
             VStack(spacing: 2) {
-                Slider(value: Binding(get: { elapsed }, set: { draft = $0 }), in: 0...end) { editing in
-                    if !editing, let target = draft {
-                        model.send(.seek(ms: UInt32(min(target, Double(UInt32.max)))))
-                        draft = nil
-                    }
+                SeekBar(position: position, duration: track.duration, preview: $preview) { target in
+                    model.send(.seek(ms: target))
                 }
-                .disabled(track.duration == 0)
-                .accessibilityLabel("Playback position")
-                .accessibilityValue(timeLabel(UInt32(elapsed / 1000)))
+                .frame(height: 44)
                 HStack {
-                    Text(timeLabel(UInt32(elapsed / 1000)))
+                    Text(timeLabel(min(track.duration, (preview ?? position) / 1000)))
                     Spacer()
                     if model.session.buffering() { Text("Buffering…") }
                     Spacer()
@@ -149,6 +144,77 @@ private struct PlaybackPosition: View {
                 }
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
+        }
+        .onDisappear { preview = nil }
+    }
+}
+
+// UISlider delivers the final value for both direct touches and VoiceOver.
+// Only the elapsed label previews a drag. The thumb follows the audio clock
+// whenever UIKit is no longer tracking, even if a touch was cancelled.
+private struct SeekBar: UIViewRepresentable {
+    let position: UInt32
+    let duration: UInt32
+    @Binding var preview: UInt32?
+    let seek: (UInt32) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UISlider {
+        let slider = UISlider()
+        let owner = context.coordinator
+        slider.isContinuous = false
+        slider.accessibilityLabel = "Playback position"
+        slider.addTarget(owner, action: #selector(Coordinator.changed), for: .valueChanged)
+        slider.addTarget(owner, action: #selector(Coordinator.dragged), for: [.touchDragInside, .touchDragOutside])
+        slider.addTarget(owner, action: #selector(Coordinator.ended), for: [.touchCancel, .touchUpInside, .touchUpOutside])
+        let tap = UITapGestureRecognizer(target: owner, action: #selector(Coordinator.tapped))
+        tap.delegate = owner
+        slider.addGestureRecognizer(tap)
+        return slider
+    }
+
+    func updateUIView(_ slider: UISlider, context: Context) {
+        context.coordinator.bar = self
+        slider.isEnabled = duration > 0
+        guard !slider.isTracking else { return }
+        slider.maximumValue = max(1, Float(duration) * 1000)
+        slider.value = min(slider.maximumValue, Float(position))
+        slider.accessibilityValue = timeLabel(min(duration, position / 1000))
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var bar: SeekBar
+        init(_ bar: SeekBar) { self.bar = bar }
+
+        private func milliseconds(_ slider: UISlider) -> UInt32 {
+            UInt32(clamping: Int64(slider.value.rounded()))
+        }
+
+        @objc func dragged(_ slider: UISlider) { bar.preview = milliseconds(slider) }
+        @objc func ended() { bar.preview = nil }
+        @objc func changed(_ slider: UISlider) {
+            bar.preview = nil
+            bar.seek(milliseconds(slider))
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let slider = gesture.view as? UISlider, slider.isEnabled else { return false }
+            let track = slider.trackRect(forBounds: slider.bounds)
+            let thumb = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: slider.value)
+            return !thumb.contains(touch.location(in: slider))
+        }
+
+        @objc func tapped(_ tap: UITapGestureRecognizer) {
+            guard let slider = tap.view as? UISlider, slider.isEnabled else { return }
+            let track = slider.trackRect(forBounds: slider.bounds)
+            let start = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: 0).midX
+            let end = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: slider.maximumValue).midX
+            guard end != start else { return }
+            let fraction = (tap.location(in: slider).x - start) / (end - start)
+            slider.value = Float(min(1, max(0, fraction))) * slider.maximumValue
+            changed(slider)
         }
     }
 }

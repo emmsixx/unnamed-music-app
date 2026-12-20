@@ -26,12 +26,17 @@ cargo run --release --locked -p music-desktop
 
 Omit `--release` for faster development builds. The first build compiles GPUI and the audio codecs.
 
+### Windows download from GitHub Actions
+
+Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/actions/workflows/windows.yml) and choose **Run workflow** on `main`, or run `gh workflow run windows.yml --ref main`. After the Windows seek tests and release build pass, download `UnnamedMusic-windows-x86_64.exe` from the run summary. This is an unsigned x64 application. When testing alongside iPhone, choose the same commit in both run summaries.
+
 ## Connect and listen
 
 1. Enter the Navidrome base address, including any reverse-proxy path, such as `https://music.example.com/navidrome`. Use the final address without `/rest`, a query, or embedded credentials. The client rejects redirects. Use trusted HTTPS because plain HTTP exposes traffic to the network.
 2. Choose **Password** or **API key**. The latter requires a server that accepts OpenSubsonic API keys. A regular listener account is enough. If the OS credential store is unavailable, the connection lasts for this session.
 3. Open a recently added album or search the library. Play an album, pick an individual track or add it to the queue. The app restores the queue, position, repeat, shuffle and speed paused on the next connection to that account.
 4. Use **HT** for 0.75×, **1×** to reset, or **DT** for 1.50×. Adjust from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. The seek bar stays in the track's original time.
+5. Drag the seek bar and release to jump. On iPhone you can also tap the bar. While paused, only the last position you choose loads when you press **Play**. If the jump fails before audio starts, the player pauses at the last point you heard.
 
 The core streams originals and can ask Navidrome for MP3 when it cannot decode a format. It buffers up to 2 MiB of encoded audio in memory ahead of decoding, so speed changes stay responsive. SQLite stores account-specific metadata and player state.
 
@@ -95,6 +100,8 @@ Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, 
 
 For stuttering, look for `audio  underruns` (the cumulative count of times audio ran out). A `navidrome.stream.retry` entry identifies the reason for reconnecting. A subsequent `resumed_at_ms` marks the first audio received after a retry. `retries_restored_at_ms` means sustained playback restored both retries. `stream_failed_at_ms` marks a stop. Positions are milliseconds into the original song. Check the nearby service name and error type to distinguish a timeout, HTTP status, dropped response or rejected range from a decoder or output failure. Lidarr and MusicBrainz have separate entries.
 
+For jumps, look for `audio.seek`. A slider sends `requested_ms` and the iPhone's system controls send `remote_requested_ms`. A stream can open before the device renders any samples. After two seconds without output, `waiting_at_ms` records the target. `rendered_at_ms` confirms where output reached on the new stream and `latency_ms` gives the approximate wait. `superseded_ms` means a newer action replaced the jump. On failure, check `failed_at_ms`, `restored_ms` and the adjacent error.
+
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -103,6 +110,8 @@ python3 scripts/test_package.py
 ```
 
 The default tests use synthetic audio and local HTTP fixtures. The speed test checks pitch and source time at all 151 rates while a single stream stays open. Run just that test with `cargo test --locked -p music-core all_speed_steps`.
+
+Run `cargo test --locked -p music-core tests::seeking` to verify the pitches actually rendered at different positions, including backward seeks, repeated changes while paused, replacement of a stalled seek and a proxy ignoring a byte range.
 
 To exercise a disposable loopback Navidrome server, set `MUSIC_TEST_URL` to its `http://127.0.0.1:PORT` base address, then provide `MUSIC_TEST_KEY` or both `MUSIC_TEST_USER` and `MUSIC_TEST_PASSWORD` via the environment. Use a library with audible tracks and artwork. Run `cargo test --locked -p music-core local_navidrome_playback -- --ignored --nocapture`. Never put credentials in source control.
 

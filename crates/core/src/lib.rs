@@ -131,6 +131,7 @@ pub enum Command {
     PlayQueue(usize),
     Transport(Transport),
     Seek(u32),
+    RemoteSeek(u32),
     Speed(u16),
     Device(DeviceEvent),
     DismissError,

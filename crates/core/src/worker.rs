@@ -1,11 +1,12 @@
 use crate::{
     Command, Credentials, DeviceEvent, Journal, Queue, SharedView, Snapshot, Track,
+    playback::{PendingSeek, PlaybackEvent},
     session::{Login, SavedSession, Vault},
 };
 use music_audio::{Engine, NORMAL};
 use music_discovery::Catalog;
 use music_lidarr::Lidarr;
-use music_navidrome::{Navidrome, StreamEvent};
+use music_navidrome::Navidrome;
 use music_storage::Store;
 use std::{
     collections::{HashMap, HashSet},
@@ -23,7 +24,7 @@ pub(super) enum Event {
     Command(Command),
     TrackArtwork(Arc<[Track]>, usize),
     Apply(u64, Box<dyn FnOnce(&mut Worker) + Send>),
-    Stream(u64, StreamEvent),
+    Playback(u64, PlaybackEvent),
     Checkpoint(tokio::sync::oneshot::Sender<()>),
     Shutdown,
 }
@@ -47,6 +48,7 @@ pub(super) struct Worker {
     pub detail_task: Option<JoinHandle<()>>,
     pub discover_task: Option<JoinHandle<()>>,
     pub play_task: Option<JoinHandle<()>>,
+    pub pending_seek: Option<PendingSeek>,
     pub playlist_read: Option<JoinHandle<()>>,
     pub playlist_write: Option<JoinHandle<()>>,
     pub playlist_epoch: u64,
@@ -106,6 +108,7 @@ impl Worker {
             detail_task: None,
             discover_task: None,
             play_task: None,
+            pending_seek: None,
             playlist_read: None,
             playlist_write: None,
             playlist_epoch: 0,
@@ -150,11 +153,11 @@ impl Worker {
         self.view.send_replace(Arc::new(self.snapshot.clone()));
     }
 
-    pub fn stream_reporter(&self) -> impl Fn(StreamEvent) + Clone + Send + Sync + 'static {
+    pub fn playback_reporter(&self) -> impl Fn(PlaybackEvent) + Clone + Send + Sync + 'static {
         let tx = self.tx.clone();
         let generation = self.playback_epoch;
         move |event| {
-            let _ = tx.send(Event::Stream(generation, event));
+            let _ = tx.send(Event::Playback(generation, event));
         }
     }
     pub fn error(&mut self, message: impl ToString) {
@@ -211,30 +214,18 @@ impl Worker {
                     apply(&mut self);
                     self.publish();
                 }
-                Ok(Event::Stream(generation, event)) if generation == self.playback_epoch => {
-                    match event {
-                        StreamEvent::Retrying(err) => {
-                            self.journal.network("navidrome.stream.retry", err)
-                        }
-                        StreamEvent::Resumed => self.journal.record(
-                            "navidrome.stream",
-                            "resumed_at_ms",
-                            self.engine.position_ms().into(),
-                        ),
-                        StreamEvent::RetriesRestored => self.journal.record(
-                            "navidrome.stream",
-                            "retries_restored_at_ms",
-                            self.engine.position_ms().into(),
-                        ),
-                    }
+                Ok(Event::Playback(generation, event)) if generation == self.playback_epoch => {
+                    self.playback_event(event);
                 }
                 Ok(Event::Checkpoint(ack)) => {
+                    self.observe_seek();
                     self.save_playback();
                     let _ = ack.send(());
                 }
                 Ok(Event::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 _ => {}
             }
+            self.observe_seek();
             if self.snapshot.playing && self.engine.finished() {
                 self.advance(true);
                 self.publish();
@@ -324,11 +315,12 @@ impl Worker {
             Command::Enqueue(id) => self.play_track(&id, true),
             Command::PlayQueue(index) => {
                 if self.queue.select(index) {
-                    self.play_from(0, true);
+                    self.play_from(0);
                 }
             }
             Command::Transport(action) => self.transport(action),
-            Command::Seek(position) => self.seek(position),
+            Command::Seek(position) => self.seek(position, false),
+            Command::RemoteSeek(position) => self.seek(position, true),
             Command::Speed(rate) => {
                 self.engine.set_speed(rate);
                 self.snapshot.speed = self.engine.speed();
@@ -421,6 +413,7 @@ impl Worker {
     }
 
     fn sign_out(&mut self) {
+        self.supersede_seek();
         self.save_playback();
         self.epoch += 1;
         self.playback_epoch += 1;

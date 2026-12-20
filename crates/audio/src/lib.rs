@@ -20,6 +20,8 @@ pub enum Error {
     Unsupported,
     #[error("The audio stream ended unexpectedly. Try playing it again.")]
     Stream,
+    #[error("This position is outside the available audio. Try an earlier point in the track.")]
+    Seek,
     #[error("Could not convert audio to the output format.")]
     Resample,
     #[error("Playback was superseded.")]
@@ -137,12 +139,15 @@ impl Engine {
             && !self.finished()
     }
     pub fn position_ms(&self) -> u32 {
+        self.rendered_position_ms()
+            .unwrap_or_else(|| self.clock.start_ms.load(Relaxed))
+    }
+
+    /// The requested position is visible immediately. Only the device's
+    /// first rendered frames can confirm the current generation has started.
+    pub fn rendered_position_ms(&self) -> Option<u32> {
         let stamp = self.clock.rendered.load(Acquire);
-        if (stamp >> 32) as u32 == self.clock.generation.load(Acquire) {
-            stamp as u32
-        } else {
-            self.clock.start_ms.load(Relaxed)
-        }
+        ((stamp >> 32) as u32 == self.clock.generation.load(Acquire)).then_some(stamp as u32)
     }
 }
 
@@ -306,6 +311,7 @@ mod tests {
         let prior = engine.begin(0, true);
         prior.send(&[0.9; 800], NORMAL).unwrap();
         let current = engine.begin(30_000, true);
+        assert_eq!(engine.rendered_position_ms(), None);
         current.send(&[0.25; 240], MAX).unwrap();
         assert_eq!(
             output.render(480, |_, l, r| assert_eq!((l, r), (0., 0.))),
@@ -319,6 +325,7 @@ mod tests {
             480
         );
         assert_eq!(engine.position_ms(), 30_020);
+        assert_eq!(engine.rendered_position_ms(), Some(30_020));
         current.send(&[0.5; 96], NORMAL).unwrap();
         current.send(&[0., 0.], 0).unwrap();
         assert_eq!(output.render(480, |_, _, _| {}), 48);

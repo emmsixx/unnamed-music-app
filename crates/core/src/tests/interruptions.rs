@@ -47,7 +47,7 @@ async fn range_request(
     duration: u32,
 ) -> (TcpStream, usize, String) {
     let (socket, range) = next_stream(listener, duration).await;
-    // The format probe also reads the tail for tags, then seeks back.
+    // Serve both the initial request and verified range resumes.
     let (offset, headers) = if let Some(range) = range {
         let offset: usize = range
             .strip_prefix("bytes=")

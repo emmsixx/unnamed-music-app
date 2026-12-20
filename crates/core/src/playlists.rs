@@ -166,7 +166,7 @@ impl Worker {
         self.queue.replace(list.tracks.to_vec(), index);
         self.queue.playlist_id = Some(id.to_owned());
         self.sync_queue();
-        self.play_from(0, true);
+        self.play_from(0);
     }
 
     fn playlist_error(&mut self, error: PlaylistError) {

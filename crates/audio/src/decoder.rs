@@ -55,6 +55,16 @@ impl Voice {
             len: length,
         };
         let stream = MediaSourceStream::new(Box::new(source), Default::default());
+        self.decode_stream(stream, extension, seek_ms, length.is_some())
+    }
+
+    fn decode_stream(
+        &self,
+        stream: MediaSourceStream<'static>,
+        extension: &str,
+        seek_ms: u32,
+        allow_seek: bool,
+    ) -> Result<(), Error> {
         let mut hint = Hint::new();
         if !extension.is_empty() {
             hint.with_extension(extension);
@@ -76,7 +86,7 @@ impl Voice {
         let (id, time_base) = (track.id, track.time_base);
         let mut discard_seconds = f64::from(seek_ms) / 1000.;
         if seek_ms > 0
-            && length.is_some()
+            && allow_seek
             && let Some(base) = time_base
         {
             let to = SeekTo::Time {
@@ -90,7 +100,13 @@ impl Voice {
                     .max(0.);
                     decoder.reset();
                 }
-                Err(symphonia::core::errors::Error::SeekError(_)) => {}
+                Err(symphonia::core::errors::Error::SeekError(_)) => {
+                    // A failed index search can leave the demuxer anywhere,
+                    // including EOF. Only discard from a known starting point.
+                    let mut stream = format.into_inner();
+                    stream.seek(SeekFrom::Start(0)).map_err(|_| Error::Stream)?;
+                    return self.decode_stream(stream, extension, seek_ms, false);
+                }
                 Err(_) => return Err(Error::Stream),
             }
         }
@@ -148,6 +164,12 @@ impl Voice {
         if !self.active() {
             return Err(Error::Cancelled);
         }
-        converter.ok_or(Error::Unsupported)?.finish()
+        // Exhausting a valid track while positioning is not a codec failure.
+        let empty = if seek_ms > 0 {
+            Error::Seek
+        } else {
+            Error::Unsupported
+        };
+        converter.ok_or(empty)?.finish()
     }
 }

@@ -179,7 +179,7 @@ final class AudioHost: NSObject {
                 event.positionTime.isFinite
             else { return .commandFailed }
             let ms = max(0, min(event.positionTime * 1000, Double(UInt32.max)))
-            session.send(action: .seek(ms: UInt32(ms)))
+            session.send(action: .remoteSeek(ms: UInt32(ms)))
             return .success
         }
         remotes.append((seek, token))

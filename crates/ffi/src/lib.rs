@@ -161,6 +161,9 @@ pub enum Action {
     Seek {
         ms: u32,
     },
+    RemoteSeek {
+        ms: u32,
+    },
     Speed {
         rate: u16,
     },
@@ -236,6 +239,7 @@ impl From<Action> for Command {
             Action::Shuffle => Self::Transport(Transport::Shuffle),
             Action::Repeat => Self::Transport(Transport::Repeat),
             Action::Seek { ms } => Self::Seek(ms),
+            Action::RemoteSeek { ms } => Self::RemoteSeek(ms),
             Action::Speed { rate } => Self::Speed(rate),
             Action::Library { query } => Self::Library(query),
             Action::More => Self::More,

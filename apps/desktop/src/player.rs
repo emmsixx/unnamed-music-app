@@ -47,7 +47,8 @@ impl Player {
             }
         });
         let s2 = cx.subscribe(&seek, |this: &mut Self, _, ev: &SliderEvent, cx| {
-            let Some(track) = this.state.now_playing() else {
+            let Some(track) = this.state.now_playing().filter(|t| t.duration > 0) else {
+                this.scrubbing = false;
                 return;
             };
             match ev {
@@ -56,7 +57,7 @@ impl Player {
                     this.position = (f * track.duration as f32 * 1000.) as u32;
                     cx.notify();
                 }
-                SliderEvent::Release(SliderValue::Single(f)) => {
+                SliderEvent::Release(SliderValue::Single(f)) if this.scrubbing => {
                     this.scrubbing = false;
                     this.client
                         .send(Command::Seek((f * track.duration as f32 * 1000.) as u32));
@@ -76,6 +77,12 @@ impl Player {
     }
 
     pub fn update(&mut self, state: Arc<Snapshot>, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.is_window_active()
+            || self.state.current != state.current
+            || self.state.now_playing().map(|t| &t.id) != state.now_playing().map(|t| &t.id)
+        {
+            self.scrubbing = false;
+        }
         if self.state.speed != state.speed {
             self.speed
                 .update(cx, |s, cx| s.set_value(state.speed as f32, window, cx));
@@ -218,7 +225,7 @@ impl Render for Player {
             .child(
                 div().flex_1().child(
                     Slider::new(&self.seek)
-                        .disabled(track.is_none())
+                        .disabled(track.is_none_or(|t| t.duration == 0))
                         .accessibility_label("Seek"),
                 ),
             )

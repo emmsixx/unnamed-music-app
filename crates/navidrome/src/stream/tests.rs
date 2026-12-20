@@ -2,7 +2,7 @@ use super::*;
 use crate::{Capabilities, Credentials};
 use std::sync::atomic::AtomicU32;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
     task::JoinHandle,
 };
@@ -112,6 +112,72 @@ async fn drain(mut stream: Stream) -> (Vec<u8>, io::Result<usize>) {
     })
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn length_probes_and_buffered_frame_searches_share_one_response() {
+    let (nav, task) = server(vec![reply(
+        "200 OK",
+        10,
+        "Accept-Ranges: bytes\r\n",
+        b"0123456789",
+    )])
+    .await;
+    let mut stream = nav.stream("a", false, 0).await.unwrap();
+    assert_eq!(task.await.unwrap().len(), 1);
+    // The server is gone. Read through the end, then search the retained bytes.
+    tokio::task::spawn_blocking(move || {
+        let mut all = [0; 10];
+        stream.read_exact(&mut all).unwrap();
+        assert_eq!(&all, b"0123456789");
+        assert_eq!(stream.seek(SeekFrom::End(0)).unwrap(), 10);
+        let mut buf = [0; 2];
+        for offset in [2, 7, 0, 4, 1] {
+            stream.seek(SeekFrom::Start(offset as u64)).unwrap();
+            stream.read_exact(&mut buf).unwrap();
+            assert_eq!(buf, all[offset..offset + 2]);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn read_ahead_evicts_only_consumed_bytes_and_wraps_without_gaps() {
+    let base = 7_000_000_000;
+    let (mut reader, mut writer) = window::channel(base);
+    let data = vec![42; BUFFER_BYTES];
+    writer.write(&data).await.unwrap();
+    let mut buf = [0; 4];
+    assert_eq!(reader.read(base + 10, &mut buf).await, Some(4));
+    assert_eq!(reader.read(base, &mut buf).await, Some(4));
+    writer.write(b"abcd").await.unwrap();
+    assert_eq!(reader.read(base + 3, &mut buf).await, None);
+    assert_eq!(reader.read(base + 4, &mut buf).await, Some(4));
+    assert_eq!(buf, [42; 4]);
+    let end = base + BUFFER_BYTES as u64;
+    assert_eq!(reader.read(end + 4, &mut buf).await, None);
+    assert_eq!(reader.read(end - 2, &mut buf).await, Some(2));
+    assert_eq!(reader.read(end, &mut buf).await, Some(4));
+    assert_eq!(&buf, b"abcd");
+    drop(writer);
+    assert_eq!(reader.read(end + 4, &mut buf).await, Some(0));
+}
+
+#[tokio::test]
+async fn full_window_blocks_the_writer_until_the_decoder_advances_or_exits() {
+    let (mut reader, mut writer) = window::channel(0);
+    writer.write(&vec![0; BUFFER_BYTES]).await.unwrap();
+    let mut task = tokio::spawn(async move { writer.write(b"xy").await });
+    let mut buf = [0; 1];
+    assert_eq!(reader.read(0, &mut buf).await, Some(1));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(25), &mut task)
+            .await
+            .is_err()
+    );
+    drop(reader);
+    assert_eq!(task.await.unwrap(), Err(Error::Interrupted));
 }
 
 #[tokio::test]

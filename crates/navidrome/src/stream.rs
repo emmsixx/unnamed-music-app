@@ -9,15 +9,11 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt, DuplexStream},
-    runtime::Handle,
-    sync::watch,
-    task::JoinHandle,
-};
+use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 
 #[cfg(test)]
 mod tests;
+mod window;
 
 // Ahead of decoding and rate conversion, so changing speed stays responsive.
 // Backpressure limits memory even for a long track or an indefinitely paused player.
@@ -73,7 +69,7 @@ impl Drop for StreamGuard {
 }
 
 struct ReadAhead {
-    input: DuplexStream,
+    input: window::Reader,
     task: JoinHandle<Result<(), Error>>,
 }
 
@@ -259,7 +255,7 @@ impl Resource {
         offset: u64,
         response: Option<Response>,
     ) -> ReadAhead {
-        let (input, output) = tokio::io::duplex(BUFFER_BYTES);
+        let (input, output) = window::channel(offset);
         let source = self.clone();
         let mut cancelled = self.cancelled.subscribe();
         let task = runtime.spawn(async move {
@@ -299,7 +295,7 @@ impl Resource {
         &self,
         mut offset: u64,
         response: Option<Response>,
-        mut out: DuplexStream,
+        mut out: window::Writer,
     ) -> Result<(), Error> {
         let mut retrying = response.is_some() && self.retries.load(Relaxed) != 0;
         let mut baseline = None;
@@ -333,9 +329,7 @@ impl Resource {
                             {
                                 return Err(Error::Range);
                             }
-                            out.write_all(&bytes)
-                                .await
-                                .map_err(|_| Error::Interrupted)?;
+                            out.write(&bytes).await?;
                             offset += bytes.len() as u64;
                             self.note_progress(&mut baseline, offset);
                             if retrying {
@@ -395,10 +389,20 @@ impl Read for Stream {
         if let Some(&err) = self.source.failure.get() {
             return Err(io::Error::other(err));
         }
-        let reader = self
-            .reader
-            .get_or_insert_with(|| self.source.start(&self.runtime, self.cursor, None));
-        let count = self.runtime.block_on(reader.input.read(output))?;
+        // Resolve seeks on the first actual read. Length probes often
+        // seek to EOF and back without reading anything there.
+        let count = loop {
+            let reader = self
+                .reader
+                .get_or_insert_with(|| self.source.start(&self.runtime, self.cursor, None));
+            if let Some(n) = self
+                .runtime
+                .block_on(reader.input.read(self.cursor, output))
+            {
+                break n;
+            }
+            self.reader = None;
+        };
         if count == 0 {
             let mut reader = self.reader.take().expect("active reader");
             let result = self
@@ -430,7 +434,6 @@ impl Seek for Stream {
             if self.byte_len().is_none() {
                 return Err(io::ErrorKind::Unsupported.into());
             }
-            self.reader = None;
             self.eof = false;
             self.cursor = next;
         }

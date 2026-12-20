@@ -5,6 +5,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::*};
 
 mod interruptions;
 mod playlists;
+mod seeking;
 
 fn wave(hz: u32, seconds: u32) -> Vec<u8> {
     let len = 48000 * seconds * 2;
