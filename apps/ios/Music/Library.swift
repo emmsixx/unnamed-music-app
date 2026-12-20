@@ -3,19 +3,20 @@ import SwiftUI
 
 struct AlbumImage: View {
     let path: String?
+    var maxPixelSize = 640
     @State private var image: UIImage?
     @State private var loadedPath: String?
 
     // The core has already cached the authenticated response. Downsample off
     // the main actor and give system metadata the same local artwork.
-    nonisolated static func load(_ path: String) async -> UIImage? {
+    nonisolated static func load(_ path: String, maxPixelSize: Int = 640) async -> UIImage? {
         await Task.detached(priority: .userInitiated) {
             let url = URL(fileURLWithPath: path) as CFURL
             guard let source = CGImageSourceCreateWithURL(url, nil) else { return nil as UIImage? }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 640,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
                 kCGImageSourceShouldCacheImmediately: true,
             ]
             guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
@@ -43,7 +44,7 @@ struct AlbumImage: View {
                     return
                 }
                 guard loadedPath != path else { return }
-                let next = await Self.load(path)
+                let next = await Self.load(path, maxPixelSize: maxPixelSize)
                 guard !Task.isCancelled else { return }
                 image = next
                 loadedPath = path
@@ -57,6 +58,7 @@ struct LibraryView: View {
 
     var body: some View {
         let view = model.state
+        let resultCount = Int(view.results.count())
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 HStack {
@@ -64,7 +66,7 @@ struct LibraryView: View {
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     if view.busy && view.detail == nil { ProgressView() }
                 }
-                if !view.busy && view.albums.isEmpty && view.results.isEmpty {
+                if !view.busy && view.albums.isEmpty && resultCount == 0 {
                     if view.query.isEmpty {
                         ContentUnavailableView(
                             "No albums found", systemImage: "music.note.list",
@@ -99,10 +101,10 @@ struct LibraryView: View {
                     Button("Load more albums") { model.send(.more) }
                         .frame(maxWidth: .infinity, minHeight: 44).disabled(view.busy)
                 }
-                if !view.results.isEmpty {
+                if resultCount > 0 {
                     Text("Songs").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    ForEach(view.results, id: \.id) { track in
-                        SongRow(track: track, displayAlbum: true)
+                    ForEach(0..<resultCount, id: \.self) { index in
+                        IndexedSongRow(songs: view.results, index: index, source: .search)
                     }
                 }
             }
@@ -118,6 +120,27 @@ struct LibraryView: View {
             if value.isEmpty { model.send(.library(query: "")) }
         }
         .refreshable { model.send(.library(query: model.term)) }
+    }
+}
+
+struct CollectionPlayButton: View {
+    let label: LocalizedStringKey
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "play.fill")
+                Text("Play")
+            }
+            .font(.headline)
+            .frame(minWidth: 112, minHeight: 26)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .accessibilityLabel(label)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 
@@ -145,13 +168,9 @@ struct AlbumDetail: View {
                         Text(String(year)).font(.subheadline).foregroundStyle(.secondary)
                     }
                     if let first = view.tracks.first {
-                        Button {
+                        CollectionPlayButton(label: "Play album") {
                             model.send(.playTrack(id: first.id))
-                        } label: {
-                            Label("Play album", systemImage: "play.fill")
-                                .frame(maxWidth: .infinity, minHeight: 32)
                         }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
                     } else if view.busy {
                         ProgressView()
                     } else {
@@ -170,7 +189,8 @@ struct AlbumDetail: View {
 }
 
 enum SongSource {
-    case library
+    case album
+    case search
     case queue(Int)
     case playlist(PlaylistView, Int)
 }
@@ -178,24 +198,46 @@ enum SongSource {
 // Keep row lookup inside the lazy child. A long queue or playlist only
 // needs to bridge the visible songs, even when speed or artwork changes.
 struct IndexedSongRow: View {
+    @EnvironmentObject private var model: MusicModel
     let songs: TrackList
     let index: Int
     let source: SongSource
 
     var body: some View {
         if let track = songs.at(index: UInt32(index)) {
-            SongRow(track: track, displayAlbum: true, source: source)
+            SongRow(track: track, source: source)
+                .alignmentGuide(.listRowSeparatorLeading) { _ in SongRow.coverSize + SongRow.textSpacing }
+                .task(id: track.id) {
+                    guard track.cover == nil, !Task.isCancelled else { return }
+                    model.session.requestTrackArtwork(songs: songs, index: UInt32(index))
+                }
         }
     }
 }
 
 struct SongRow: View {
+    nonisolated static let coverSize: CGFloat = 48
+    nonisolated static let textSpacing: CGFloat = 12
+
     @EnvironmentObject private var model: MusicModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var adding = false
     @State private var removing = false
     let track: TrackView
-    var displayAlbum = false
-    var source = SongSource.library
+    var source = SongSource.album
+
+    private var subtitle: String {
+        if track.artist.isEmpty { return track.album }
+        switch source {
+        case .album, .playlist: return track.artist
+        case .search, .queue: return track.album.isEmpty ? track.artist : "\(track.artist) · \(track.album)"
+        }
+    }
+
+    private var duration: some View {
+        Text(timeLabel(track.duration)).font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary).fixedSize()
+    }
 
     private var songLabel: String {
         if case .playlist(_, let index) = source {
@@ -208,7 +250,33 @@ struct SongRow: View {
         switch source {
         case .queue(let index): return UInt32(index) == model.state.current
         case .playlist(_, let index): return UInt32(index) == model.state.playlists.current
-        case .library: return model.state.nowPlaying?.id == track.id
+        case .album, .search: return model.state.nowPlaying?.id == track.id
+        }
+    }
+
+    @ViewBuilder
+    private var leadingContent: some View {
+        if case .album = source {
+            if current {
+                Image(systemName: "waveform").foregroundStyle(.tint)
+                    .frame(width: 28).accessibilityLabel("Current track")
+            } else if let number = track.number {
+                Text(String(number)).font(.subheadline).foregroundStyle(.secondary)
+                    .monospacedDigit().frame(minWidth: 28)
+            }
+        } else {
+            AlbumImage(path: track.cover, maxPixelSize: 144)
+                .frame(width: Self.coverSize, height: Self.coverSize)
+                .overlay {
+                    if current {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(.black.opacity(0.52))
+                            .overlay {
+                                Image(systemName: "waveform").font(.title3.weight(.semibold))
+                                    .foregroundStyle(.white).accessibilityLabel("Current track")
+                            }
+                    }
+                }
         }
     }
 
@@ -219,30 +287,28 @@ struct SongRow: View {
                 case .queue(let index): model.send(.playQueue(index: UInt32(index)))
                 case .playlist(let playlist, let index):
                     model.send(.playPlaylist(id: playlist.id, index: UInt32(index)))
-                case .library: model.send(.playTrack(id: track.id))
+                case .album, .search: model.send(.playTrack(id: track.id))
                 }
             } label: {
-                HStack(spacing: 10) {
-                    if current {
-                        Image(systemName: "waveform").foregroundStyle(.tint)
-                            .frame(width: 28).accessibilityLabel("Current track")
-                    } else if !displayAlbum, let number = track.number {
-                        Text(String(number)).font(.subheadline).foregroundStyle(.secondary)
-                            .monospacedDigit().frame(minWidth: 28)
-                    }
+                HStack(spacing: Self.textSpacing) {
+                    leadingContent
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(track.title).font(.body).foregroundColor(current ? .accentColor : .primary)
-                            .lineLimit(2)
-                        Text(displayAlbum && !track.album.isEmpty ? "\(track.artist) · \(track.album)" : track.artist)
-                            .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(track.title).font(.body.weight(.medium))
+                            .foregroundColor(current ? .accentColor : .primary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        if !subtitle.isEmpty {
+                            Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                        }
+                        if typeSize.isAccessibilitySize { duration }
                     }
-                    Spacer(minLength: 4)
-                    Text(timeLabel(track.duration)).font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !typeSize.isAccessibilitySize { duration }
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(current ? .isSelected : [])
             Menu {
                 switch source {
                 case .queue: EmptyView()

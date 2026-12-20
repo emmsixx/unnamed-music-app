@@ -29,6 +29,93 @@ fn songs(ids: &[&str]) -> ResponseTemplate {
 }
 
 #[tokio::test]
+async fn visible_rows_share_artwork_and_ignore_stale_playlists() {
+    let root = tempfile::tempdir().unwrap();
+    let server = fixture(3).await;
+    let (client, _out) = Client::start(root.path().into(), 48000, false);
+    connect(&client, &server).await;
+    let mut entries: Vec<_> = (0..170)
+        .map(|i| json!({"id":i.to_string(), "coverArt":format!("cover:{i}")}))
+        .collect();
+    entries[0] = json!({"id":"0","duration":3,"suffix":"wav"});
+    entries[1]["coverArt"] = json!("");
+    entries[169]["coverArt"] = json!("cover:168");
+    Mock::given(path("/rest/getPlaylist"))
+        .and(query_param("id", "mix"))
+        .respond_with(reply(json!({"playlist":{
+            "id":"mix","name":"Playlist title","songCount":170,"entry":entries
+        }})))
+        .mount(&server)
+        .await;
+    Mock::given(path("/rest/getCoverArt"))
+        .and(query_param("id", "cover:168"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"\x89PNGfixture".to_vec()))
+        .with_priority(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/rest/getCoverArt"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    client.send(Command::OpenPlaylist("mix".into()));
+    let list = wait(&client, |s| s.playlists.tracks.len() == 170).await;
+    let rows = &list.playlists.tracks;
+    for index in [0, 1, 170, 169, 168, 169] {
+        client.request_track_artwork(rows, index);
+    }
+    let ready = wait(&client, |s| s.artwork(Some("cover:168")).is_some()).await;
+    assert!(Arc::ptr_eq(rows, &ready.playlists.tracks));
+    assert!(list.art.is_empty());
+    assert_eq!(ready.art.len(), 1);
+    assert_eq!(
+        std::fs::read(&ready.art["cover:168"]).unwrap(),
+        b"\x89PNGfixture"
+    );
+    client.request_track_artwork(rows, 168);
+    client.checkpoint().await;
+    assert_eq!(client.snapshot().revision, ready.revision);
+
+    // An already cached file makes a stale request observable synchronously.
+    let store = music_storage::Store::open(root.path(), &server.uri(), "key:fixture").unwrap();
+    let cached = store.save_art("cover:2", b"cached").unwrap();
+    client.send(Command::PlayPlaylist {
+        id: "mix".into(),
+        index: 0,
+    });
+    client.send(Command::ClosePlaylist);
+    let playing = wait(&client, |s| {
+        s.playlists.selected.is_none() && s.queue.len() == 170
+    })
+    .await;
+    client.request_track_artwork(rows, 2);
+    client.checkpoint().await;
+    assert!(client.snapshot().artwork(Some("cover:2")).is_none());
+    client.request_track_artwork(&playing.queue, 2);
+    let from_disk = wait(&client, |s| s.artwork(Some("cover:2")).is_some()).await;
+    assert_eq!(from_disk.art["cover:2"], cached.to_string_lossy());
+    assert_eq!(from_disk.current, Some(0));
+    assert!(from_disk.playing);
+
+    Mock::given(path("/rest/search3"))
+        .and(query_param("query", "song"))
+        .respond_with(reply(
+            json!({"searchResult3":{"song":[{"id":"3","coverArt":"cover:3"}]}}),
+        ))
+        .mount(&server)
+        .await;
+    let cached = store.save_art("cover:3", b"search").unwrap();
+    client.send(Command::Library("song".into()));
+    let search = wait(&client, |s| s.results.len() == 1).await;
+    assert!(!search.art.contains_key("cover:3"));
+    client.request_track_artwork(&search.results, 0);
+    let from_search = wait(&client, |s| s.art.contains_key("cover:3")).await;
+    assert_eq!(from_search.art["cover:3"], cached.to_string_lossy());
+}
+
+#[tokio::test]
 async fn playlist_playback_uses_occurrences_and_an_independent_queue() {
     let root = tempfile::tempdir().unwrap();
     let server = fixture(3).await;

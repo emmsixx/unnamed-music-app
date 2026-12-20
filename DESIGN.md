@@ -130,7 +130,7 @@ SwiftUI uses Dynamic Type. Pair a bold title2 with headline and subheadline in t
 
 - **Desktop** opens at 1190 × 800px with an 850 × 640px minimum. Center the 388px sign-in column. Once connected, reserve 188px for navigation and inset the scroll area by 28px. Search spans 316–530px.
 - **Album grid** reserves 4px beyond the page insets. Fit as many 150px covers as possible with 18px horizontal gaps, then distribute spare width evenly and round down. Leave 20px between rows. That gives five 174px covers at the opening width and three 188px covers at the minimum.
-- **iPhone** uses Library, Discover, Requests and Settings tabs. The adaptive grid fits 144–280pt covers with 16pt column gaps and 20pt row gaps. Accessibility sizes raise the minimum to 264pt.
+- **iPhone** uses Library, Playlists, Discover, Requests and Settings tabs. The adaptive grid fits 144–280pt covers with 16pt column gaps and 20pt row gaps. Accessibility sizes raise the minimum to 264pt.
 
 ## Elevation & Depth
 
@@ -145,7 +145,8 @@ Crop covers to fill a square. On desktop, use 5% of the width for the corner rad
 - **Sign-in** shows the server first and a check beside the selected desktop method. iPhone uses a segmented picker. Changing methods clears the secret. Mask credentials and disable Connect while connecting.
 - **Navigation and search** keep the current desktop destination visible with a lighter row and coral icon. Keyboard focus adds coral text to the highlighted row. Submit search with Enter or Search. Clearing the query restores Recently added.
 - **Album tiles** turn the title coral on desktop hover and add a filled background on keyboard focus. Album detail pairs a 178px cover with actions on desktop. iPhone stacks them below a cover up to 262pt wide.
-- **Track rows** are 56px tall on desktop. Separate Add to queue from the play target and omit it inside the queue. On iPhone, use a 44pt minimum height for the play target.
+- **iPhone playlists** center a square cover, title and song count over a compact red Play button. Center the play symbol and text together on both playlists and albums.
+- **Track rows** are 56px tall on desktop. Separate Add to queue from the play target and omit it inside the queue. On iPhone, use a 44pt minimum height for the play target. Playlist, queue and search rows pair a 48pt cover with the title and artist. Overlay the current waveform on the cover to keep titles aligned. Album rows keep track numbers.
 - **Desktop player** gives track information 220px including a 52px cover, centers transport above seek and reserves 218px for speed. Leave 24px between groups. With no track, disable transport and seek.
 - **iPhone player** shows a 44pt cover above the tabs when a track is current. Expand to a sheet with artwork up to 300pt wide. Give transport buttons at least 44 × 44pt and tint active modes.
 - **Speed** runs from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. Select HT at 0.75×, 1× at 1.00× and DT at 1.50×. Intermediate values leave every preset unselected. The full player always shows two decimals.

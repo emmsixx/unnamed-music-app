@@ -168,21 +168,20 @@ private struct PlaylistDetail: View {
         let lists = model.state.playlists
         List {
             if let playlist = lists.selected {
-                VStack(spacing: 10) {
+                VStack(spacing: 16) {
                     AlbumImage(path: playlist.cover).frame(maxWidth: 186)
-                    Text(playlist.name).font(.title2.bold()).multilineTextAlignment(.center)
-                    Text(playlistSummary(playlist)).font(.subheadline).foregroundStyle(.secondary)
-                    if playlist.readOnly {
-                        Label("Read-only", systemImage: "lock").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if lists.tracks.count() > 0 {
-                        Button {
-                            model.send(.playPlaylist(id: playlist.id, index: 0))
-                        } label: {
-                            Label("Play Playlist", systemImage: "play.fill")
-                                .frame(maxWidth: .infinity, minHeight: 32)
+                    VStack(spacing: 4) {
+                        Text(playlist.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        Text(playlistSummary(playlist)).font(.subheadline).foregroundStyle(.secondary)
+                        if playlist.readOnly {
+                            Label("Read-only", systemImage: "lock").font(.caption).foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                    }
+                    .multilineTextAlignment(.center)
+                    if lists.tracks.count() > 0 {
+                        CollectionPlayButton(label: "Play playlist") {
+                            model.send(.playPlaylist(id: playlist.id, index: 0))
+                        }
                     } else if !lists.loading && lists.error == nil {
                         Text(playlist.readOnly
                              ? "This playlist is empty."
@@ -194,6 +193,7 @@ private struct PlaylistDetail: View {
                 PlaylistStatus { model.send(.openPlaylist(id: playlist.id)) }
                 ForEach(0..<Int(lists.tracks.count()), id: \.self) { index in
                     IndexedSongRow(songs: lists.tracks, index: index, source: .playlist(playlist, index))
+                        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 8))
                 }
             }
         }

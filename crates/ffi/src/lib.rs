@@ -114,7 +114,7 @@ pub struct AppSnapshot {
     pub more: bool,
     pub query: String,
     pub albums: Vec<ReleaseView>,
-    pub results: Vec<TrackView>,
+    pub results: Arc<TrackList>,
     pub artist_seeds: Vec<ReleaseView>,
     pub detail: Option<ReleaseView>,
     pub tracks: Vec<TrackView>,
@@ -331,7 +331,7 @@ impl From<&Snapshot> for AppSnapshot {
             more: s.more,
             query: s.query.clone(),
             albums: s.albums.iter().map(release).collect(),
-            results: s.results.iter().map(track).collect(),
+            results: track_list(&s.results),
             artist_seeds: s.artist_seeds.iter().map(release).collect(),
             detail: s.detail.as_ref().map(release),
             tracks: s.tracks.iter().map(track).collect(),
@@ -429,6 +429,10 @@ impl MusicSession {
     pub fn send(&self, action: Action) {
         self.client.send(action.into());
     }
+    pub fn request_track_artwork(&self, songs: Arc<TrackList>, index: u32) {
+        self.client
+            .request_track_artwork(&songs.rows, index as usize);
+    }
     pub fn snapshot(&self, after: Option<u64>) -> Option<AppSnapshot> {
         let current = self.client.snapshot();
         (Some(current.revision) != after).then(|| current.as_ref().into())
@@ -474,9 +478,11 @@ mod tests {
             ..Default::default()
         };
         state.playlists.tracks = state.queue.clone();
+        state.results = vec![state.queue[0].clone()].into();
         state.playlists.current = state.current;
         let before = AppSnapshot::from(&state);
         assert!(Arc::ptr_eq(&before.queue.rows, &state.queue));
+        assert!(Arc::ptr_eq(&before.results.rows, &state.results));
         assert!(Arc::ptr_eq(
             &before.playlists.tracks.rows,
             &state.playlists.tracks
@@ -493,6 +499,11 @@ mod tests {
         assert!(Arc::ptr_eq(&before.queue.rows, &after.queue.rows));
         assert_eq!(after.playlists.tracks.count(), 0);
         assert!(before.playlists.tracks.at(1_229).unwrap().cover.is_none());
+        assert!(before.results.at(0).unwrap().cover.is_none());
+        assert_eq!(
+            after.results.at(0).unwrap().cover.as_deref(),
+            Some("cached.jpg")
+        );
         let current = after.now_playing.unwrap();
         assert_eq!(current.id, after.queue.at(1_229).unwrap().id);
         assert_eq!(current.cover.as_deref(), Some("cached.jpg"));

@@ -95,17 +95,19 @@ impl Worker {
         }
     }
 
-    pub fn artwork(&mut self, id: String) {
+    /// True if a disk hit changed this snapshot. A network fetch publishes
+    /// its own update on completion, and duplicate requests need no update.
+    pub fn artwork(&mut self, id: String) -> bool {
         if self.snapshot.art.contains_key(&id) || self.fetching.contains_key(&id) {
-            return;
+            return false;
         }
         let (Some(db), Some(nav)) = (&self.store, self.nav.clone()) else {
-            return;
+            return false;
         };
         let file = db.art_path(&id);
         if file.is_file() {
             Arc::make_mut(&mut self.snapshot.art).insert(id, file.to_string_lossy().into_owned());
-            return;
+            return true;
         }
         let key = id.clone();
         let gate = self.art_gate.clone();
@@ -126,6 +128,7 @@ impl Worker {
             },
         );
         self.fetching.insert(key, task);
+        false
     }
 
     pub fn close_album(&mut self) {

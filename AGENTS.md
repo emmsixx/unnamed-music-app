@@ -22,7 +22,7 @@ Use `PRODUCT.md` for the listening workflow and `DESIGN.md` for layout, colors a
 - `crates/discovery` owns catalog lookup, identity matching and recommendations. Only send explicit searches or chosen artists to MusicBrainz. Rate-limit and cache queries, preserve usable Lidarr results during outages and distinguish release groups from editions.
 - `crates/storage` owns SQLite migrations, local index, account-isolated caches and persistent state. Keep disk I/O off render threads.
 - `crates/audio` owns Symphonia and libopus decoding, Rubato resampling, the bounded stereo ring buffer and the source-time clock. Keep decoding and DSP off device callbacks. No allocation, blocking, logging, locks, database, network or UniFFI calls in a real-time callback.
-- `crates/ffi` exposes typed UniFFI bindings for mobile control and a small C ABI for audio. Use immutable indexed track lists for large playlists and queues. No platform view types or PCM serialization in the control API.
+- `crates/ffi` exposes typed UniFFI bindings for mobile control and a small C ABI for audio. Use immutable indexed track lists for playlists, queues and song searches. Request artwork as rows appear using the list and index. Rust rejects stale lists and shares the account's artwork cache. No platform view types or PCM serialization in the control API.
 - `apps/desktop` uses pinned GPUI and a dedicated CPAL device worker. `apps/ios` uses SwiftUI, AVAudioEngine, AVAudioSession, Now Playing and remote commands. UIs own presentation, local input and native adapters only.
 - `scripts` owns repeatable packaging. Commit Cargo.lock. Keep generated bindings, build intermediates, credentials and local databases out of Git.
 
@@ -50,8 +50,8 @@ Use stable Rust with rustfmt and Clippy. Run from the repository root.
 - `cargo build --release --locked -p music-desktop` for an optimized native executable.
 - `python3 scripts/test_package.py` for portable tests of the Feather archive.
 - `./scripts/generate-swift.sh` on macOS or Linux to refresh the ignored UniFFI output in `apps/ios/Generated`. Edit the Rust interface, never the generated Swift or header.
-- `gh workflow run ipa.yml --ref main` or GitHub Actions → **Build unsigned IPA** → **Run workflow** for a hosted macOS build. Keep this workflow manual to conserve Actions minutes. Upload the IPA directly without an outer ZIP and keep any symbols separate. Never send signing credentials to CI.
-- `./scripts/build-ipa.sh` on macOS with full Xcode, XcodeGen, CMake, Python 3 and rustup for an unsigned arm64 iPhone build. It generates bindings and the Xcode project from `apps/ios/project.yml` and writes `dist/UnnamedMusic-unsigned.ipa`. Target iOS 17 or later.
+- Use GitHub Actions for unsigned iPhone builds. Run `gh workflow run ipa.yml --ref main` or choose **Build unsigned IPA** → **Run workflow**. Keep dispatch manual to conserve Actions minutes. Verify the run's commit before distributing the IPA. Upload it directly without an outer ZIP and keep symbols separate. Never send signing credentials to CI.
+- Use the linked Mac for simulator and UI checks as needed. It can be offline during CI builds. To reproduce a build locally, run `./scripts/build-ipa.sh` on macOS with full Xcode, XcodeGen, CMake, Python 3 and rustup. It generates bindings and the Xcode project from `apps/ios/project.yml` and writes `dist/UnnamedMusic-unsigned.ipa`. Target iOS 17 or later.
 
 See `README.md` for platform dependencies and device checks. The workflow in `.github/workflows/verify.yml` runs the desktop and shared Rust checks on pull requests or manual dispatch. The separate `.github/workflows/ipa.yml` runs the same device build script used on a local Mac.
 

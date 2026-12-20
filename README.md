@@ -60,7 +60,9 @@ Server availability, metadata, releases, download configuration and scan schedul
 
 ## Build an unsigned IPA for Feather
 
-### From an iPhone or any browser
+### GitHub Actions (default)
+
+The workflow builds the selected GitHub branch on a hosted Mac. Push the changes you want to test before starting a build. Your own Mac can stay offline.
 
 1. Sign in to GitHub and open [Actions → Build unsigned IPA](https://github.com/emmsixx/unnamed-music-app/actions/workflows/ipa.yml).
 2. Choose **Run workflow**, select `main` and confirm. GitHub builds the app on a hosted Mac. This uses Actions minutes only when requested.
@@ -69,7 +71,7 @@ Server availability, metadata, releases, download configuration and scan schedul
 
 With GitHub CLI, the equivalent command is `gh workflow run ipa.yml --ref main` from this repository.
 
-### From a Mac
+### Reproduce a build locally on a Mac (optional)
 
 Use full Xcode, the iPhoneOS SDK, stable Rust via rustup, CMake, Python 3 and XcodeGen. Install missing Homebrew tools with `brew install cmake xcodegen`. From the repository root run
 

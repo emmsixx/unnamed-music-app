@@ -1,5 +1,5 @@
 use crate::{
-    Command, Credentials, DeviceEvent, Journal, Queue, SharedView, Snapshot,
+    Command, Credentials, DeviceEvent, Journal, Queue, SharedView, Snapshot, Track,
     session::{Login, SavedSession, Vault},
 };
 use music_audio::{Engine, NORMAL};
@@ -21,6 +21,7 @@ const OUTPUT_ERROR: &str =
 
 pub(super) enum Event {
     Command(Command),
+    TrackArtwork(Arc<[Track]>, usize),
     Apply(u64, Box<dyn FnOnce(&mut Worker) + Send>),
     Stream(u64, StreamEvent),
     Checkpoint(tokio::sync::oneshot::Sender<()>),
@@ -194,6 +195,17 @@ impl Worker {
                 Ok(Event::Command(command)) => {
                     self.handle(command);
                     self.publish();
+                }
+                Ok(Event::TrackArtwork(tracks, index)) => {
+                    if (Arc::ptr_eq(&tracks, &self.snapshot.playlists.tracks)
+                        || Arc::ptr_eq(&tracks, &self.snapshot.results)
+                        || Arc::ptr_eq(&tracks, &self.snapshot.queue))
+                        && let Some(id) = tracks.get(index).and_then(|t| t.cover_art.as_ref())
+                        && !id.is_empty()
+                        && self.artwork(id.clone())
+                    {
+                        self.publish();
+                    }
                 }
                 Ok(Event::Apply(epoch, apply)) if epoch == self.epoch => {
                     apply(&mut self);

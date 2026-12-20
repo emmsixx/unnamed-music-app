@@ -176,6 +176,11 @@ impl Client {
     pub fn send(&self, command: Command) {
         let _ = self.tx.send(Event::Command(command));
     }
+    /// Request a visible row from an immutable song list. The worker
+    /// checks the list identity before using a server-provided artwork ID.
+    pub fn request_track_artwork(&self, tracks: &Arc<[Track]>, index: usize) {
+        let _ = self.tx.send(Event::TrackArtwork(tracks.clone(), index));
+    }
     /// Native Rust views can sleep until something changes, even without a
     /// Tokio runtime on the UI thread. A receiver never retains the client.
     pub fn subscribe(&self) -> tokio::sync::watch::Receiver<Arc<Snapshot>> {
