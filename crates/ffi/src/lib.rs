@@ -5,8 +5,9 @@ mod render;
 use music_audio::Output;
 use music_core::{
     self as core, Client, Command, Connection, Credentials, DeviceEvent, LidarrConnection,
-    Snapshot, Transport,
+    PlaylistAction, Snapshot, Transport,
 };
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 uniffi::setup_scaffolding!();
@@ -29,6 +30,64 @@ pub struct TrackView {
     pub duration: u32,
     pub number: Option<u32>,
     pub cover: Option<String>,
+}
+
+impl TrackView {
+    fn new(track: &core::Track, art: &HashMap<String, String>) -> Self {
+        Self {
+            id: track.id.clone(),
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            duration: track.duration,
+            number: track.track,
+            cover: track.cover_art.as_ref().and_then(|id| art.get(id)).cloned(),
+        }
+    }
+}
+
+/// Large queues and playlists share the immutable snapshot. Only requested
+/// rows cross the mobile bridge when a speed or artwork update is published.
+#[derive(uniffi::Object)]
+pub struct TrackList {
+    rows: Arc<[core::Track]>,
+    art: Arc<HashMap<String, String>>,
+}
+
+#[uniffi::export]
+impl TrackList {
+    pub fn count(&self) -> u32 {
+        self.rows.len() as u32
+    }
+
+    pub fn at(&self, index: u32) -> Option<TrackView> {
+        self.rows
+            .get(index as usize)
+            .map(|t| TrackView::new(t, &self.art))
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct PlaylistView {
+    pub id: String,
+    pub name: String,
+    pub owner: Option<String>,
+    pub song_count: u32,
+    pub duration: u32,
+    pub read_only: bool,
+    pub cover: Option<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct PlaylistsView {
+    pub items: Vec<PlaylistView>,
+    pub selected: Option<PlaylistView>,
+    pub tracks: Arc<TrackList>,
+    pub current: Option<u32>,
+    pub loading: bool,
+    pub saving: bool,
+    pub error: Option<String>,
+    pub saved: u64,
 }
 
 #[derive(uniffi::Record)]
@@ -64,7 +123,9 @@ pub struct AppSnapshot {
     pub discovery_query: String,
     pub suggestions: Vec<DiscoveryView>,
     pub requests: Vec<DiscoveryView>,
-    pub queue: Vec<TrackView>,
+    pub playlists: PlaylistsView,
+    pub queue: Arc<TrackList>,
+    pub now_playing: Option<TrackView>,
     pub current: Option<u32>,
     pub playing: bool,
     pub shuffled: bool,
@@ -97,22 +158,65 @@ pub enum Action {
     Previous,
     Shuffle,
     Repeat,
-    Seek { ms: u32 },
-    Speed { rate: u16 },
-    Library { query: String },
+    Seek {
+        ms: u32,
+    },
+    Speed {
+        rate: u16,
+    },
+    Library {
+        query: String,
+    },
     More,
-    Album { id: String },
+    Album {
+        id: String,
+    },
     CloseAlbum,
-    Discover { query: String, by_artist: bool },
-    Request { group: String },
+    RefreshPlaylists,
+    OpenPlaylist {
+        id: String,
+    },
+    ClosePlaylist,
+    PlayPlaylist {
+        id: String,
+        index: u32,
+    },
+    CreatePlaylist {
+        name: String,
+        track: Option<String>,
+    },
+    AddToPlaylist {
+        id: String,
+        track: String,
+    },
+    RemoveFromPlaylist {
+        id: String,
+        index: u32,
+        track: String,
+    },
+    Discover {
+        query: String,
+        by_artist: bool,
+    },
+    Request {
+        group: String,
+    },
     RefreshRequests,
-    PlayTrack { id: String },
-    Enqueue { id: String },
-    PlayQueue { index: u32 },
+    PlayTrack {
+        id: String,
+    },
+    Enqueue {
+        id: String,
+    },
+    PlayQueue {
+        index: u32,
+    },
     DismissError,
     SignOut,
     DisconnectLidarr,
-    Foreground { active: bool },
+    Foreground {
+        active: bool,
+    },
     OutputReady,
     OutputError,
     Interrupted,
@@ -137,6 +241,26 @@ impl From<Action> for Command {
             Action::More => Self::More,
             Action::Album { id } => Self::Album(id),
             Action::CloseAlbum => Self::CloseAlbum,
+            Action::RefreshPlaylists => Self::RefreshPlaylists,
+            Action::OpenPlaylist { id } => Self::OpenPlaylist(id),
+            Action::ClosePlaylist => Self::ClosePlaylist,
+            Action::PlayPlaylist { id, index } => Self::PlayPlaylist {
+                id,
+                index: index as usize,
+            },
+            Action::CreatePlaylist { name, track } => {
+                Self::EditPlaylist(PlaylistAction::Create { name, track })
+            }
+            Action::AddToPlaylist { id, track } => {
+                Self::EditPlaylist(PlaylistAction::Add { id, track })
+            }
+            Action::RemoveFromPlaylist { id, index, track } => {
+                Self::EditPlaylist(PlaylistAction::Remove {
+                    id,
+                    index: index as usize,
+                    track,
+                })
+            }
             Action::Discover { query, by_artist } => Self::Discover { query, by_artist },
             Action::Request { group } => Self::Request(group),
             Action::RefreshRequests => Self::RefreshRequests,
@@ -166,14 +290,21 @@ impl From<&Snapshot> for AppSnapshot {
             year: album.year,
             cover: s.artwork(album.cover_art.as_deref()).map(String::from),
         };
-        let track = |track: &core::Track| TrackView {
-            id: track.id.clone(),
-            title: track.title.clone(),
-            artist: track.artist.clone(),
-            album: track.album.clone(),
-            duration: track.duration,
-            number: track.track,
-            cover: s.artwork(track.cover_art.as_deref()).map(String::from),
+        let track = |track: &core::Track| TrackView::new(track, &s.art);
+        let track_list = |rows: &Arc<[core::Track]>| {
+            Arc::new(TrackList {
+                rows: rows.clone(),
+                art: s.art.clone(),
+            })
+        };
+        let playlist = |item: &core::Playlist| PlaylistView {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            owner: item.owner.clone(),
+            song_count: item.song_count,
+            duration: item.duration,
+            read_only: item.readonly,
+            cover: s.artwork(item.cover_art.as_deref()).map(String::from),
         };
         let discovery = |item: &core::Candidate,
                          album: Option<&core::Album>,
@@ -223,7 +354,18 @@ impl From<&Snapshot> for AppSnapshot {
                 .iter()
                 .map(|r| discovery(&r.item, None, Some(r)))
                 .collect(),
-            queue: s.queue.iter().map(track).collect(),
+            playlists: PlaylistsView {
+                items: s.playlists.items.iter().map(playlist).collect(),
+                selected: s.playlists.selected.as_ref().map(playlist),
+                tracks: track_list(&s.playlists.tracks),
+                current: s.playlists.current.map(|index| index as u32),
+                loading: s.playlists.loading,
+                saving: s.playlists.saving,
+                error: s.playlists.error.clone(),
+                saved: s.playlists.saved,
+            },
+            queue: track_list(&s.queue),
+            now_playing: s.now_playing().map(track),
             current: s.current.map(|i| i as u32),
             playing: s.playing,
             shuffled: s.shuffled,
@@ -312,5 +454,47 @@ impl MusicSession {
             .ok()?
             .take()
             .map(|out| Box::into_raw(Box::new(out)) as u64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_queue_and_playlist_rows_share_their_snapshot_across_updates() {
+        let song = core::Track {
+            id: "repeat".into(),
+            cover_art: Some("sleeve".into()),
+            ..Default::default()
+        };
+        let mut state = Snapshot {
+            queue: vec![song; 1_230].into(),
+            current: Some(1_229),
+            ..Default::default()
+        };
+        state.playlists.tracks = state.queue.clone();
+        state.playlists.current = state.current;
+        let before = AppSnapshot::from(&state);
+        assert!(Arc::ptr_eq(&before.queue.rows, &state.queue));
+        assert!(Arc::ptr_eq(
+            &before.playlists.tracks.rows,
+            &state.playlists.tracks
+        ));
+        assert_eq!(before.playlists.current, Some(1_229));
+        assert_eq!(before.playlists.tracks.count(), 1_230);
+        assert!(before.playlists.tracks.at(1_230).is_none());
+        assert!(before.queue.at(u32::MAX).is_none());
+
+        Arc::make_mut(&mut state.art).insert("sleeve".into(), "cached.jpg".into());
+        state.playlists.tracks = Arc::default();
+        state.playlists.current = None;
+        let after = AppSnapshot::from(&state);
+        assert!(Arc::ptr_eq(&before.queue.rows, &after.queue.rows));
+        assert_eq!(after.playlists.tracks.count(), 0);
+        assert!(before.playlists.tracks.at(1_229).unwrap().cover.is_none());
+        let current = after.now_playing.unwrap();
+        assert_eq!(current.id, after.queue.at(1_229).unwrap().id);
+        assert_eq!(current.cover.as_deref(), Some("cached.jpg"));
     }
 }

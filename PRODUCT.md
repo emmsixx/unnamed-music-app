@@ -18,9 +18,12 @@ A Navidrome listener wants to browse their self-hosted collection, stream at a c
 
 Listening at a desktop and on a phone, including while the screen is locked and through Bluetooth controls. The iPhone build is re-signed in Feather and needs exportable diagnostics without an attached debugger.
 
+On iPhone the five tabs are Library, Playlists, Discover, Requests and Settings. On desktop Playlists follows Library in the sidebar. A song can go into the current queue or a saved playlist. Read-only playlists remain playable. A removal identifies the song and its position so the listener can distinguish repeated entries.
+
 ## Product principles
 
 - Keep the first release small, original and responsive. Use the platform's familiar controls.
+- Save playlists on Navidrome. Let people play, create and edit them without disrupting the current queue.
 - Distinguish music available to play from requests awaiting import and indexing.
 - Let pitch follow speed from 0.50× to 2.00×. Keep switching to normal speed easy.
 - Use the listener's own server metadata and artwork. A permanent product name is undecided.

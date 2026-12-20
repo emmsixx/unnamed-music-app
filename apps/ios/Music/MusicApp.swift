@@ -19,7 +19,7 @@ struct MusicApp: App {
     }
 }
 
-enum MusicTab: Hashable { case library, discover, requests, settings }
+enum MusicTab: Hashable { case library, playlists, discover, requests, settings }
 
 @MainActor
 final class MusicModel: ObservableObject {
@@ -88,10 +88,6 @@ final class MusicModel: ObservableObject {
 }
 
 extension AppSnapshot {
-    var nowPlaying: TrackView? {
-        guard let current, queue.indices.contains(Int(current)) else { return nil }
-        return queue[Int(current)]
-    }
     var multiplier: Double { Double(speed) / 100 }
 }
 
@@ -103,12 +99,15 @@ struct MusicRoot: View {
             if model.state.connected {
                 TabView(selection: $model.tab) {
                     section(.library, "Library", "square.stack.fill") { LibraryView() }
+                    section(.playlists, "Playlists", "music.note.list") { PlaylistBrowser() }
                     section(.discover, "Discover", "safari.fill") { DiscoverView() }
                     section(.requests, "Requests", "arrow.down.circle.fill") { RequestsView() }
                     section(.settings, "Settings", "gearshape.fill") { SettingsView() }
                 }
-                .onChange(of: model.tab) { _, _ in
+                .onChange(of: model.tab) { previous, current in
                     if model.state.detail != nil { model.closeAlbum() }
+                    if previous == .playlists { model.send(.closePlaylist) }
+                    if current == .playlists { model.send(.refreshPlaylists) }
                 }
                 .sheet(isPresented: $model.showingPlayer) {
                     PlayerSheet().presentationDragIndicator(.visible)

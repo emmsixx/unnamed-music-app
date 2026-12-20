@@ -4173,6 +4173,7 @@ dependencies = [
  "keyring",
  "music-audio",
  "music-discovery",
+ "music-http",
  "music-lidarr",
  "music-navidrome",
  "music-storage",
@@ -4257,7 +4258,6 @@ dependencies = [
 name = "music-navidrome"
 version = "0.1.0"
 dependencies = [
- "bytes",
  "md-5 0.10.6",
  "music-http",
  "rand 0.9.5",

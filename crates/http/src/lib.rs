@@ -16,6 +16,10 @@ pub enum Error {
     Timeout,
     #[error("Connection failed. Check the server address, network and certificate.")]
     Connection,
+    #[error("The connection dropped during playback. Press Play to resume.")]
+    Interrupted,
+    #[error("The server could not resume this track at the requested position.")]
+    Range,
     #[error("The server returned HTTP {0}.")]
     Status(u16),
     #[error("Unexpected server response. Check the server address and version.")]

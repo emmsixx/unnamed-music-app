@@ -40,6 +40,34 @@ pub(crate) struct Journal {
 }
 
 impl Journal {
+    pub fn network(&self, area: &'static str, error: music_http::Error) {
+        use music_http::Error;
+        let event = match error {
+            Error::Address => "invalid_address",
+            Error::Unauthorized => "access_denied",
+            Error::Timeout => "timeout",
+            Error::Connection => "connection_error",
+            Error::Interrupted => "body_interrupted",
+            Error::Range => "invalid_range",
+            Error::Status(code) => return self.record(area, "http_status", code.into()),
+            Error::Response => "invalid_response",
+            Error::TooLarge => "response_too_large",
+        };
+        self.record(area, event, 0);
+    }
+
+    pub fn lidarr(&self, error: music_lidarr::Error) {
+        use music_lidarr::Error;
+        let event = match error {
+            Error::Http(error) => return self.network("lidarr", error),
+            Error::Root => "root_unavailable",
+            Error::Profiles => "profiles_unavailable",
+            Error::Lookup => "release_unresolved",
+            Error::Unconfirmed => "write_unconfirmed",
+        };
+        self.record("lidarr", event, 0);
+    }
+
     pub fn new(root: &Path) -> Self {
         Self {
             file: root.join("diagnostics.log"),

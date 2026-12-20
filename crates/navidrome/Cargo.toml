@@ -14,7 +14,6 @@ thiserror.workspace = true
 tokio.workspace = true
 url.workspace = true
 md-5 = "0.10"
-bytes = "1"
 
 [dev-dependencies]
 wiremock.workspace = true

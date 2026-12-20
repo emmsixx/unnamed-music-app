@@ -73,7 +73,7 @@ impl Worker {
                     }
                     Err(err) => {
                         this.error(err);
-                        this.journal.record("library", "fetch_failed", 0);
+                        this.journal.network("navidrome.library", err);
                     }
                 }
             },
@@ -186,7 +186,7 @@ impl Worker {
                     Ok(tracks) => this.snapshot.tracks = tracks.into(),
                     Err(err) => {
                         this.error(err);
-                        this.journal.record("library", "tracks_failed", 0);
+                        this.journal.network("navidrome.album", err);
                     }
                 }
             },
@@ -233,13 +233,25 @@ impl Worker {
                     return;
                 }
                 this.snapshot.discovering = false;
-                let mut albums = library.map(|data| data.albums).unwrap_or_default();
+                let mut albums = match library {
+                    Ok(data) => data.albums,
+                    Err(err) => {
+                        this.journal.network("navidrome.search", err);
+                        vec![]
+                    }
+                };
+                if let Some(err) = candidates.musicbrainz_error {
+                    this.journal.network("musicbrainz", err);
+                }
+                if let Some(err) = candidates.lidarr_error {
+                    this.journal.lidarr(err);
+                }
                 for album in this.snapshot.albums.iter() {
                     if !albums.iter().any(|a| a.id == album.id) {
                         albums.push(album.clone());
                     }
                 }
-                match candidates {
+                match candidates.into_result() {
                     Ok(items) => {
                         let mut suggestions: Vec<Suggestion> = items
                             .into_iter()
@@ -256,9 +268,9 @@ impl Worker {
                         this.snapshot.suggestions = suggestions.into();
                     }
                     Err(err) => {
-                        this.snapshot.discovery_error =
-                            Some(format!("Catalog search failed. {err} Try again shortly."));
-                        this.journal.record("discovery", "lookup_failed", 0);
+                        this.snapshot.discovery_error = Some(format!(
+                            "MusicBrainz search failed. {err} Try again shortly."
+                        ));
                     }
                 }
             },

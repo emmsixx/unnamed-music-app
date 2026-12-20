@@ -169,22 +169,57 @@ struct AlbumDetail: View {
     }
 }
 
-struct SongRow: View {
-    @EnvironmentObject private var model: MusicModel
-    let track: TrackView
-    var displayAlbum = false
-    var queueIndex: Int?
+enum SongSource {
+    case library
+    case queue(Int)
+    case playlist(PlaylistView, Int)
+}
+
+// Keep row lookup inside the lazy child. A long queue or playlist only
+// needs to bridge the visible songs, even when speed or artwork changes.
+struct IndexedSongRow: View {
+    let songs: TrackList
+    let index: Int
+    let source: SongSource
 
     var body: some View {
-        let current =
-            queueIndex.map { UInt32($0) == model.state.current }
-            ?? (model.state.nowPlaying?.id == track.id)
+        if let track = songs.at(index: UInt32(index)) {
+            SongRow(track: track, displayAlbum: true, source: source)
+        }
+    }
+}
+
+struct SongRow: View {
+    @EnvironmentObject private var model: MusicModel
+    @State private var adding = false
+    @State private var removing = false
+    let track: TrackView
+    var displayAlbum = false
+    var source = SongSource.library
+
+    private var songLabel: String {
+        if case .playlist(_, let index) = source {
+            return "song \(index + 1), “\(track.title)”"
+        }
+        return "“\(track.title)”"
+    }
+
+    private var current: Bool {
+        switch source {
+        case .queue(let index): return UInt32(index) == model.state.current
+        case .playlist(_, let index): return UInt32(index) == model.state.playlists.current
+        case .library: return model.state.nowPlaying?.id == track.id
+        }
+    }
+
+    var body: some View {
         HStack(spacing: 8) {
             Button {
-                if let queueIndex {
-                    model.send(.playQueue(index: UInt32(queueIndex)))
-                } else {
-                    model.send(.playTrack(id: track.id))
+                switch source {
+                case .queue(let index): model.send(.playQueue(index: UInt32(index)))
+                case .playlist(let playlist, let index):
+                    model.send(.playPlaylist(id: playlist.id, index: UInt32(index)))
+                case .library: model.send(.playTrack(id: track.id))
                 }
             } label: {
                 HStack(spacing: 10) {
@@ -198,7 +233,7 @@ struct SongRow: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(track.title).font(.body).foregroundColor(current ? .accentColor : .primary)
                             .lineLimit(2)
-                        Text(displayAlbum ? "\(track.artist) · \(track.album)" : track.artist)
+                        Text(displayAlbum && !track.album.isEmpty ? "\(track.artist) · \(track.album)" : track.artist)
                             .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
@@ -208,15 +243,47 @@ struct SongRow: View {
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if queueIndex == nil {
-                Button {
-                    model.send(.enqueue(id: track.id))
-                } label: {
-                    Image(systemName: "text.append").frame(width: 44, height: 44)
+            Menu {
+                switch source {
+                case .queue: EmptyView()
+                default:
+                    Button("Add to Queue", systemImage: "text.append") {
+                        model.send(.enqueue(id: track.id))
+                    }
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Add \(track.title) to queue")
+                Button("Add to Playlist", systemImage: "text.badge.plus") {
+                    adding = true
+                }
+                .disabled(model.state.playlists.saving)
+                if case .playlist(let playlist, _) = source, !playlist.readOnly {
+                    Button(role: .destructive) {
+                        removing = true
+                    } label: {
+                        Label("Remove from Playlist", systemImage: "minus.circle")
+                    }
+                    .accessibilityLabel("Remove \(songLabel) from playlist")
+                    .disabled(model.state.playlists.saving || model.state.playlists.loading)
+                }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
             }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Actions for \(songLabel)")
+        }
+        .sheet(isPresented: $adding) {
+            PlaylistPicker(track: track)
+        }
+        .confirmationDialog("Remove \(songLabel) from this playlist?", isPresented: $removing,
+                            titleVisibility: .visible) {
+            if case .playlist(let playlist, let index) = source {
+                Button("Remove from Playlist", role: .destructive) {
+                    model.send(.removeFromPlaylist(id: playlist.id, index: UInt32(index), track: track.id))
+                }
+                .accessibilityLabel("Confirm removal of \(songLabel) from playlist")
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The song stays in your library and queue.")
         }
     }
 }

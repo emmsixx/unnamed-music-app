@@ -1,9 +1,16 @@
 use super::*;
-use gpui_component::{WindowExt, scroll::ScrollableElement};
+use gpui_component::scroll::ScrollableElement;
 use music_core::{Album, Stage, Track};
 
 const RAIL: f32 = 188.;
 const MARGIN: f32 = 28.;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TrackSource {
+    Library,
+    Playlist,
+    Queue,
+}
 
 impl Shell {
     fn nav(
@@ -51,10 +58,21 @@ impl Shell {
                 ),
             )
             .child(self.nav(Page::Library, "Library", Glyph::Library, cx))
+            .child(self.nav(Page::Playlists, "Playlists", Glyph::ListMusic, cx))
             .child(self.nav(Page::Discover, "Discover", Glyph::Compass, cx))
             .child(self.nav(Page::Requests, "Requests", Glyph::CloudDownload, cx))
-            .child(self.nav(Page::Queue, "Queue", Glyph::ListMusic, cx))
+            .child(self.nav(Page::Queue, "Queue", Glyph::ListOrdered, cx))
             .child(div().flex_1())
+            .when(self.show_saved, |rail| {
+                rail.child(
+                    row()
+                        .px_3()
+                        .h(px(38.))
+                        .gap_2()
+                        .child(symbol(Glyph::Check, 16.).text_color(rgb(ACCENT)))
+                        .child(secondary("Playlist saved")),
+                )
+            })
             .child(self.nav(Page::Settings, "Settings", Glyph::Settings, cx))
             .child(self.nav(Page::Diagnostics, "Diagnostics", Glyph::FileText, cx))
     }
@@ -92,7 +110,7 @@ impl Shell {
                 )
             })
     }
-    fn heading(title: impl Into<SharedString>) -> Div {
+    pub(super) fn heading(title: impl Into<SharedString>) -> Div {
         div()
             .text_2xl()
             .font_weight(FontWeight::BOLD)
@@ -202,103 +220,179 @@ impl Shell {
         if !s.results.is_empty() {
             body = body
                 .child(Self::heading("Songs"))
-                .child(self.track_list(&s.results, false, cx));
+                .child(self.track_list(&s.results, cx));
         }
         body
     }
 
-    fn track_list(&self, tracks: &[Track], queue: bool, cx: &Context<Self>) -> Div {
-        col()
+    fn track_list(&self, tracks: &[Track], cx: &Context<Self>) -> Div {
+        col().w_full().children(
+            tracks
+                .iter()
+                .enumerate()
+                .map(|(i, t)| self.track_row(i, t, TrackSource::Library, cx)),
+        )
+    }
+
+    pub(super) fn long_tracks(&self, source: TrackSource, cx: &Context<Self>) -> Div {
+        let (tracks, scroll, id) = if source == TrackSource::Queue {
+            (self.state.queue.clone(), &self.queue_scroll, "queue-songs")
+        } else {
+            (
+                self.state.playlists.tracks.clone(),
+                &self.playlist_scroll,
+                "playlist-songs",
+            )
+        };
+        div()
             .w_full()
-            .children(tracks.iter().enumerate().map(|(i, t)| {
-                let current = if queue {
-                    self.state.current == Some(i)
-                } else {
-                    self.state
-                        .now_playing()
-                        .is_some_and(|current| current.id == t.id)
-                };
-                let (play, enqueue) = (t.id.clone(), t.id.clone());
-                let show_album = queue || self.state.detail.is_none();
-                let number = if show_album {
-                    i + 1
-                } else {
-                    t.track.map_or(i + 1, |n| n as usize)
-                };
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .relative()
+            .child(
+                uniform_list(
+                    id,
+                    tracks.len(),
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|i| this.track_row(i, &tracks[i], source, cx))
+                            .collect()
+                    }),
+                )
+                .size_full()
+                .track_scroll(scroll),
+            )
+            .vertical_scrollbar(scroll)
+    }
+
+    fn track_row(&self, i: usize, t: &Track, source: TrackSource, cx: &Context<Self>) -> Div {
+        let current = match source {
+            TrackSource::Queue => self.state.current == Some(i),
+            TrackSource::Playlist => self.state.playlists.current == Some(i),
+            TrackSource::Library => self
+                .state
+                .now_playing()
+                .is_some_and(|current| current.id == t.id),
+        };
+        let chosen = t.clone();
+        let (play, enqueue) = (t.id.clone(), t.id.clone());
+        let show_album = source != TrackSource::Library || self.state.detail.is_none();
+        let number = if show_album {
+            i + 1
+        } else {
+            t.track.map_or(i + 1, |n| n as usize)
+        };
+        row()
+            .w_full()
+            .h(px(56.))
+            .when(source != TrackSource::Library, |item| item.pr_4())
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(rgb(LINE))
+            .gap_3()
+            .child(
                 row()
-                    .w_full()
-                    .h(px(56.))
-                    .flex_shrink_0()
-                    .border_b_1()
-                    .border_color(rgb(LINE))
+                    .id(("track", i))
+                    .focusable()
+                    .tab_stop(true)
+                    .role(Role::Button)
+                    .aria_label(format!("Play {}, {}", t.title, t.artist))
+                    .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
                     .gap_3()
+                    .px_2()
+                    .cursor_pointer()
+                    .rounded_md()
+                    .hover(|el| el.bg(rgb(PANEL)))
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        this.client.send(match source {
+                            TrackSource::Queue => Command::PlayQueue(i),
+                            TrackSource::Library => Command::PlayTrack(play.clone()),
+                            TrackSource::Playlist => {
+                                let Some(list) = &this.state.playlists.selected else {
+                                    return;
+                                };
+                                Command::PlayPlaylist {
+                                    id: list.id.clone(),
+                                    index: i,
+                                }
+                            }
+                        })
+                    }))
                     .child(
-                        row()
-                            .id(("track", i))
-                            .focusable()
-                            .tab_stop(true)
-                            .role(Role::Button)
-                            .aria_label(format!("Play {}, {}", t.title, t.artist))
-                            .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
+                        div()
+                            .w(px(if source == TrackSource::Library {
+                                27.
+                            } else {
+                                42.
+                            }))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_color(rgb(MUTED))
+                            .when(current, |el| {
+                                el.child(symbol(Glyph::AudioLines, 16.).text_color(rgb(ACCENT)))
+                            })
+                            .when(!current, |el| el.child(number.to_string())),
+                    )
+                    .child(
+                        col()
                             .flex_1()
                             .min_w_0()
-                            .h_full()
-                            .gap_3()
-                            .px_2()
-                            .cursor_pointer()
-                            .rounded_md()
-                            .hover(|el| el.bg(rgb(PANEL)))
-                            .on_click(cx.listener(move |this, _, _, _| {
-                                this.client.send(if queue {
-                                    Command::PlayQueue(i)
-                                } else {
-                                    Command::PlayTrack(play.clone())
-                                })
-                            }))
                             .child(
                                 div()
-                                    .w(px(27.))
-                                    .text_right()
-                                    .text_color(rgb(MUTED))
-                                    .when(current, |el| {
-                                        el.child(
-                                            symbol(Glyph::AudioLines, 16.).text_color(rgb(ACCENT)),
-                                        )
-                                    })
-                                    .when(!current, |el| el.child(number.to_string())),
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .when(current, |el| el.text_color(rgb(ACCENT)))
+                                    .child(t.title.clone()),
                             )
                             .child(
-                                col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .when(current, |el| el.text_color(rgb(ACCENT)))
-                                            .child(t.title.clone()),
-                                    )
-                                    .child(
-                                        secondary(if show_album && !t.album.is_empty() {
-                                            format!("{}  ·  {}", t.artist, t.album)
-                                        } else {
-                                            t.artist.clone()
-                                        })
-                                        .truncate(),
-                                    ),
-                            )
-                            .child(secondary(duration(t.duration))),
-                    )
-                    .when(!queue, |item| {
-                        item.child(
-                            icon_button(("enqueue", i), "Add to queue", Glyph::ListPlus).on_click(
-                                cx.listener(move |this, _, _, _| {
-                                    this.client.send(Command::Enqueue(enqueue.clone()))
-                                }),
+                                secondary(if show_album && !t.album.is_empty() {
+                                    format!("{}  ·  {}", t.artist, t.album)
+                                } else {
+                                    t.artist.clone()
+                                })
+                                .truncate(),
                             ),
-                        )
-                    })
-            }))
+                    )
+                    .child(secondary(duration(t.duration))),
+            )
+            .when(source != TrackSource::Queue, |item| {
+                item.child(
+                    icon_button(("enqueue", i), "Add to queue", Glyph::ListPlus).on_click(
+                        cx.listener(move |this, _, _, _| {
+                            this.client.send(Command::Enqueue(enqueue.clone()))
+                        }),
+                    ),
+                )
+            })
+            .child(
+                icon_button(
+                    ("add-to-playlist", i),
+                    "Add to playlist",
+                    Glyph::BookmarkPlus,
+                )
+                .accessibility_label(format!("Add {} to playlist", t.title))
+                .disabled(self.state.playlists.saving)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.adding = Some(chosen.clone());
+                    this.removing = None;
+                    this.client.send(Command::RefreshPlaylists);
+                    cx.notify();
+                })),
+            )
+            .when(
+                source == TrackSource::Playlist
+                    && self
+                        .state
+                        .playlists
+                        .selected
+                        .as_ref()
+                        .is_some_and(|p| !p.readonly),
+                |item| item.child(self.remove_controls(i, t, cx)),
+            )
     }
     fn album(&self, album: &Album, cx: &Context<Self>) -> Div {
         let artist = album.artist.clone();
@@ -386,7 +480,7 @@ impl Shell {
                             ),
                     ),
             )
-            .child(self.track_list(&self.state.tracks, false, cx))
+            .child(self.track_list(&self.state.tracks, cx))
     }
     fn discover_term(
         &mut self,
@@ -719,25 +813,37 @@ impl Render for Shell {
         if !self.state.connected && self.page != Page::Diagnostics {
             return shell.child(self.login_form(cx));
         }
-        let content = if let Some(album) = &self.state.detail {
+        let content = if self.adding.is_some() {
+            self.playlist_index(cx)
+        } else if let Some(album) = &self.state.detail {
             self.album(album, cx)
         } else {
             match self.page {
                 Page::Library => self.library(window, cx),
+                Page::Playlists => match &self.state.playlists.selected {
+                    Some(info) => self.playlist_detail(info, cx),
+                    None => self.playlist_index(cx),
+                },
                 Page::Queue => col()
                     .gap_4()
                     .child(Self::heading("Queue"))
                     .when(self.state.queue.is_empty(), |el| {
                         el.child(secondary("Play an album or add a song from your library."))
                     })
-                    .child(self.track_list(&self.state.queue, true, cx)),
+                    .child(self.long_tracks(TrackSource::Queue, cx)),
                 Page::Discover => self.discover(cx),
                 Page::Requests => self.requests(cx),
                 Page::Settings => self.settings(cx),
                 Page::Diagnostics => self.diagnostics(cx),
             }
         };
-        let key = if self.state.detail.is_some() {
+        let virtualized = self.adding.is_none()
+            && self.state.detail.is_none()
+            && (self.page == Page::Queue
+                || self.page == Page::Playlists && self.state.playlists.selected.is_some());
+        let key = if self.adding.is_some() {
+            "choose-playlist".into()
+        } else if self.state.detail.is_some() {
             "detail".into()
         } else {
             format!("page-{}", self.page as u8)
@@ -757,14 +863,17 @@ impl Render for Shell {
                             .when(self.state.error.is_some(), |body| {
                                 body.child(div().px_6().pt_3().child(self.notice(cx)))
                             })
-                            .child(
+                            .child(if virtualized {
+                                content.flex_1().min_h_0().p(px(MARGIN)).into_any_element()
+                            } else {
                                 div()
                                     .id(SharedString::from(key))
                                     .flex_1()
                                     .min_h_0()
                                     .child(div().p(px(MARGIN)).child(content))
-                                    .overflow_y_scrollbar(),
-                            ),
+                                    .overflow_y_scrollbar()
+                                    .into_any_element()
+                            }),
                     ),
             )
             .when(self.state.connected, |body| body.child(self.player.clone()))

@@ -105,8 +105,8 @@ struct PlayerSheet: View {
                     }
                     .padding(.horizontal, 24)
                     LazyVStack(spacing: 12) {
-                        ForEach(view.queue.indices, id: \.self) { index in
-                            SongRow(track: view.queue[index], displayAlbum: true, queueIndex: index)
+                        ForEach(0..<Int(view.queue.count()), id: \.self) { index in
+                            IndexedSongRow(songs: view.queue, index: index, source: .queue(index))
                         }
                     }
                     .padding()

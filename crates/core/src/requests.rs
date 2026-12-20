@@ -4,15 +4,38 @@ use music_lidarr::Lidarr;
 use music_navidrome::Navidrome;
 use sha2::{Digest, Sha256};
 
-async fn playable(nav: &Navidrome, item: &Candidate) -> Result<Option<Album>, String> {
-    let found = nav.search(&item.title).await.map_err(|e| e.to_string())?;
+enum RequestError {
+    Navidrome(music_http::Error),
+    Lidarr(music_lidarr::Error),
+}
+
+impl RequestError {
+    fn report(self, journal: &crate::Journal) -> String {
+        match self {
+            Self::Navidrome(err) => {
+                journal.network("navidrome.index", err);
+                format!("Navidrome check failed. {err}")
+            }
+            Self::Lidarr(err) => {
+                journal.lidarr(err);
+                err.to_string()
+            }
+        }
+    }
+}
+
+async fn playable(nav: &Navidrome, item: &Candidate) -> Result<Option<Album>, RequestError> {
+    let found = nav
+        .search(&item.title)
+        .await
+        .map_err(RequestError::Navidrome)?;
     let Some(album) = match_album(item, &found.albums) else {
         return Ok(None);
     };
     if nav
         .tracks(&album.id)
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(RequestError::Navidrome)?
         .is_empty()
     {
         return Ok(None);
@@ -24,19 +47,22 @@ async fn submit(
     nav: Navidrome,
     lid: Lidarr,
     item: Candidate,
-) -> Result<(Stage, Option<Album>), String> {
+) -> Result<(Stage, Option<Album>), RequestError> {
     if let Some(album) = playable(&nav, &item).await? {
         return Ok((Stage::Ready, Some(album)));
     }
-    Ok((lid.request(&item).await.map_err(|e| e.to_string())?, None))
+    Ok((
+        lid.request(&item).await.map_err(RequestError::Lidarr)?,
+        None,
+    ))
 }
 
 async fn check(
     nav: Navidrome,
     lid: Lidarr,
     mut item: Candidate,
-) -> Result<(Candidate, Stage, Option<Album>), String> {
-    let stage = lid.status(&mut item).await.map_err(|e| e.to_string())?;
+) -> Result<(Candidate, Stage, Option<Album>), RequestError> {
+    let stage = lid.status(&mut item).await.map_err(RequestError::Lidarr)?;
     if stage == Stage::Indexing
         && let Some(album) = playable(&nav, &item).await?
     {
@@ -104,7 +130,7 @@ impl Worker {
                     }
                     Err(err) => {
                         this.error(err);
-                        this.journal.record("lidarr", "connection_failed", 0);
+                        this.journal.lidarr(err);
                     }
                 }
             },
@@ -183,8 +209,7 @@ impl Worker {
                     }
                     Err(err) => {
                         row.stage = Stage::Attention;
-                        row.detail = Some(err);
-                        this.journal.record("lidarr", "request_failed", 0);
+                        row.detail = Some(err.report(&this.journal));
                     }
                 }
             }
@@ -235,11 +260,10 @@ impl Worker {
                             }
                         }
                         Err(err) => {
-                            row.detail = Some(err);
+                            row.detail = Some(err.report(&this.journal));
                             if row.stage == Stage::Requesting {
                                 row.stage = Stage::Attention;
                             }
-                            this.journal.record("lidarr", "status_failed", 0);
                         }
                     }
                     this.save_requests();

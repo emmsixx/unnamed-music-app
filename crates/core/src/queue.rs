@@ -18,6 +18,8 @@ pub(crate) struct Queue {
     pub cursor: usize,
     pub shuffled: bool,
     pub repeat: Repeat,
+    #[serde(default)]
+    pub playlist_id: Option<String>,
 }
 
 impl Queue {
@@ -34,12 +36,16 @@ impl Queue {
     pub fn ordered(&self) -> Vec<Track> {
         self.order.iter().map(|&i| self.tracks[i].clone()).collect()
     }
+    pub fn original_index(&self) -> Option<usize> {
+        self.order.get(self.cursor).copied()
+    }
 
     pub fn replace(&mut self, tracks: Vec<Track>, index: usize) {
         if index >= tracks.len() {
             return;
         }
         self.order = (0..tracks.len()).collect();
+        self.playlist_id = None;
         self.cursor = index;
         self.tracks = tracks;
         if self.shuffled {

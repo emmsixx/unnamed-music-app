@@ -3,6 +3,7 @@
 mod diagnostics;
 mod library;
 mod playback;
+mod playlists;
 mod queue;
 mod requests;
 mod session;
@@ -22,7 +23,8 @@ use worker::{Event, Worker};
 pub use diagnostics::DeviceEvent;
 pub use music_audio::{DOUBLE, HALF, MAX, MIN, NORMAL};
 pub use music_lidarr::{Candidate, Stage};
-pub use music_navidrome::{Album, Credentials, Track};
+pub use music_navidrome::{Album, Credentials, Playlist, Track};
+pub use playlists::{PlaylistAction, Playlists};
 pub use queue::Repeat;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -68,6 +70,7 @@ pub struct Snapshot {
     pub artist_seeds: Arc<[Album]>,
     pub detail: Option<Album>,
     pub tracks: Arc<[Track]>,
+    pub playlists: Playlists,
     pub discovering: bool,
     pub discovery_error: Option<String>,
     pub discovery_query: String,
@@ -114,6 +117,11 @@ pub enum Command {
     More,
     Album(String),
     CloseAlbum,
+    RefreshPlaylists,
+    OpenPlaylist(String),
+    ClosePlaylist,
+    PlayPlaylist { id: String, index: usize },
+    EditPlaylist(PlaylistAction),
     Discover { query: String, by_artist: bool },
     Request(String),
     RefreshRequests,

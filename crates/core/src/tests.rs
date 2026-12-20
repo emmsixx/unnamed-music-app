@@ -3,6 +3,9 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::*};
 
+mod interruptions;
+mod playlists;
+
 fn wave(hz: u32, seconds: u32) -> Vec<u8> {
     let len = 48000 * seconds * 2;
     let mut bytes = b"RIFF".to_vec();

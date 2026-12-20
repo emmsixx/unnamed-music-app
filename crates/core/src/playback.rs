@@ -1,6 +1,6 @@
 use crate::{Queue, Transport, worker::Worker};
 use music_audio::{Error, Voice};
-use music_navidrome::Navidrome;
+use music_navidrome::{Navidrome, StreamEvent};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -10,13 +10,20 @@ struct Checkpoint<'a> {
     speed: u16,
 }
 
+enum PlaybackFailure {
+    Network(music_http::Error),
+    Audio(Error),
+    Decoder,
+}
+
 async fn decode(
     nav: Navidrome,
     voice: Voice,
     id: String,
     suffix: String,
     position: u32,
-) -> Result<(), String> {
+    report: impl Fn(StreamEvent) + Clone + Send + Sync + 'static,
+) -> Result<(), PlaybackFailure> {
     // Retry once as MP3 only when probing the original format failed.
     let mut voice = voice;
     let mut transcode = false;
@@ -25,9 +32,10 @@ async fn decode(
             return Ok(());
         }
         let stream = nav
-            .stream(&id, transcode, u64::from(position))
+            .stream_with_events(&id, transcode, u64::from(position), report.clone())
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(PlaybackFailure::Network)?;
+        let guard = stream.guard();
         let length = stream.byte_len();
         let skip = position.saturating_sub(stream.start_ms as u32);
         let ext = if transcode {
@@ -40,14 +48,19 @@ async fn decode(
             (result, voice)
         })
         .await
-        .map_err(|_| "The decoder stopped unexpectedly.")?;
+        .map_err(|_| PlaybackFailure::Decoder)?;
+        // Probing and decoding can translate a failed read to Unsupported or
+        // end-of-file. Neither should turn a dropped connection into a skip.
+        if let Some(err) = guard.failure() {
+            return Err(PlaybackFailure::Network(err));
+        }
         match result {
             Ok(()) | Err(Error::Cancelled) => return Ok(()),
             Err(Error::Unsupported) if !transcode => {
                 voice = handle;
                 transcode = true;
             }
-            Err(err) => return Err(err.to_string()),
+            Err(err) => return Err(PlaybackFailure::Audio(err)),
         }
     }
 }
@@ -82,14 +95,18 @@ impl Worker {
         } else {
             &self.snapshot.results
         };
-        let Some(index) = tracks.iter().position(|t| t.id == id) else {
-            return;
-        };
         if enqueue {
-            self.queue.append(tracks[index].clone());
+            let Some(track) = tracks
+                .iter()
+                .chain(self.snapshot.playlists.tracks.iter())
+                .find(|t| t.id == id)
+            else {
+                return;
+            };
+            self.queue.append(track.clone());
             self.sync_queue();
             self.save_playback();
-        } else {
+        } else if let Some(index) = tracks.iter().position(|t| t.id == id) {
             self.queue.replace(tracks.to_vec(), index);
             self.sync_queue();
             self.play_from(0, true);
@@ -108,6 +125,11 @@ impl Worker {
             track.suffix.clone(),
             track.cover_art.clone(),
         );
+        // Starting a new stream retires a previous playback failure, but must
+        // leave unrelated connection, device and storage notices visible.
+        if std::mem::take(&mut self.error_from_playback) {
+            self.snapshot.error = None;
+        }
         self.playback_epoch += 1;
         let current = self.playback_epoch;
         if let Some(task) = self.play_task.take() {
@@ -120,17 +142,41 @@ impl Worker {
         self.journal
             .record("audio", "load_position_ms", u64::from(position));
         self.play_task = Some(self.start(
-            decode(nav, voice, id, ext, position),
+            decode(nav, voice, id, ext, position, self.stream_reporter()),
             move |this, result| {
                 if current != this.playback_epoch {
                     return;
                 }
-                if let Err(err) = result {
-                    this.journal.record("audio", "stream_failed", 0);
-                    this.pause();
-                    this.ready = false;
-                    this.error(err);
+                let Err(failure) = result else { return };
+                this.pause();
+                this.ready = false;
+                this.journal.record(
+                    "audio",
+                    "stream_failed_at_ms",
+                    this.engine.position_ms().into(),
+                );
+                match failure {
+                    PlaybackFailure::Network(error) => {
+                        this.journal.network("navidrome.stream", error);
+                        this.error(format!("Navidrome playback failed. {error}"));
+                    }
+                    PlaybackFailure::Audio(error) => {
+                        let event = match error {
+                            Error::Unsupported => "unsupported_format",
+                            Error::Stream => "decode_failed",
+                            Error::Resample => "resampling_failed",
+                            Error::Disconnected => "output_unavailable",
+                            Error::Cancelled => return,
+                        };
+                        this.journal.record("audio", event, 0);
+                        this.error(error);
+                    }
+                    PlaybackFailure::Decoder => {
+                        this.journal.record("audio", "decoder_stopped", 0);
+                        this.error("The decoder stopped unexpectedly.");
+                    }
                 }
+                this.error_from_playback = true;
             },
         ));
         if let Some(art) = art {

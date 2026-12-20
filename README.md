@@ -33,7 +33,19 @@ Omit `--release` for faster development builds. The first build compiles GPUI an
 3. Open a recently added album or search the library. Play an album, pick an individual track or add it to the queue. The app restores the queue, position, repeat, shuffle and speed paused on the next connection to that account.
 4. Use **HT** for 0.75×, **1×** to reset, or **DT** for 1.50×. Adjust from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. The seek bar stays in the track's original time.
 
-The core streams originals and can ask Navidrome for MP3 when it cannot decode a format. Seeking works best when the server and proxy support byte ranges. SQLite stores account-specific metadata and player state. Audio is buffered in memory.
+The core streams originals and can ask Navidrome for MP3 when it cannot decode a format. It buffers up to 2 MiB of encoded audio in memory ahead of decoding, so speed changes stay responsive. SQLite stores account-specific metadata and player state.
+
+If a stream stalls or drops, the client can reconnect at the first missing byte when Navidrome and any reverse proxy support byte ranges. It checks the returned range before continuing. If recovery fails or the stream cannot resume safely, playback pauses. Press **Play** to reload at the last position you heard. A server without range support may need to stream the beginning again to reach that point.
+
+## Playlists on Navidrome
+
+Open **Playlists** beside **Library**. Choose a playlist to play it from the beginning or select any song to start there. The player takes a copy of that order. Later playlist edits leave your current queue alone.
+
+- Create an empty playlist from **Playlists**, or start one with a song from an album, search results, another playlist or the queue. Use the bookmark with a plus on desktop or the song’s **…** menu on iPhone and choose **Add to Playlist**.
+- To remove a song, choose the minus button on desktop or **Remove from Playlist** on iPhone, then confirm. Only the selected occurrence is removed. Read-only playlists can be played.
+- Refresh the list or an open playlist to see changes from other clients. Pull down to refresh on iPhone. Edits require a connection to Navidrome. If another client changed the order, check the refreshed songs before removing one. If a save cannot be confirmed, refresh before trying again.
+
+The app checks the song order before removal and reads the result back after an edit. If Navidrome returns fewer songs than it reports, you can still play the available songs. Editing waits for a complete list. Avoid simultaneous edits to the same playlist because a change can still land between the order check and the removal.
 
 ## Find and request an album
 
@@ -76,6 +88,8 @@ On a phone, allow local network access for LAN servers. Use the server's reachab
 ## Diagnostics and verification
 
 Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the sidebar. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The export includes at most 600 events with UTC timestamps and numeric values. It excludes server URLs, credentials, search text, track names and response bodies.
+
+For stuttering, look for `audio  underruns` (the cumulative count of times audio ran out). A `navidrome.stream.retry` entry identifies the reason for reconnecting. A subsequent `resumed_at_ms` marks recovery, while `stream_failed_at_ms` marks a stop. Positions are milliseconds into the original song. Check the nearby service name and error type to distinguish a timeout, HTTP status, dropped response or rejected range from a decoder or output failure. Lidarr and MusicBrainz have separate entries.
 
 ```sh
 cargo fmt --all -- --check

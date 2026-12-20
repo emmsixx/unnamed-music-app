@@ -17,19 +17,20 @@ struct Results {
     #[serde(rename = "release-groups")]
     groups: Vec<Group>,
 }
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
 struct Group {
     id: String,
     title: String,
-    artist_credit: Vec<Credit>,
+    artist_credit: Option<Vec<Credit>>,
     first_release_date: Option<String>,
 }
 #[derive(Deserialize)]
 struct Credit {
-    artist: Artist,
+    artist: Option<Artist>,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct Artist {
     id: String,
     name: String,
@@ -45,6 +46,26 @@ pub struct Catalog {
     client: reqwest::Client,
     endpoint: Url,
     cache: Arc<Mutex<Cache>>,
+}
+
+#[derive(Default)]
+pub struct SearchReport {
+    items: Vec<Candidate>,
+    pub musicbrainz_error: Option<Error>,
+    pub lidarr_error: Option<music_lidarr::Error>,
+}
+
+impl SearchReport {
+    pub fn into_result(self) -> Result<Vec<Candidate>, Error> {
+        // A failed catalog and an empty (or unrelated) Lidarr response do
+        // not establish that the album is missing from the catalog.
+        if self.items.is_empty()
+            && let Some(error) = self.musicbrainz_error
+        {
+            return Err(error);
+        }
+        Ok(self.items)
+    }
 }
 
 impl Catalog {
@@ -101,11 +122,18 @@ impl Catalog {
             )
             .query(&[("fmt", "json"), ("query", &statement), ("limit", "40")]);
         let payload: Results = http::json(req).await?;
+        let had_groups = !payload.groups.is_empty();
         let results: Vec<_> = payload
             .groups
             .into_iter()
             .filter_map(|group| {
-                let credit = group.artist_credit.into_iter().next()?.artist;
+                let credit = group.artist_credit?.into_iter().next()?.artist?;
+                if [&group.id, &group.title, &credit.id, &credit.name]
+                    .iter()
+                    .any(|v| v.trim().is_empty())
+                {
+                    return None;
+                }
                 Some(Candidate {
                     group: group.id,
                     title: group.title,
@@ -118,6 +146,9 @@ impl Catalog {
                 })
             })
             .collect();
+        if had_groups && results.is_empty() {
+            return Err(Error::Response);
+        }
         cache
             .entries
             .push_front((statement, Instant::now(), results.clone()));
@@ -132,9 +163,9 @@ impl Catalog {
         lidarr: Option<&Lidarr>,
         query: &str,
         artist_only: bool,
-    ) -> Result<Vec<Candidate>, Error> {
+    ) -> SearchReport {
         if query.trim().is_empty() {
-            return Ok(vec![]);
+            return SearchReport::default();
         }
         let (external, server) = tokio::join!(
             tokio::time::timeout(Duration::from_secs(8), self.brainz(query, artist_only)),
@@ -142,16 +173,16 @@ impl Catalog {
                 match lidarr {
                     Some(lid) => tokio::time::timeout(Duration::from_secs(10), lid.lookup(query))
                         .await
-                        .ok()
-                        .and_then(Result::ok),
-                    None => None,
+                        .unwrap_or(Err(music_lidarr::Error::Http(Error::Timeout))),
+                    None => Ok(vec![]),
                 }
             }
         );
         let external = external
             .map_err(|_| Error::Timeout)
             .and_then(|result| result);
-        let catalog_error = external.as_ref().err().copied();
+        let musicbrainz_error = external.as_ref().err().copied();
+        let lidarr_error = server.as_ref().err().copied();
         let mut groups = HashSet::new();
         let mut items: Vec<_> = server
             .unwrap_or_default()
@@ -160,18 +191,15 @@ impl Catalog {
             .filter(|item| !artist_only || normalize(&item.artist) == normalize(query))
             .filter(|item| groups.insert(item.group.clone()))
             .collect();
-        // A failed catalog and an empty (or unrelated) Lidarr response do
-        // not establish that the album is missing from the catalog.
-        if items.is_empty()
-            && let Some(error) = catalog_error
-        {
-            return Err(error);
-        }
         if artist_only {
             items.sort_by_key(|item| std::cmp::Reverse(item.year));
         }
         items.truncate(60);
-        Ok(items)
+        SearchReport {
+            items,
+            musicbrainz_error,
+            lidarr_error,
+        }
     }
 }
 
@@ -291,10 +319,16 @@ mod tests {
         let mut catalog = Catalog::new().unwrap();
         catalog.endpoint = Url::parse(&format!("{}/catalog", server.uri())).unwrap();
         let lidarr = Lidarr::connect(&server.uri(), "fixture", "").await.unwrap();
-        let items = catalog.search(Some(&lidarr), "First", false).await.unwrap();
+        let report = catalog.search(Some(&lidarr), "First", false).await;
+        assert_eq!(report.musicbrainz_error, Some(Error::Status(503)));
+        assert!(report.lidarr_error.is_none());
+        let items = report.into_result().unwrap();
         assert_eq!(items[0].group, "group");
         assert_eq!(
-            catalog.search(Some(&lidarr), "Second", false).await,
+            catalog
+                .search(Some(&lidarr), "Second", false)
+                .await
+                .into_result(),
             Err(Error::Status(503))
         );
     }
@@ -304,12 +338,18 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET")).and(query_param("query", r#"artist:"Artist" AND status:official AND (primarytype:album OR primarytype:ep)"#)).respond_with(
             ResponseTemplate::new(200).set_body_json(serde_json::json!({"release-groups":[
+                {"id":"missing-credit","title":"Incomplete"},
                 {"id":"group","title":"A","first-release-date":"2020-10-02","artist-credit":[{"artist":{"id":"artist","name":"Artist"}}]}
             ]}))).expect(1).mount(&server).await;
         let mut catalog = Catalog::new().unwrap();
         catalog.endpoint = Url::parse(&server.uri()).unwrap();
         for _ in 0..2 {
-            let items = catalog.search(None, "Artist", true).await.unwrap();
+            let items = catalog
+                .search(None, "Artist", true)
+                .await
+                .into_result()
+                .unwrap();
+            assert_eq!(items.len(), 1);
             assert_eq!(items[0].year, Some(2020));
         }
     }

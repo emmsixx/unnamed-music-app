@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 music-audio.workspace = true
+music-http.workspace = true
 music-navidrome.workspace = true
 music-storage.workspace = true
 music-discovery.workspace = true

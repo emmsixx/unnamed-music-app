@@ -1,6 +1,8 @@
 //! A Navidrome connection is scoped to one server and one set of credentials.
+mod playlists;
 mod stream;
-pub use stream::Stream;
+pub use playlists::{Playlist, PlaylistContents, PlaylistEdit, PlaylistError};
+pub use stream::{Stream, StreamEvent, StreamGuard};
 
 use md5::{Digest, Md5};
 use music_http::{self as http, Error};

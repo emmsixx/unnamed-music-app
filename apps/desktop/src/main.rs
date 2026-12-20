@@ -2,12 +2,13 @@
 
 mod browser;
 mod player;
+mod playlists;
 mod sound;
 
 use directories::ProjectDirs;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    Disableable, Icon, Root, Selectable, Sizable, Theme, ThemeMode,
+    Disableable, Icon, Root, Selectable, Sizable, Theme, ThemeMode, WindowExt,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
@@ -80,6 +81,7 @@ fn duration(seconds: u32) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Library,
+    Playlists,
     Discover,
     Requests,
     Queue,
@@ -103,6 +105,12 @@ struct Shell {
     query: Entity<InputState>,
     discovery: Entity<InputState>,
     log_filter: Entity<InputState>,
+    playlist_name: Entity<InputState>,
+    show_saved: bool,
+    adding: Option<music_core::Track>,
+    removing: Option<(usize, String)>,
+    playlist_scroll: UniformListScrollHandle,
+    queue_scroll: UniformListScrollHandle,
     copied: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -126,6 +134,7 @@ impl Shell {
         let query = field("Search albums, artists and songs", false);
         let discovery = field("Search for an album or artist", false);
         let log_filter = field("Filter events", false);
+        let playlist_name = field("Playlist name", false);
         let mut subscriptions = Vec::new();
         for control in [&secret, &server, &username] {
             subscriptions.push(cx.subscribe_in(
@@ -152,6 +161,15 @@ impl Shell {
             ));
         }
         subscriptions.push(cx.subscribe(&log_filter, |_, _, _: &InputEvent, cx| cx.notify()));
+        subscriptions.push(cx.subscribe(
+            &playlist_name,
+            |this: &mut Self, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.create_playlist(cx);
+                }
+                cx.notify();
+            },
+        ));
         let mut changes = client.subscribe();
         let state = changes.borrow_and_update().clone();
         let mut playing = state.playing;
@@ -174,9 +192,35 @@ impl Shell {
                         if changed {
                             if this.state.connected && !view.connected {
                                 this.page = Page::Library;
-                                for input in [&this.query, &this.discovery, &this.lid_key] {
+                                this.adding = None;
+                                this.removing = None;
+                                this.show_saved = false;
+                                for input in [
+                                    &this.query,
+                                    &this.discovery,
+                                    &this.lid_key,
+                                    &this.playlist_name,
+                                ] {
                                     input.update(cx, |field, cx| field.set_value("", window, cx));
                                 }
+                            }
+                            if view.playlists.saved > this.state.playlists.saved {
+                                this.adding = None;
+                                this.removing = None;
+                                this.playlist_name
+                                    .update(cx, |field, cx| field.set_value("", window, cx));
+                                this.show_saved = true;
+                                let saved = view.playlists.saved;
+                                cx.spawn(async move |shell, cx| {
+                                    cx.background_executor().timer(Duration::from_secs(3)).await;
+                                    let _ = shell.update(cx, |shell, cx| {
+                                        if shell.state.playlists.saved == saved {
+                                            shell.show_saved = false;
+                                            cx.notify();
+                                        }
+                                    });
+                                })
+                                .detach();
                             }
                             this.state = view;
                             cx.notify();
@@ -210,6 +254,12 @@ impl Shell {
             query,
             discovery,
             log_filter,
+            playlist_name,
+            show_saved: false,
+            adding: None,
+            removing: None,
+            playlist_scroll: UniformListScrollHandle::new(),
+            queue_scroll: UniformListScrollHandle::new(),
             copied: false,
             _subscriptions: subscriptions,
         }
@@ -257,6 +307,14 @@ impl Shell {
         }
     }
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.adding = None;
+        self.removing = None;
+        if self.page == Page::Playlists {
+            self.client.send(Command::ClosePlaylist);
+        }
+        if page == Page::Playlists {
+            self.client.send(Command::RefreshPlaylists);
+        }
         if self.state.detail.is_some() {
             self.client.send(Command::CloseAlbum);
         }

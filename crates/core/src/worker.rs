@@ -5,7 +5,7 @@ use crate::{
 use music_audio::{Engine, NORMAL};
 use music_discovery::Catalog;
 use music_lidarr::Lidarr;
-use music_navidrome::Navidrome;
+use music_navidrome::{Navidrome, StreamEvent};
 use music_storage::Store;
 use std::{
     collections::{HashMap, HashSet},
@@ -22,6 +22,7 @@ const OUTPUT_ERROR: &str =
 pub(super) enum Event {
     Command(Command),
     Apply(u64, Box<dyn FnOnce(&mut Worker) + Send>),
+    Stream(u64, StreamEvent),
     Checkpoint(tokio::sync::oneshot::Sender<()>),
     Shutdown,
 }
@@ -45,10 +46,14 @@ pub(super) struct Worker {
     pub detail_task: Option<JoinHandle<()>>,
     pub discover_task: Option<JoinHandle<()>>,
     pub play_task: Option<JoinHandle<()>>,
+    pub playlist_read: Option<JoinHandle<()>>,
+    pub playlist_write: Option<JoinHandle<()>>,
+    pub playlist_epoch: u64,
     pub lid_generation: u64,
     pub polling: HashSet<String>,
     pub foreground: bool,
     pub ready: bool,
+    pub error_from_playback: bool,
     pub library_epoch: u64,
     pub album_epoch: u64,
     pub discovery_epoch: u64,
@@ -100,10 +105,14 @@ impl Worker {
             detail_task: None,
             discover_task: None,
             play_task: None,
+            playlist_read: None,
+            playlist_write: None,
+            playlist_epoch: 0,
             lid_generation: 0,
             polling: HashSet::new(),
             foreground: true,
             ready: false,
+            error_from_playback: false,
             library_epoch: 0,
             album_epoch: 0,
             discovery_epoch: 0,
@@ -135,10 +144,20 @@ impl Worker {
     }
 
     pub fn publish(&mut self) {
+        self.snapshot.playlists.current = self.playlist_position();
         self.snapshot.revision += 1;
         self.view.send_replace(Arc::new(self.snapshot.clone()));
     }
+
+    pub fn stream_reporter(&self) -> impl Fn(StreamEvent) + Clone + Send + Sync + 'static {
+        let tx = self.tx.clone();
+        let generation = self.playback_epoch;
+        move |event| {
+            let _ = tx.send(Event::Stream(generation, event));
+        }
+    }
     pub fn error(&mut self, message: impl ToString) {
+        self.error_from_playback = false;
         self.snapshot.error = Some(message.to_string());
     }
     pub fn save_login(&mut self) {
@@ -180,6 +199,18 @@ impl Worker {
                     apply(&mut self);
                     self.publish();
                 }
+                Ok(Event::Stream(generation, event)) if generation == self.playback_epoch => {
+                    match event {
+                        StreamEvent::Retrying(err) => {
+                            self.journal.network("navidrome.stream.retry", err)
+                        }
+                        StreamEvent::Resumed => self.journal.record(
+                            "navidrome.stream",
+                            "resumed_at_ms",
+                            self.engine.position_ms().into(),
+                        ),
+                    }
+                }
                 Ok(Event::Checkpoint(ack)) => {
                     self.save_playback();
                     let _ = ack.send(());
@@ -200,14 +231,15 @@ impl Worker {
                     .record("audio", "speed_percent", u64::from(self.snapshot.speed));
                 self.save_playback();
             }
+            let current = self.engine.underruns();
+            if underruns != current {
+                underruns = current;
+                self.journal
+                    .record("audio", "underruns", u64::from(current));
+            }
             if last_save.elapsed() >= Duration::from_secs(5) {
                 if self.snapshot.playing {
                     self.save_playback();
-                }
-                if underruns != self.engine.underruns() {
-                    underruns = self.engine.underruns();
-                    self.journal
-                        .record("audio", "underruns", u64::from(underruns));
                 }
                 last_save = Instant::now();
             }
@@ -263,6 +295,11 @@ impl Worker {
             }
             Command::Album(id) => self.open_album(&id),
             Command::CloseAlbum => self.close_album(),
+            Command::RefreshPlaylists => self.refresh_playlists(),
+            Command::OpenPlaylist(id) => self.open_playlist(&id),
+            Command::ClosePlaylist => self.close_playlist(),
+            Command::PlayPlaylist { id, index } => self.play_playlist(&id, index),
+            Command::EditPlaylist(change) => self.edit_playlist(change),
             Command::Discover { query, by_artist } => self.discover(query, by_artist),
             Command::Request(group) => self.request(group),
             Command::RefreshRequests => self.refresh_requests(),
@@ -319,7 +356,7 @@ impl Worker {
                 this.snapshot.connecting = false;
                 match result {
                     Err(e) => {
-                        this.journal.record("navidrome", "connection_failed", 0);
+                        this.journal.network("navidrome", e);
                         this.error(e);
                     }
                     Ok(nav) => {
@@ -369,6 +406,7 @@ impl Worker {
     fn sign_out(&mut self) {
         self.save_playback();
         self.epoch += 1;
+        self.playback_epoch += 1;
         self.engine.stop();
         self.engine.set_speed(NORMAL);
         self.speed_changed = None;
@@ -377,12 +415,15 @@ impl Worker {
             &mut self.detail_task,
             &mut self.discover_task,
             &mut self.play_task,
+            &mut self.playlist_read,
+            &mut self.playlist_write,
         ] {
             if let Some(task) = task.take() {
                 task.abort();
             }
         }
         self.ready = false;
+        self.error_from_playback = false;
         self.nav = None;
         self.lid = None;
         self.store = None;
