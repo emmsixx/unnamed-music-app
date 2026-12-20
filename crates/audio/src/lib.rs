@@ -4,7 +4,7 @@ mod decoder;
 mod resample;
 
 use rtrb::{Consumer, Producer, RingBuffer};
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -40,6 +40,7 @@ struct Clock {
     generation: AtomicU32,
     playing: AtomicBool,
     speed: AtomicU16,
+    volume: AtomicU8,
     start_ms: AtomicU32,
     rendered: AtomicU64,
     finished: AtomicU32,
@@ -82,6 +83,7 @@ impl Engine {
             generation: AtomicU32::new(1),
             playing: AtomicBool::new(false),
             speed: AtomicU16::new(NORMAL),
+            volume: AtomicU8::new(100),
             start_ms: AtomicU32::new(0),
             rendered: AtomicU64::new(0),
             finished: AtomicU32::new(0),
@@ -127,6 +129,13 @@ impl Engine {
     pub fn speed(&self) -> u16 {
         self.clock.speed.load(Relaxed)
     }
+    pub fn set_volume(&self, percent: u8) {
+        self.clock.volume.store(percent.min(100), Relaxed);
+    }
+    fn gain(&self) -> f32 {
+        let fraction = f32::from(self.clock.volume.load(Relaxed)) / 100.;
+        fraction * fraction
+    }
     pub fn finished(&self) -> bool {
         self.clock.finished.load(Acquire) == self.clock.generation.load(Acquire)
     }
@@ -167,6 +176,9 @@ impl Output {
             // Take one snapshot of the ring per hardware period. Recheck the
             // generation before consuming it so a concurrent seek cannot make
             // this callback discard frames belonging to the new voice.
+            // Mute includes previously queued samples. Still consume frames
+            // and advance source time, including while seeking.
+            let muted = clock.volume.load(Relaxed) == 0;
             let available = self.consumer.slots();
             let period = frames.min(self.consumer.buffer().capacity());
             if available != 0
@@ -193,7 +205,8 @@ impl Output {
                             clock.finished.store(generation, Release);
                             break;
                         }
-                        write(n, frame.samples[0], frame.samples[1]);
+                        let [left, right] = if muted { [0.; 2] } else { frame.samples };
+                        write(n, left, right);
                         n += 1;
                         self.source_ticks += u64::from(frame.speed);
                     }

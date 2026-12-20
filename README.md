@@ -28,7 +28,7 @@ Omit `--release` for faster development builds. The first build compiles GPUI an
 
 ### Windows download from GitHub Actions
 
-Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/actions/workflows/windows.yml) and choose **Run workflow** on `main`, or run `gh workflow run windows.yml --ref main`. After the Windows seek tests and release build pass, download `UnnamedMusic-windows-x86_64.exe` from the run summary. This is an unsigned x64 application. When testing alongside iPhone, choose the same commit in both run summaries.
+Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/actions/workflows/windows.yml) and choose **Run workflow** on `main`, or run `gh workflow run windows.yml --ref main`. After the volume and seek tests and release build pass, download the unsigned x64 executable from the summary. For matching Windows and iPhone downloads, use `gh workflow run ipa.yml --ref main -f windows=true`.
 
 ## Connect and listen
 
@@ -37,6 +37,7 @@ Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/action
 3. Open a recently added album or search the library. Play an album, pick an individual track or add it to the queue. The app restores the queue, position, repeat, shuffle and speed paused on the next connection to that account.
 4. Use **HT** for 0.75×, **1×** to reset, or **DT** for 1.50×. Adjust from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. The seek bar stays in the track's original time.
 5. Drag the seek bar and release to jump. On iPhone you can also tap the bar. While paused, only the last position you choose loads when you press **Play**. If the jump fails before audio starts, the player pauses at the last point you heard.
+6. On desktop, the speaker slider below speed changes only this app's volume. Click the speaker to mute or restore the last nonzero level. The app remembers the setting for each account. Use the device's own volume controls on iPhone.
 
 The core streams originals and can ask Navidrome for MP3 when it cannot decode a format. It buffers up to 2 MiB of encoded audio in memory ahead of decoding, so speed changes stay responsive. SQLite stores account-specific metadata and player state.
 
@@ -72,11 +73,15 @@ Server availability, metadata, releases, download configuration and scan schedul
 The workflow builds the selected GitHub branch on a hosted Mac. Push the changes you want to test before starting a build. Your own Mac can stay offline.
 
 1. Sign in to GitHub and open [Actions → Build unsigned IPA](https://github.com/emmsixx/unnamed-music-app/actions/workflows/ipa.yml).
-2. Choose **Run workflow**, select `main` and confirm. GitHub builds the app on a hosted Mac. This uses Actions minutes only when requested.
-3. Open the successful run and tap **Download UnnamedMusic-unsigned.ipa** in the summary. The IPA is also listed under **Artifacts** for 14 days. The separate symbols archive is for debugging.
+2. Choose **Run workflow** and select `main`. Check **Also build Windows x64** to include a desktop executable with the same release and build. GitHub builds the iPhone app on a hosted Mac only when requested.
+3. Open the successful run and tap the link ending in `-unsigned.ipa` in the summary. The IPA is also listed under **Artifacts** for 14 days. The separate symbols archive is for debugging.
 4. Save the IPA to Files, open it in Feather, then sign and install it on your iPhone. The build requires no Apple ID, certificate, provisioning profile or server credentials on GitHub.
 
-With GitHub CLI, the equivalent command is `gh workflow run ipa.yml --ref main` from this repository.
+With GitHub CLI, the iPhone-only command is `gh workflow run ipa.yml --ref main` from this repository.
+
+### Identifying a build
+
+**Settings** and exported logs show the same release and build as the package. The release comes from the Cargo workspace. A CI build such as `0.2.0 (build 8.1)` is the first attempt at run 8. A rerun becomes `8.2`. Local IPAs use a UTC timestamp with three numeric components. The filename includes the release and build, and the packaging script checks both values in the app's Info.plist.
 
 ### Reproduce a build locally on a Mac (optional)
 
@@ -86,7 +91,7 @@ Use full Xcode, the iPhoneOS SDK, stable Rust via rustup, CMake, Python 3 and Xc
 ./scripts/build-ipa.sh
 ```
 
-The script installs the arm64 iOS Rust target, generates UniFFI bindings and the Xcode project, builds for an iPhone running iOS 17 or later, and checks the unsigned bundle. Open `dist/UnnamedMusic-unsigned.ipa` in Feather and sign with your own certificate. The archive contains one app under `Payload/`. Keep the separate `dist/UnnamedMusic.dSYM.zip` if generated.
+The script installs the arm64 iOS Rust target, generates UniFFI bindings and the Xcode project, builds for an iPhone running iOS 17 or later, and checks the unsigned bundle. Open the versioned IPA in `dist/` in Feather and sign with your own certificate. The archive contains one app under `Payload/`. Keep the matching symbols archive if generated. The local shortcuts `dist/UnnamedMusic-unsigned.ipa` and `dist/UnnamedMusic.dSYM.zip` point to the latest outputs.
 
 ### Signing and connecting
 
@@ -96,7 +101,7 @@ On a phone, allow local network access for LAN servers. Use the server's reachab
 
 ## Diagnostics and verification
 
-Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the sidebar. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The export includes at most 600 events with UTC timestamps and numeric values. It excludes server URLs, credentials, search text, track names and response bodies.
+Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the sidebar. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The export includes at most 600 events with UTC timestamps. Each new startup records its release and build so sessions from different installs can be identified. Logs exclude server URLs, credentials, search text, track names and response bodies.
 
 For stuttering, look for `audio  underruns` (the cumulative count of times audio ran out). A `navidrome.stream.retry` entry identifies the reason for reconnecting. A subsequent `resumed_at_ms` marks the first audio received after a retry. `retries_restored_at_ms` means sustained playback restored both retries. `stream_failed_at_ms` marks a stop. Positions are milliseconds into the original song. Check the nearby service name and error type to distinguish a timeout, HTTP status, dropped response or rejected range from a decoder or output failure. Lidarr and MusicBrainz have separate entries.
 

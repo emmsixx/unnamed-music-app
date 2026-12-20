@@ -11,6 +11,7 @@ Use `PRODUCT.md` for the listening workflow and `DESIGN.md` for layout, colors a
 - Put Playlists after Library in the desktop sidebar and iPhone tabs. Browse, play, create, add a song and remove a confirmed occurrence on Navidrome. Keep saved playlists separate from the queue. Editing a playlist must leave the active queue and playback position intact.
 - Make discovery and single-album Lidarr requests available in the client. Confirm the artist and album before submitting. Distinguish acquisition, import and Navidrome indexing. Play only tracks resolved through Navidrome. Never silently monitor a whole discography or overwrite existing artist settings.
 - HT spans 0.50–0.99× (default 0.75×), normal is 1.00×, DT spans 1.01–2.00× (default 1.50×). Use integer hundredths with 0.01× steps. Pitch always follows speed. No pitch lock, independent pitch, extra mods or time-stretch library.
+- Desktop has a 0–100% app volume control below speed. Save mute and the last nonzero level per account. Default to 100% for existing sessions. Keep system volume and iPhone controls unchanged. Apply gain after resampling on the decoder worker. Muting must silence already buffered samples without pausing the source clock.
 - Keep the MVP focused. No extra backend, offline download manager, lyrics, social service, CarPlay, cloud sync or push dependency.
 
 ## Workspace and ownership
@@ -37,6 +38,7 @@ Use `PRODUCT.md` for the listening workflow and `DESIGN.md` for layout, colors a
 - Use OS credential stores. Allow a fresh sign-in if a credential is unavailable. Keep secrets, headers, query strings, authenticated URLs and raw server bodies out of logs, errors and exports.
 - Prefer HTTPS. Never disable certificate checks. Do not forward server credentials across origins or require Navidrome admin access.
 - Ship an unsigned device IPA with one app under Payload for Feather. No hard-coded signing team, Keychain access group, app group, iCloud, restricted entitlement or assumption that the original bundle ID survives signing.
+- Keep the release in the workspace version in Cargo.toml and update Cargo.lock with it. Use major.minor.patch for releases, increasing the minor for features and the patch for fixes. Every IPA gets a separate numeric build. Use the GitHub run number and attempt in CI and UTC timestamps locally. Never hard-code a version in Xcode. Keep Settings, startup events, log headers, filenames and package metadata consistent across a paired build.
 - Include on-device viewable, bounded, exportable diagnostics. Handle audio interruptions, headset disconnects and screen lock. Reconcile requests on resume. Background audio is for playback only.
 
 ## Build and verify
@@ -48,13 +50,14 @@ Use stable Rust with rustfmt and Clippy. Run from the repository root.
 - `cargo test --workspace --locked`
 - `cargo test --locked -p music-core all_speed_steps` to check pitch, source time and stream continuity across all 151 rates.
 - `cargo test --locked -p music-core tests::seeking` for audible backward jumps, paused and remote seeks, stalled reads and rejected ranges.
+- `cargo test --locked -p music-core tests::volume` and `cargo test --locked -p music-audio volume` for gain transitions, mute, timekeeping and session migration.
 - `cargo test --locked -p music-core tests::interruptions` and `cargo test --locked -p music-navidrome --lib stream::tests` for interrupted playback, retry limits, sustained recovery and byte continuity.
 - `cargo test --locked -p music-core tests::playlists` and `cargo test --locked -p music-navidrome --test playlists` for playlist actions, permissions and interrupted saves.
 - `cargo run --locked -p music-desktop`
 - `cargo build --release --locked -p music-desktop` for an optimized native executable.
-- `gh workflow run windows.yml --ref main` for the manual Windows x64 MSVC release. Run the seek tests on Windows and publish the unsigned GUI executable directly. When distributing with iPhone, verify both workflow runs use the same commit and check both artifact hashes.
+- `gh workflow run ipa.yml --ref main -f windows=true` for matching Windows x64 and iPhone downloads from one run. Use `gh workflow run windows.yml --ref main` for Windows alone. The Windows job runs seek and volume tests, stamps the file version and publishes the unsigned GUI executable directly. Verify the commit, build and artifact hashes before distribution.
 - `python3 scripts/test_package.py` for portable tests of the Feather archive.
-- `./scripts/generate-swift.sh` on macOS or Linux to refresh the ignored UniFFI output in `apps/ios/Generated`. Edit the Rust interface, never the generated Swift or header.
+- `./scripts/generate-swift.sh` on macOS or Linux with Python 3 to refresh the ignored UniFFI output and Version.xcconfig in `apps/ios/Generated`. Edit the Rust interface, never the generated Swift or header.
 - Use GitHub Actions for unsigned iPhone builds. Run `gh workflow run ipa.yml --ref main` or choose **Build unsigned IPA** → **Run workflow**. Keep dispatch manual to conserve Actions minutes. Verify the run's commit before distributing the IPA. Upload it directly without an outer ZIP and keep symbols separate. Never send signing credentials to CI.
 - Use the linked Mac for simulator and UI checks as needed. It can be offline during CI builds. To reproduce a build locally, run `./scripts/build-ipa.sh` on macOS with full Xcode, XcodeGen, CMake, Python 3 and rustup. It generates bindings and the Xcode project from `apps/ios/project.yml` and writes `dist/UnnamedMusic-unsigned.ipa`. Target iOS 17 or later.
 

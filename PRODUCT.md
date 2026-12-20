@@ -26,4 +26,5 @@ On iPhone the five tabs are Library, Playlists, Discover, Requests and Settings.
 - Save playlists on Navidrome. Let people play, create and edit them without disrupting the current queue.
 - Distinguish music available to play from requests awaiting import and indexing.
 - Let pitch follow speed from 0.50× to 2.00×. Keep switching to normal speed easy.
+- Keep desktop app volume beside the speed controls. Restore volume and mute with the listening session. On iPhone, use system volume.
 - Use the listener's own server metadata and artwork. A permanent product name is undecided.

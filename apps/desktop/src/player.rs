@@ -24,6 +24,7 @@ pub struct Player {
     client: Arc<Client>,
     state: Arc<Snapshot>,
     speed: Entity<SliderState>,
+    volume: Entity<SliderState>,
     seek: Entity<SliderState>,
     scrubbing: bool,
     position: u32,
@@ -41,6 +42,13 @@ impl Player {
                 .default_value(state.speed as f32)
         });
         let seek = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
+        let volume = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(100.)
+                .step(1.)
+                .default_value(f32::from(state.volume.percent()))
+        });
         let s1 = cx.subscribe(&speed, |this: &mut Self, _, ev: &SliderEvent, _| {
             if let SliderEvent::Change(SliderValue::Single(rate)) = ev {
                 this.client.send(Command::Speed(rate.round() as u16));
@@ -65,14 +73,20 @@ impl Player {
                 _ => {}
             }
         });
+        let s3 = cx.subscribe(&volume, |this: &mut Self, _, ev: &SliderEvent, _| {
+            if let SliderEvent::Change(SliderValue::Single(level)) = ev {
+                this.client.send(Command::Volume(level.round() as u8));
+            }
+        });
         Self {
             state,
             client,
             speed,
+            volume,
             seek,
             scrubbing: false,
             position: 0,
-            _subscriptions: vec![s1, s2],
+            _subscriptions: vec![s1, s2, s3],
         }
     }
 
@@ -86,6 +100,11 @@ impl Player {
         if self.state.speed != state.speed {
             self.speed
                 .update(cx, |s, cx| s.set_value(state.speed as f32, window, cx));
+        }
+        if self.state.volume != state.volume {
+            self.volume.update(cx, |slider, cx| {
+                slider.set_value(f32::from(state.volume.percent()), window, cx)
+            });
         }
         if !self.scrubbing {
             self.position = self.client.position_ms();
@@ -255,6 +274,32 @@ impl Render for Player {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(format!("{:.2}×", self.state.speed as f32 / 100.)),
                 );
+        let level = self.state.volume.percent();
+        let (label, glyph) = match level {
+            0 => ("Unmute", Glyph::VolumeX),
+            1..=49 => ("Mute", Glyph::Volume1),
+            _ => ("Mute", Glyph::Volume2),
+        };
+        let volume = row()
+            .gap_3()
+            .w_full()
+            .child(
+                icon_button("mute", label, glyph)
+                    .small()
+                    .on_click(cx.listener(|this, _, _, _| this.client.send(Command::ToggleMute))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Slider::new(&self.volume).accessibility_label("Volume, percent")),
+            )
+            .child(
+                secondary(format!("{level}%"))
+                    .text_xs()
+                    .w(px(38.))
+                    .text_right(),
+            );
         row()
             .w_full()
             .flex_shrink_0()
@@ -275,10 +320,11 @@ impl Render for Player {
             )
             .child(
                 col()
-                    .w(px(218.))
-                    .gap_2()
+                    .w(px(220.))
+                    .gap_1()
                     .child(rates)
-                    .child(Slider::new(&self.speed).accessibility_label("Playback speed, percent")),
+                    .child(Slider::new(&self.speed).accessibility_label("Playback speed, percent"))
+                    .child(volume),
             )
     }
 }

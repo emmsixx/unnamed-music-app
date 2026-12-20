@@ -83,6 +83,7 @@ pub(super) struct Converter<'a> {
     pending: Vec<f32>,
     converted: Vec<f32>,
     fade_in: bool,
+    gain: f32,
 }
 
 impl<'a> Converter<'a> {
@@ -99,6 +100,7 @@ impl<'a> Converter<'a> {
             pending: Vec::with_capacity(BLOCK * 2),
             converted: Vec::with_capacity(BLOCK * 6),
             fade_in: true,
+            gain: voice.engine.gain(),
         })
     }
 
@@ -146,6 +148,27 @@ impl<'a> Converter<'a> {
                 }
             }
         }
+        // Scale on the decoder worker after resampling. A short ramp keeps
+        // adjacent blocks continuous as the listener drags the volume slider.
+        let target = self.voice.engine.gain();
+        if (self.gain != 1. || target != 1.) && !self.converted.is_empty() {
+            let ramp = if self.gain == target {
+                0
+            } else {
+                (rate as usize / 200).min(self.converted.len() / 2)
+            };
+            let (transition, steady) = self.converted.split_at_mut(ramp * 2);
+            for (i, frame) in transition.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                let t = (i + 1) as f32 / ramp as f32;
+                let scale = self.gain + (target - self.gain) * t;
+                frame[0] *= scale;
+                frame[1] *= scale;
+            }
+            for sample in steady {
+                *sample *= target;
+            }
+            self.gain = target;
+        }
         self.voice.send(&self.converted, self.segment.speed)?;
         self.fade_in = switching;
         if switching && !finish {
@@ -158,6 +181,30 @@ impl<'a> Converter<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volume_ramps_both_channels_on_the_decoder_before_output() {
+        let (engine, mut output) = crate::Engine::new(48_000);
+        let voice = engine.begin(0, true);
+        let mut converter = Converter::new(&voice, 48_000).unwrap();
+        let block: Vec<_> = (0..BLOCK).flat_map(|_| [0.8, -0.4]).collect();
+        converter.push(&block).unwrap();
+        engine.set_volume(50);
+        converter.push(&block).unwrap();
+        let mut previous = 0.8;
+        assert_eq!(
+            output.render(BLOCK * 2, |i, l, r| {
+                if i >= BLOCK {
+                    assert!(l <= previous && previous - l < 0.003);
+                    assert_eq!(l, -2. * r);
+                    previous = l;
+                }
+            }),
+            BLOCK * 2
+        );
+        assert!((previous - 0.2).abs() < 0.0001);
+    }
+
     fn tone(speed: u16, hz: f32, input_rate: u32, output_rate: u32) -> Vec<f32> {
         let mut segment = Segment::new(input_rate, output_rate, speed).unwrap();
         let mut samples = Vec::new();

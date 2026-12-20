@@ -1,4 +1,4 @@
-use crate::{Queue, Transport, worker::Worker};
+use crate::{Queue, Transport, Volume, worker::Worker};
 use music_audio::{Error, Voice};
 use music_navidrome::{Navidrome, StreamEvent};
 use serde::Serialize;
@@ -9,6 +9,7 @@ struct Checkpoint<'a> {
     queue: &'a Queue,
     position: u32,
     speed: u16,
+    volume: Volume,
 }
 
 enum PlaybackFailure {
@@ -166,6 +167,7 @@ impl Worker {
                 queue: &self.queue,
                 position: self.engine.position_ms(),
                 speed: self.engine.speed(),
+                volume: self.snapshot.volume,
             };
             if let Err(err) = store.put("session", &saved) {
                 self.error(err);

@@ -25,6 +25,7 @@ enum MusicTab: Hashable { case library, playlists, discover, requests, settings 
 final class MusicModel: ObservableObject {
     let session: MusicSession
     let limits: RateLimits
+    let version: String
     private let audio: AudioHost?
     @Published private(set) var state: AppSnapshot
     @Published var tab = MusicTab.library
@@ -38,6 +39,7 @@ final class MusicModel: ObservableObject {
         let session = MusicSession(dataDir: root.path, outputRate: AudioHost.rate)
         self.session = session
         limits = session.limits()
+        version = session.version()
         state = session.snapshot(after: nil)!
         audio = session.takeOutput().map { AudioHost(session: session, handle: $0) }
         session.send(action: audio == nil ? .outputError : .outputReady)

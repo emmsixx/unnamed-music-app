@@ -1,0 +1,82 @@
+use super::*;
+
+#[test]
+fn sessions_from_before_volume_keep_the_original_level() {
+    let saved: session::SavedSession = serde_json::from_value(json!({
+        "queue": Queue::default(), "position": 3_000, "speed": 120,
+    }))
+    .unwrap();
+    assert_eq!(saved.volume.percent(), 100);
+    assert_eq!(saved.position, 3_000);
+}
+
+#[tokio::test]
+async fn live_volume_and_mute_preserve_the_stream_time_and_speed() {
+    let root = tempfile::tempdir().unwrap();
+    let server = fixture(6).await;
+    let (client, mut out) = Client::start(root.path().into(), 48000, false);
+    let login = Connection {
+        server: server.uri(),
+        credentials: Credentials::ApiKey("volume-fixture".into()),
+    };
+    client.send(Command::Connect(login.clone()));
+    wait(&client, |s| !s.albums.is_empty()).await;
+    client.send(Command::Album("album".into()));
+    wait(&client, |s| !s.tracks.is_empty()).await;
+    client.send(Command::Volume(50));
+    client.send(Command::Speed(DOUBLE));
+    client.send(Command::PlayTrack("1".into()));
+    wait(&client, |s| s.playing).await;
+
+    for (action, percent) in [
+        (Command::Volume(50), 50),
+        (Command::Volume(255), 100),
+        (Command::Volume(25), 25),
+        (Command::ToggleMute, 0),
+        (Command::ToggleMute, 25),
+        (Command::Volume(0), 0),
+        (Command::Volume(60), 60),
+    ] {
+        client.send(action);
+        client.checkpoint().await;
+        assert_eq!(client.snapshot().volume.percent(), percent);
+        let before = client.position_ms();
+        let samples = listen(&client, &mut out, 14400).await;
+        assert_eq!(client.position_ms(), before + 450);
+        assert_eq!(client.snapshot().speed, DOUBLE);
+        let peak = samples[9600..].iter().copied().fold(0., f32::max);
+        let expected = 10_000. / 32768. * (f32::from(percent) / 100.).powi(2);
+        assert!((peak - expected).abs() < 0.002, "{percent}% yielded {peak}");
+        if percent == 0 {
+            assert!(samples.iter().all(|&s| s == 0.));
+        }
+    }
+    assert_eq!(
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/rest/stream")
+            .count(),
+        1
+    );
+    client.send(Command::ToggleMute);
+    client.send(Command::SignOut);
+    wait(&client, |s| !s.connected).await;
+    assert_eq!(client.snapshot().volume.percent(), 100);
+    client.send(Command::Connect(login));
+    wait(&client, |s| s.connected && s.current.is_some()).await;
+    assert_eq!(client.snapshot().volume.percent(), 0);
+    client.send(Command::ToggleMute);
+    client.checkpoint().await;
+    assert_eq!(client.snapshot().volume.percent(), 60);
+    assert!(!client.snapshot().playing);
+    client.send(Command::Seek(500));
+    client.send(Command::Transport(Transport::Play));
+    client.checkpoint().await;
+    let samples = listen(&client, &mut out, 4800).await;
+    assert_eq!(client.position_ms(), 650);
+    let peak = samples.iter().copied().fold(0., f32::max);
+    assert!((peak - 0.11).abs() < 0.002, "{peak}");
+}

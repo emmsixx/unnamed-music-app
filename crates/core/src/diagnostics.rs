@@ -1,4 +1,4 @@
-//! Only fixed event identifiers and numeric counters cross this boundary.
+//! Only fixed event identifiers, numeric counters and the app build are logged.
 //! Inputs, artist names, URLs, network errors and headers never reach disk.
 use std::{
     collections::VecDeque,
@@ -99,8 +99,17 @@ impl Journal {
         }
     }
 
+    pub fn app_started(&self) {
+        // A single export may span several installs of the same sideloaded app.
+        self.write("app", "started", crate::version());
+    }
+
     pub fn record(&self, area: &'static str, event: &'static str, value: u64) {
-        tracing::info!(area, event, value);
+        self.write(area, event, value);
+    }
+
+    fn write(&self, area: &'static str, event: &'static str, value: impl std::fmt::Display) {
+        tracing::info!(area, event, %value);
         let now = time::OffsetDateTime::now_utc();
         let line = format!(
             "{}T{:02}:{:02}:{:02}.{:03}Z  {area}  {event}  {value}",
@@ -128,7 +137,7 @@ impl Journal {
     pub fn export(&self) -> String {
         let mut text = format!(
             "Unnamed Music {} • {} {}\nUTC  component  event  value\n",
-            env!("CARGO_PKG_VERSION"),
+            crate::version(),
             std::env::consts::OS,
             std::env::consts::ARCH
         );

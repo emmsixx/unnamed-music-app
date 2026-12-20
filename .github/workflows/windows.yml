@@ -2,6 +2,7 @@ name: Build Windows desktop
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -32,6 +33,12 @@ jobs:
           if (!$fxc) { throw "Missing Windows SDK shader compiler" }
           "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
           "version=$((rustc --version).Split(' ')[1])" >> $env:GITHUB_OUTPUT
+          $versions = python scripts/build_version.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $release, $build = $versions.Split(' ')
+          "MUSIC_RELEASE=$release" >> $env:GITHUB_ENV
+          "MUSIC_BUILD_NUMBER=$build" >> $env:GITHUB_ENV
+          "filename=UnnamedMusic-$release-build-$build-windows-x86_64.exe" >> $env:GITHUB_OUTPUT
 
       - name: Reuse Rust dependencies and build outputs
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -41,18 +48,33 @@ jobs:
             ~/.cargo/registry/index
             target/release
           key: windows-x64-${{ steps.tools.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: windows-x64-${{ steps.tools.outputs.version }}-
 
-      - name: Test seeking on Windows
-        run: cargo test --release --locked -p music-core tests::seeking
+      - name: Test seeking and volume on Windows
+        run: cargo test --release --locked -p music-core --lib -- tests::seeking tests::volume
 
       - name: Build the native desktop executable
-        run: cargo build --release --locked -p music-desktop
+        run: |
+          $sdk = Split-Path -Parent $env:GPUI_FXC_PATH
+          $rc = Join-Path $env:RUNNER_TEMP 'music-version.rc'
+          $res = Join-Path $env:RUNNER_TEMP 'music-version.res'
+          $version = "$env:MUSIC_RELEASE (build $env:MUSIC_BUILD_NUMBER)"
+          $template = Get-Content apps/desktop/version.rc.in -Raw
+          $template = $template.Replace('@RELEASE@', $env:MUSIC_RELEASE.Replace('.', ','))
+          $template.Replace('@RUN@', $env:GITHUB_RUN_NUMBER).Replace('@VERSION@', $version) | Set-Content -Encoding ascii $rc
+          & "$sdk\rc.exe" /nologo /fo $res $rc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo rustc --release --locked -p music-desktop --bin music-desktop -- -C "link-arg=$res"
 
       - name: Check the release executable
+        env:
+          FILENAME: ${{ steps.tools.outputs.filename }}
         run: |
           New-Item -ItemType Directory -Path dist -Force | Out-Null
-          $exe = "dist/UnnamedMusic-windows-x86_64.exe"
+          $exe = "dist/$env:FILENAME"
           Copy-Item target/release/music-desktop.exe $exe
+          $version = "$env:MUSIC_RELEASE (build $env:MUSIC_BUILD_NUMBER)"
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne $version) { throw "Wrong application version" }
           $image = [System.IO.File]::ReadAllBytes((Resolve-Path $exe))
           $pe = [BitConverter]::ToInt32($image, 60)
           if ([BitConverter]::ToUInt32($image, $pe) -ne 0x4550 -or
@@ -66,7 +88,7 @@ jobs:
         id: desktop
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/UnnamedMusic-windows-x86_64.exe
+          path: dist/${{ steps.tools.outputs.filename }}
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -76,4 +98,4 @@ jobs:
           EXE_URL: ${{ steps.desktop.outputs.artifact-url }}
         run: |
           "### [Download Unnamed Music for Windows x64]($env:EXE_URL)" >> $env:GITHUB_STEP_SUMMARY
-          "Unsigned Windows desktop build from $env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY
+          "Unsigned Windows $env:MUSIC_RELEASE (build $env:MUSIC_BUILD_NUMBER) from $env:GITHUB_SHA" >> $env:GITHUB_STEP_SUMMARY

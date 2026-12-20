@@ -1,6 +1,7 @@
 """Zip exactly one unsigned iPhone application, preserving its executable mode."""
 import os
 import plistlib
+import re
 import stat
 import sys
 import tempfile
@@ -8,10 +9,14 @@ import zipfile
 from pathlib import Path
 
 
-def package(app: Path, output: Path) -> None:
+def package(app: Path, output: Path, release: str, build: str) -> None:
     with (app / "Info.plist").open("rb") as stream:
         info = plistlib.load(stream)
     executable = info["CFBundleExecutable"]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", release) or info.get("CFBundleShortVersionString") != release:
+        raise ValueError("Unexpected app release")
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+){1,2}", build) or info.get("CFBundleVersion") != build:
+        raise ValueError("Unexpected app build number")
     if app.suffix != ".app" or info.get("CFBundlePackageType") != "APPL":
         raise ValueError("Expected an application bundle")
     if info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"]:
@@ -45,4 +50,4 @@ def package(app: Path, output: Path) -> None:
 
 
 if __name__ == "__main__":
-    package(Path(sys.argv[1]), Path(sys.argv[2]))
+    package(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4])

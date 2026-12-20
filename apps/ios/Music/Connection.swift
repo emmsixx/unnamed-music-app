@@ -51,7 +51,7 @@ struct LoginView: View {
                 }
                 .disabled(model.state.connecting)
             }
-            Section { DiagnosticsLink() }
+            DiagnosticsSection(version: model.version)
         }
         .navigationTitle("Connect to Navidrome")
         .scrollDismissesKeyboard(.interactively)
@@ -97,7 +97,7 @@ struct SettingsView: View {
                     )
                 }
             }
-            Section { DiagnosticsLink() }
+            DiagnosticsSection(version: model.version)
             Section {
                 Button("Sign out of Navidrome", role: .destructive) { signingOut = true }
             }
@@ -112,12 +112,17 @@ struct SettingsView: View {
     }
 }
 
-struct DiagnosticsLink: View {
+private struct DiagnosticsSection: View {
+    let version: String
+
     var body: some View {
-        NavigationLink {
-            DiagnosticsView()
-        } label: {
-            Label("Diagnostics", systemImage: "doc.text.magnifyingglass")
+        Section {
+            NavigationLink {
+                DiagnosticsView()
+            } label: {
+                Label("Diagnostics", systemImage: "doc.text.magnifyingglass")
+            }
+            LabeledContent("Version", value: version)
         }
     }
 }

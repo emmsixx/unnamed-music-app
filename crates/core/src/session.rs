@@ -2,11 +2,49 @@ use crate::{Connection, LidarrConnection, Queue};
 use keyring::Entry;
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Volume {
+    level: u8,
+    muted: bool,
+}
+
+impl Default for Volume {
+    fn default() -> Self {
+        Self {
+            level: 100,
+            muted: false,
+        }
+    }
+}
+
+impl Volume {
+    pub fn percent(self) -> u8 {
+        if self.muted {
+            0
+        } else {
+            self.level.clamp(1, 100)
+        }
+    }
+
+    pub(crate) fn set(&mut self, percent: u8) {
+        self.muted = percent == 0;
+        if !self.muted {
+            self.level = percent.min(100);
+        }
+    }
+
+    pub(crate) fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct SavedSession {
     pub queue: Queue,
     pub position: u32,
     pub speed: u16,
+    #[serde(default)]
+    pub volume: Volume,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

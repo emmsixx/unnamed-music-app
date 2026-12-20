@@ -26,6 +26,20 @@ pub use music_lidarr::{Candidate, Stage};
 pub use music_navidrome::{Album, Credentials, Playlist, Track};
 pub use playlists::{PlaylistAction, Playlists};
 pub use queue::Repeat;
+pub use session::Volume;
+
+/// The release comes from the workspace. Distribution jobs also supply the
+/// build that is stamped into the native package.
+pub fn version() -> String {
+    let release = env!("CARGO_PKG_VERSION");
+    match option_env!("MUSIC_BUILD_NUMBER").filter(|v| {
+        v.split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    }) {
+        Some(build) => format!("{release} (build {build})"),
+        None => format!("{release} (development)"),
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Connection {
@@ -83,6 +97,7 @@ pub struct Snapshot {
     pub shuffled: bool,
     pub repeat: Repeat,
     pub speed: u16,
+    pub volume: Volume,
 }
 
 impl Snapshot {
@@ -132,6 +147,8 @@ pub enum Command {
     Transport(Transport),
     Seek(u32),
     RemoteSeek(u32),
+    Volume(u8),
+    ToggleMute,
     Speed(u16),
     Device(DeviceEvent),
     DismissError,

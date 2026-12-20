@@ -718,7 +718,12 @@ impl Shell {
             .w_full()
             .max_w(px(510.))
             .gap_4()
-            .child(Self::heading("Settings"))
+            .child(
+                row()
+                    .justify_between()
+                    .child(Self::heading("Settings"))
+                    .child(secondary(music_core::version())),
+            )
             .child(account)
             .child(title);
         if self.state.lidarr_connected {

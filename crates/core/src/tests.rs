@@ -6,6 +6,24 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::*};
 mod interruptions;
 mod playlists;
 mod seeking;
+mod volume;
+
+#[test]
+fn diagnostics_identify_each_launch_and_the_current_build() {
+    let root = tempfile::tempdir().unwrap();
+    let journal = Journal::new(root.path());
+    journal.app_started();
+    let journal = Journal::new(root.path());
+    journal.load();
+    journal.app_started();
+    let text = journal.export();
+    assert!(text.starts_with(&format!("Unnamed Music {} •", version())));
+    assert_eq!(
+        text.matches(&format!("app  started  {}", version()))
+            .count(),
+        2
+    );
+}
 
 fn wave(hz: u32, seconds: u32) -> Vec<u8> {
     let len = 48000 * seconds * 2;

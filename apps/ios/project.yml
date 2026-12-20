@@ -2,12 +2,13 @@ name: Music
 options:
   deploymentTarget:
     iOS: "17.0"
+configFiles:
+  Debug: Generated/Version.xcconfig
+  Release: Generated/Version.xcconfig
 settings:
   base:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
     CODE_SIGNING_ALLOWED: "NO"
     CODE_SIGNING_REQUIRED: "NO"
 targets:

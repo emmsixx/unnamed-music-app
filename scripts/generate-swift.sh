@@ -12,6 +12,10 @@ case "$(uname -s)" in
 esac
 # Generate metadata with the host toolchain. Never ship the CLI in the iOS library.
 mkdir -p "$out"
+versions=$(python3 scripts/build_version.py)
+read -r release build <<< "$versions"
+printf 'MARKETING_VERSION = %s\nCURRENT_PROJECT_VERSION = %s\n' "$release" "$build" > "$out/Version.xcconfig"
+export MUSIC_BUILD_NUMBER="$build"
 cargo build -p music-ffi --locked --features bindgen --lib --bin music-bindgen
 "$target/debug/music-bindgen" generate "$target/debug/libmusic_ffi.$suffix" \
     --language swift --no-format --metadata-no-deps --out-dir "$out"

@@ -61,7 +61,8 @@ pub(super) struct Worker {
     pub album_epoch: u64,
     pub discovery_epoch: u64,
     pub playback_epoch: u64,
-    speed_changed: Option<Instant>,
+    controls_changed: Option<Instant>,
+    speed_changed: bool,
     epoch: u64,
     rt: Runtime,
     tx: mpsc::Sender<Event>,
@@ -121,7 +122,8 @@ impl Worker {
             album_epoch: 0,
             discovery_epoch: 0,
             playback_epoch: 0,
-            speed_changed: None,
+            controls_changed: None,
+            speed_changed: false,
             epoch: 0,
         }
     }
@@ -176,7 +178,7 @@ impl Worker {
 
     pub fn run(mut self, rx: mpsc::Receiver<Event>) {
         self.journal.load();
-        self.journal.record("app", "started", 0);
+        self.journal.app_started();
         if let Some(login) = self.vault.load() {
             self.connect(login);
         } else {
@@ -191,7 +193,7 @@ impl Worker {
             } else {
                 Duration::from_secs(2)
             };
-            let timeout = self.speed_changed.map_or(timeout, |at| {
+            let timeout = self.controls_changed.map_or(timeout, |at| {
                 timeout.min(Duration::from_millis(300).saturating_sub(at.elapsed()))
             });
             match rx.recv_timeout(timeout) {
@@ -231,12 +233,14 @@ impl Worker {
                 self.publish();
             }
             if self
-                .speed_changed
+                .controls_changed
                 .is_some_and(|at| at.elapsed() >= Duration::from_millis(300))
             {
-                self.speed_changed = None;
-                self.journal
-                    .record("audio", "speed_percent", u64::from(self.snapshot.speed));
+                self.controls_changed = None;
+                if std::mem::take(&mut self.speed_changed) {
+                    self.journal
+                        .record("audio", "speed_percent", u64::from(self.snapshot.speed));
+                }
                 self.save_playback();
             }
             let current = self.engine.underruns();
@@ -321,10 +325,20 @@ impl Worker {
             Command::Transport(action) => self.transport(action),
             Command::Seek(position) => self.seek(position, false),
             Command::RemoteSeek(position) => self.seek(position, true),
+            Command::Volume(_) | Command::ToggleMute => {
+                if let Command::Volume(level) = command {
+                    self.snapshot.volume.set(level);
+                } else {
+                    self.snapshot.volume.toggle_mute();
+                }
+                self.engine.set_volume(self.snapshot.volume.percent());
+                self.controls_changed = Some(Instant::now());
+            }
             Command::Speed(rate) => {
                 self.engine.set_speed(rate);
                 self.snapshot.speed = self.engine.speed();
-                self.speed_changed = Some(Instant::now());
+                self.speed_changed = true;
+                self.controls_changed = Some(Instant::now());
             }
             _ => {}
         }
@@ -398,6 +412,8 @@ impl Worker {
                                 this.queue = saved.queue;
                                 this.engine.set_speed(saved.speed);
                                 this.snapshot.speed = this.engine.speed();
+                                this.snapshot.volume = saved.volume;
+                                this.engine.set_volume(saved.volume.percent());
                                 this.engine.begin(saved.position, false);
                                 this.sync_queue();
                             }
@@ -419,7 +435,9 @@ impl Worker {
         self.playback_epoch += 1;
         self.engine.stop();
         self.engine.set_speed(NORMAL);
-        self.speed_changed = None;
+        self.engine.set_volume(100);
+        self.controls_changed = None;
+        self.speed_changed = false;
         for task in [
             &mut self.browse_task,
             &mut self.detail_task,

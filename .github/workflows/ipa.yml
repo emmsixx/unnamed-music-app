@@ -2,11 +2,20 @@ name: Build unsigned IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      windows:
+        description: Also build Windows x64 with the same release and build number
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  windows:
+    if: inputs.windows
+    uses: ./.github/workflows/windows.yml
+
   iphone:
     name: iPhone device build for Feather
     runs-on: macos-26
@@ -46,15 +55,17 @@ jobs:
             target/release
             target/aarch64-apple-ios/release
           key: ipa-${{ runner.arch }}-${{ steps.tools.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: ipa-${{ runner.arch }}-${{ steps.tools.outputs.version }}-
 
       - name: Build and verify the unsigned device IPA
+        id: build
         run: ./scripts/build-ipa.sh
 
       - name: Upload IPA for Feather
         id: ipa
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/UnnamedMusic-unsigned.ipa
+          path: dist/${{ steps.build.outputs.name }}-unsigned.ipa
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -62,21 +73,22 @@ jobs:
       - name: Add the download to the run summary
         env:
           IPA_URL: ${{ steps.ipa.outputs.artifact-url }}
+          NAME: ${{ steps.build.outputs.name }}
         run: |
           {
-            echo "### [Download UnnamedMusic-unsigned.ipa]($IPA_URL)"
+            echo "### [Download $NAME-unsigned.ipa]($IPA_URL)"
             echo
             echo "Open the IPA in Feather and sign with your certificate on the iPhone."
             echo
             echo "Built from \`$GITHUB_SHA\`. Requires iOS 17 or later."
             echo
-            echo "SHA-256 \`$(shasum -a 256 dist/UnnamedMusic-unsigned.ipa | cut -d' ' -f1)\`"
+            echo "SHA-256 \`$(shasum -a 256 "dist/$NAME-unsigned.ipa" | cut -d' ' -f1)\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep debugging symbols separately
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/UnnamedMusic.dSYM.zip
+          path: dist/${{ steps.build.outputs.name }}.dSYM.zip
           archive: false
           if-no-files-found: warn
           retention-days: 14

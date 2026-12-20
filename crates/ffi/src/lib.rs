@@ -450,6 +450,10 @@ impl MusicSession {
     pub fn buffering(&self) -> bool {
         self.client.buffering()
     }
+    pub fn version(&self) -> String {
+        core::version()
+    }
+
     pub fn diagnostics(&self) -> String {
         self.client.diagnostics()
     }
