@@ -221,6 +221,11 @@ impl Worker {
                             "resumed_at_ms",
                             self.engine.position_ms().into(),
                         ),
+                        StreamEvent::RetriesRestored => self.journal.record(
+                            "navidrome.stream",
+                            "retries_restored_at_ms",
+                            self.engine.position_ms().into(),
+                        ),
                     }
                 }
                 Ok(Event::Checkpoint(ack)) => {

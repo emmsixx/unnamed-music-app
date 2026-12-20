@@ -7,7 +7,7 @@ use tokio::{
 
 // Serve the minimum library until the decoder requests the next audio body.
 // A raw socket lets the fixture cut a real HTTP response between samples.
-async fn next_stream(listener: &TcpListener) -> (TcpStream, Option<String>) {
+async fn next_stream(listener: &TcpListener, duration: u32) -> (TcpStream, Option<String>) {
     loop {
         let (mut socket, _) = listener.accept().await.unwrap();
         let mut lines = BufReader::new(&mut socket).lines();
@@ -28,7 +28,7 @@ async fn next_stream(listener: &TcpListener) -> (TcpStream, Option<String>) {
         let payload = if url.starts_with("GET /rest/getAlbumList2?") {
             json!({"status":"ok","albumList2":{"album":[{"id":"record"}]}})
         } else if url.starts_with("GET /rest/getAlbum?") {
-            json!({"status":"ok","album":{"song":[{"id":"song","suffix":"wav","duration":4}]}})
+            json!({"status":"ok","album":{"song":[{"id":"song","suffix":"wav","duration":duration}]}})
         } else {
             json!({"status":"ok"})
         };
@@ -39,6 +39,40 @@ async fn next_stream(listener: &TcpListener) -> (TcpStream, Option<String>) {
         );
         socket.write_all(reply.as_bytes()).await.unwrap();
     }
+}
+
+async fn range_request(
+    listener: &TcpListener,
+    total: usize,
+    duration: u32,
+) -> (TcpStream, usize, String) {
+    let (socket, range) = next_stream(listener, duration).await;
+    // The format probe also reads the tail for tags, then seeks back.
+    let (offset, headers) = if let Some(range) = range {
+        let offset: usize = range
+            .strip_prefix("bytes=")
+            .unwrap()
+            .strip_suffix('-')
+            .unwrap()
+            .parse()
+            .unwrap();
+        (
+            offset,
+            format!(
+                "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Range: bytes {offset}-{}/{total}\r\nContent-Length: {}\r\n\r\n",
+                total - 1,
+                total - offset
+            ),
+        )
+    } else {
+        (
+            0,
+            format!(
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\n\r\n"
+            ),
+        )
+    };
+    (socket, offset, headers)
 }
 
 async fn play_fixture(client: &Client, server: String, speed: u16) {
@@ -64,33 +98,7 @@ async fn playback_uses_buffered_audio_while_a_broken_stream_reconnects() {
         let audio = wave(440, 4);
         let cut = 192_045; // two source seconds, in the middle of a sample
         loop {
-            let (mut socket, range) = next_stream(&listener).await;
-            let total = audio.len();
-            // The format probe also reads the tail for tags, then seeks back.
-            let (offset, headers) = if let Some(range) = range {
-                let offset: usize = range
-                    .strip_prefix("bytes=")
-                    .unwrap()
-                    .strip_suffix('-')
-                    .unwrap()
-                    .parse()
-                    .unwrap();
-                (
-                    offset,
-                    format!(
-                        "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Range: bytes {offset}-{}/{total}\r\nContent-Length: {}\r\n\r\n",
-                        total - 1,
-                        total - offset
-                    ),
-                )
-            } else {
-                (
-                    0,
-                    format!(
-                        "HTTP/1.1 200 OK\r\nConnection: close\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\n\r\n"
-                    ),
-                )
-            };
+            let (mut socket, offset, headers) = range_request(&listener, audio.len(), 4).await;
             if offset == cut {
                 requested.send(()).unwrap();
                 resumed.await.unwrap();
@@ -99,7 +107,7 @@ async fn playback_uses_buffered_audio_while_a_broken_stream_reconnects() {
                 break;
             }
             socket.write_all(headers.as_bytes()).await.unwrap();
-            let end = if offset < cut { cut } else { total };
+            let end = if offset < cut { cut } else { audio.len() };
             let _ = socket.write_all(&audio[offset..end]).await;
         }
     });
@@ -109,11 +117,13 @@ async fn playback_uses_buffered_audio_while_a_broken_stream_reconnects() {
         .await
         .unwrap()
         .unwrap();
+    // Measure underruns at device speed (480 frames per 10 ms at 48 kHz).
     // No more network bytes are available until we release the server.
-    let mut samples = listen(&client, &mut out, 24000).await;
+    let period = Duration::from_millis(10);
+    let mut samples = listen_with_period(&client, &mut out, 24000, period).await;
     assert_eq!(client.position_ms(), 1000);
     resume.send(()).unwrap();
-    samples.extend(listen(&client, &mut out, 72000).await);
+    samples.extend(listen_with_period(&client, &mut out, 72000, period).await);
     fixture.await.unwrap();
     // The last period ended exactly on a frame boundary. The following
     // hardware callback consumes the end marker and must return only silence.
@@ -135,6 +145,59 @@ async fn playback_uses_buffered_audio_while_a_broken_stream_reconnects() {
 }
 
 #[tokio::test]
+async fn sustained_playback_restores_retries_during_the_same_track() {
+    let root = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let (progress, rendered) = oneshot::channel();
+    let fixture = tokio::spawn(async move {
+        let audio = wave(440, 22);
+        let mut rendered = Some(rendered);
+        // Cut in the middle of a sample after the 44-byte WAV header.
+        // Two immediate cuts, then a third after sustained playback.
+        let [first, hold, third] = [2, 18, 20].map(|seconds| 44 + seconds * 96_000 + 1);
+        loop {
+            let (mut socket, offset, headers) = range_request(&listener, audio.len(), 22).await;
+            socket.write_all(headers.as_bytes()).await.unwrap();
+            if offset == first {
+                socket.write_all(&audio[first..first + 1]).await.unwrap();
+            } else if offset == first + 1 {
+                socket.write_all(&audio[offset..hold]).await.unwrap();
+                rendered.take().unwrap().await.unwrap();
+                socket.write_all(&audio[hold..third]).await.unwrap();
+            } else if offset == third {
+                socket.write_all(&audio[third..]).await.unwrap();
+                break;
+            } else {
+                let end = if offset < first { first } else { audio.len() };
+                let _ = socket.write_all(&audio[offset..end]).await;
+            }
+        }
+    });
+    let (client, mut out) = Client::start(root.path().into(), 48000, false);
+    play_fixture(&client, server, 109).await;
+    wait(&client, |_| {
+        client.diagnostics().matches("resumed_at_ms").count() == 2
+    })
+    .await;
+    let mut samples = listen(&client, &mut out, 15 * 48000).await;
+    assert_eq!(client.position_ms(), 16_350);
+    progress.send(()).unwrap();
+    samples.extend(listen(&client, &mut out, 5 * 48000).await);
+    fixture.await.unwrap();
+    assert_eq!(client.position_ms(), 21_800);
+    let cycles = samples
+        .windows(2)
+        .filter(|p| p[0] < 0. && p[1] >= 0.)
+        .count();
+    assert!(cycles.abs_diff(440 * 21_800 / 1000) <= 2, "{cycles} cycles");
+    let log = client.diagnostics();
+    assert_eq!(log.matches("retries_restored_at_ms").count(), 1, "{log}");
+    assert_eq!(log.matches("resumed_at_ms").count(), 3, "{log}");
+    assert!(!log.contains("stream_failed"), "{log}");
+}
+
+#[tokio::test]
 async fn manual_resume_after_non_seekable_cut_uses_the_last_audible_position() {
     let root = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -148,7 +211,7 @@ async fn manual_resume_after_non_seekable_cut_uses_the_last_audible_position() {
             audio.len()
         );
         for end in [192_045, audio.len()] {
-            let (mut socket, range) = next_stream(&listener).await;
+            let (mut socket, range) = next_stream(&listener, 4).await;
             assert!(range.is_none());
             socket.write_all(headers.as_bytes()).await.unwrap();
             socket.write_all(&audio[..end]).await.unwrap();

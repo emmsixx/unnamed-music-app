@@ -35,7 +35,9 @@ Omit `--release` for faster development builds. The first build compiles GPUI an
 
 The core streams originals and can ask Navidrome for MP3 when it cannot decode a format. It buffers up to 2 MiB of encoded audio in memory ahead of decoding, so speed changes stay responsive. SQLite stores account-specific metadata and player state.
 
-If a stream stalls or drops, the client can reconnect at the first missing byte when Navidrome and any reverse proxy support byte ranges. It checks the returned range before continuing. If recovery fails or the stream cannot resume safely, playback pauses. Press **Play** to reload at the last position you heard. A server without range support may need to stream the beginning again to reach that point.
+If a stream stalls or drops, the client can reconnect at the first missing byte when Navidrome and any reverse proxy support byte ranges. It checks the returned range before continuing. The client can retry twice in a row. After a reconnect, playing through 15 seconds of the song and receiving another 64 KiB of audio restores both retries. Time spent paused or waiting for audio doesn't count.
+
+If the last connection stalls, it gets the full 20-second read timeout. If recovery fails or the stream cannot resume safely, playback pauses. Press **Play** to reload at the last position you heard. A server without range support may need to stream the beginning again to reach that point.
 
 ## Playlists on Navidrome
 
@@ -91,7 +93,7 @@ On a phone, allow local network access for LAN servers. Use the server's reachab
 
 Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the sidebar. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The export includes at most 600 events with UTC timestamps and numeric values. It excludes server URLs, credentials, search text, track names and response bodies.
 
-For stuttering, look for `audio  underruns` (the cumulative count of times audio ran out). A `navidrome.stream.retry` entry identifies the reason for reconnecting. A subsequent `resumed_at_ms` marks recovery, while `stream_failed_at_ms` marks a stop. Positions are milliseconds into the original song. Check the nearby service name and error type to distinguish a timeout, HTTP status, dropped response or rejected range from a decoder or output failure. Lidarr and MusicBrainz have separate entries.
+For stuttering, look for `audio  underruns` (the cumulative count of times audio ran out). A `navidrome.stream.retry` entry identifies the reason for reconnecting. A subsequent `resumed_at_ms` marks the first audio received after a retry. `retries_restored_at_ms` means sustained playback restored both retries. `stream_failed_at_ms` marks a stop. Positions are milliseconds into the original song. Check the nearby service name and error type to distinguish a timeout, HTTP status, dropped response or rejected range from a decoder or output failure. Lidarr and MusicBrainz have separate entries.
 
 ```sh
 cargo fmt --all -- --check

@@ -22,6 +22,7 @@ async fn decode(
     id: String,
     suffix: String,
     position: u32,
+    rendered_ms: impl Fn() -> u32 + Clone + Send + Sync + 'static,
     report: impl Fn(StreamEvent) + Clone + Send + Sync + 'static,
 ) -> Result<(), PlaybackFailure> {
     // Retry once as MP3 only when probing the original format failed.
@@ -32,7 +33,13 @@ async fn decode(
             return Ok(());
         }
         let stream = nav
-            .stream_with_events(&id, transcode, u64::from(position), report.clone())
+            .stream_with_events(
+                &id,
+                transcode,
+                u64::from(position),
+                rendered_ms.clone(),
+                report.clone(),
+            )
             .await
             .map_err(PlaybackFailure::Network)?;
         let guard = stream.guard();
@@ -136,13 +143,22 @@ impl Worker {
             task.abort();
         }
         let voice = self.engine.begin(position, playing);
+        let clock = self.engine.clone();
         self.snapshot.current = Some(self.queue.cursor);
         self.snapshot.playing = playing;
         self.ready = true;
         self.journal
             .record("audio", "load_position_ms", u64::from(position));
         self.play_task = Some(self.start(
-            decode(nav, voice, id, ext, position, self.stream_reporter()),
+            decode(
+                nav,
+                voice,
+                id,
+                ext,
+                position,
+                move || clock.position_ms(),
+                self.stream_reporter(),
+            ),
             move |this, result| {
                 if current != this.playback_epoch {
                     return;

@@ -23,11 +23,14 @@ mod tests;
 // Backpressure limits memory even for a long track or an indefinitely paused player.
 const BUFFER_BYTES: usize = 2 * 1024 * 1024;
 const RETRY_DELAYS_MS: [u64; 2] = [100, 350];
+const RECOVERY_MS: u32 = 15_000;
+const RECOVERY_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamEvent {
     Retrying(Error),
     Resumed,
+    RetriesRestored,
 }
 
 fn transient(error: Error) -> bool {
@@ -47,6 +50,7 @@ struct Resource {
     length: Option<u64>,
     validator: Option<(header::HeaderName, header::HeaderValue)>,
     retries: AtomicU8,
+    position_ms: Box<dyn Fn() -> u32 + Send + Sync>,
     report: Box<dyn Fn(StreamEvent) + Send + Sync>,
     failure: OnceLock<Error>,
     cancelled: watch::Sender<bool>,
@@ -145,17 +149,19 @@ impl Navidrome {
         transcode: bool,
         position_ms: u64,
     ) -> Result<Stream, Error> {
-        self.stream_with_events(id, transcode, position_ms, |_| {})
+        // Without a playback clock we cannot establish sustained progress.
+        self.stream_with_events(id, transcode, position_ms, || 0, |_| {})
             .await
     }
 
-    /// Reports only typed state changes. The callback runs on a network
-    /// worker and should forward them to the application without blocking.
+    /// Read the rendered source position and report typed state changes on
+    /// the network worker. Both callbacks must be non-blocking.
     pub async fn stream_with_events(
         &self,
         id: &str,
         transcode: bool,
         position_ms: u64,
+        rendered_ms: impl Fn() -> u32 + Send + Sync + 'static,
         report: impl Fn(StreamEvent) + Send + Sync + 'static,
     ) -> Result<Stream, Error> {
         let format = if transcode { "mp3" } else { "raw" };
@@ -165,7 +171,7 @@ impl Navidrome {
             0
         };
         // It is safe to reopen once before receiving any bytes, including
-        // for non-seekable streams. Count it against the track's retry limit.
+        // for non-seekable streams. This consumes the first retry.
         let (response, retries) = match self.open_stream(id, format, seconds).await {
             Err(error) if transient(error) => {
                 report(StreamEvent::Retrying(error));
@@ -191,6 +197,7 @@ impl Navidrome {
                 .filter(|_| accepts_ranges(&response)),
             validator: validator(&response),
             retries: AtomicU8::new(retries),
+            position_ms: Box::new(rendered_ms),
             report: Box::new(report),
             failure: OnceLock::new(),
             cancelled: watch::channel(false).0,
@@ -264,6 +271,30 @@ impl Resource {
         ReadAhead { input, task }
     }
 
+    // Start at the first good chunk of this response. A paused player can
+    // download ahead, and a broken connection can coast on buffered audio.
+    // Require both kinds of progress before granting another two attempts.
+    fn note_progress(&self, baseline: &mut Option<(u64, u32)>, offset: u64) {
+        let used = self.retries.load(Relaxed);
+        if used == 0 || self.length.is_none() {
+            return;
+        }
+        let Some((start, rendered)) = *baseline else {
+            *baseline = Some((offset, (self.position_ms)()));
+            return;
+        };
+        if offset - start >= RECOVERY_BYTES
+            && (self.position_ms)().saturating_sub(rendered) >= RECOVERY_MS
+            && self
+                .retries
+                .compare_exchange(used, 0, Relaxed, Relaxed)
+                .is_ok()
+        {
+            *baseline = None;
+            (self.report)(StreamEvent::RetriesRestored);
+        }
+    }
+
     async fn fill(
         &self,
         mut offset: u64,
@@ -271,6 +302,7 @@ impl Resource {
         mut out: DuplexStream,
     ) -> Result<(), Error> {
         let mut retrying = response.is_some() && self.retries.load(Relaxed) != 0;
+        let mut baseline = None;
         let mut response = match response {
             Some(response) => Ok(response),
             None => self.range(offset).await,
@@ -278,9 +310,11 @@ impl Resource {
         loop {
             let err = match &mut response {
                 Ok(body) => {
-                    // Only shorten the inactivity window when a byte-exact
-                    // continuation is possible. Backpressure has no deadline.
-                    let chunk = if self.length.is_some() {
+                    // Use the early deadline only if we can actually retry.
+                    // Otherwise let the transport's full read timeout apply.
+                    let chunk = if self.length.is_some_and(|len| offset < len)
+                        && usize::from(self.retries.load(Relaxed)) < RETRY_DELAYS_MS.len()
+                    {
                         tokio::time::timeout(Duration::from_secs(5), body.chunk())
                             .await
                             .map_err(|_| Error::Timeout)
@@ -303,6 +337,7 @@ impl Resource {
                                 .await
                                 .map_err(|_| Error::Interrupted)?;
                             offset += bytes.len() as u64;
+                            self.note_progress(&mut baseline, offset);
                             if retrying {
                                 (self.report)(StreamEvent::Resumed);
                                 retrying = false;
@@ -336,6 +371,7 @@ impl Resource {
             // Offset counts bytes queued for decoding, including the bytes the
             // decoder has yet to consume. Restarting at its cursor repeats audio.
             response = self.range(offset).await;
+            baseline = None;
             retrying = true;
         }
     }

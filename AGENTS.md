@@ -29,7 +29,8 @@ Use `PRODUCT.md` for the listening workflow and `DESIGN.md` for layout, colors a
 ## Safety and shipping
 
 - Treat Navidrome as the source of truth for playlists. Respect read-only access, create by name without a replacement ID and serialize writes. Recheck the full server order before a zero-based removal. Verify updates by reading back the songs. Reconcile uncertain saves by reading, never by automatically resending a mutation. Do not queue offline writes.
-- Buffer up to 2 MiB of encoded audio before decoding. Limit transient stream retries to two per stream, including at most one opening retry. Continue a partial body only at a verified byte range and cancel superseded reads. On failure pause at the rendered source position for an explicit retry. Reserve MP3 fallback for unsupported audio.
+- Buffer up to 2 MiB of encoded audio before decoding. Allow two transient retries per interruption streak, including at most one opening retry. Restore both only after the first recovered chunk is followed by at least 15 seconds of rendered source progress and 64 KiB of new audio on that response. Use the 5-second idle deadline only when a verified range retry is available, otherwise keep the 20-second transport timeout.
+- Continue a partial body only at a verified byte range and cancel superseded reads. On failure pause at the rendered source position for an explicit retry. Reserve MP3 fallback for unsupported audio.
 - Record failures by service, operation and sanitized error class. Keep retry, recovery, playback position, underrun counts and decoder failures distinct. Never log song or playlist details.
 - Use OS credential stores. Allow a fresh sign-in if a credential is unavailable. Keep secrets, headers, query strings, authenticated URLs and raw server bodies out of logs, errors and exports.
 - Prefer HTTPS. Never disable certificate checks. Do not forward server credentials across origins or require Navidrome admin access.
@@ -44,7 +45,7 @@ Use stable Rust with rustfmt and Clippy. Run from the repository root.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `cargo test --workspace --locked`
 - `cargo test --locked -p music-core all_speed_steps` to check pitch, source time and stream continuity across all 151 rates.
-- `cargo test --locked -p music-core tests::interruptions` and `cargo test --locked -p music-navidrome --lib stream::tests` for interrupted playback and recovery.
+- `cargo test --locked -p music-core tests::interruptions` and `cargo test --locked -p music-navidrome --lib stream::tests` for interrupted playback, retry limits, sustained recovery and byte continuity.
 - `cargo test --locked -p music-core tests::playlists` and `cargo test --locked -p music-navidrome --test playlists` for playlist actions, permissions and interrupted saves.
 - `cargo run --locked -p music-desktop`
 - `cargo build --release --locked -p music-desktop` for an optimized native executable.

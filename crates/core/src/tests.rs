@@ -48,6 +48,15 @@ async fn wait(client: &Client, condition: impl Fn(&Snapshot) -> bool) -> Arc<Sna
 }
 
 async fn listen(client: &Client, out: &mut Output, frames: usize) -> Vec<f32> {
+    listen_with_period(client, out, frames, Duration::from_millis(2)).await
+}
+
+async fn listen_with_period(
+    client: &Client,
+    out: &mut Output,
+    frames: usize,
+    period: Duration,
+) -> Vec<f32> {
     let mut audio = Vec::new();
     let until = Instant::now() + Duration::from_secs(15);
     while audio.len() < frames {
@@ -66,7 +75,7 @@ async fn listen(client: &Client, out: &mut Output, frames: usize) -> Vec<f32> {
             "Timed out waiting for audio\n{}",
             client.diagnostics()
         );
-        tokio::time::sleep(Duration::from_millis(2)).await;
+        tokio::time::sleep(period).await;
     }
     audio
 }

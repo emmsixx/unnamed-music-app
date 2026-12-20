@@ -1,5 +1,6 @@
 use super::*;
 use crate::{Capabilities, Credentials};
+use std::sync::atomic::AtomicU32;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
@@ -71,7 +72,7 @@ async fn stalled_connection_resumes_without_waiting_for_the_socket_to_close() {
     });
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let stream = nav
-        .stream_with_events("a", false, 0, move |event| tx.send(event).unwrap())
+        .stream_with_events("a", false, 0, || 0, move |event| tx.send(event).unwrap())
         .await
         .unwrap();
     let guard = stream.guard();
@@ -153,9 +154,15 @@ async fn retry_runs_ahead_of_the_decoder_even_when_nothing_is_read() {
     let (nav, task) = server(vec![first, second]).await;
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let stream = nav
-        .stream_with_events("a", false, 0, move |event| {
-            tx.send(event).unwrap();
-        })
+        .stream_with_events(
+            "a",
+            false,
+            0,
+            || 0,
+            move |event| {
+                tx.send(event).unwrap();
+            },
+        )
         .await
         .unwrap();
     let guard = stream.guard();
@@ -256,7 +263,7 @@ async fn broken_non_seekable_response_does_not_restart_from_zero() {
 }
 
 #[tokio::test]
-async fn a_flapping_connection_has_a_total_retry_limit() {
+async fn consecutive_interruptions_stop_after_two_retries() {
     let (nav, task) = server(vec![
         truncated(),
         reply(
@@ -280,6 +287,133 @@ async fn a_flapping_connection_has_a_total_retry_limit() {
     assert_eq!(body, b"012345678");
     assert_eq!(guard.failure(), Some(Error::Interrupted));
     assert_eq!(task.await.unwrap().len(), 3);
+}
+
+async fn partial(listener: &TcpListener, data: &[u8], offset: usize, end: usize) -> TcpStream {
+    let (mut socket, headers) = accept(listener).await;
+    assert!(headers.contains(&format!("range: bytes={offset}-")));
+    assert!(headers.contains(&"if-range: \"one\"".into()));
+    let total = data.len();
+    let headers = format!(
+        "Content-Range: bytes {offset}-{}/{total}\r\nETag: \"one\"\r\n",
+        total - 1
+    );
+    socket
+        .write_all(&reply(
+            "206 Partial Content",
+            total - offset,
+            &headers,
+            &data[offset..end],
+        ))
+        .await
+        .unwrap();
+    socket
+}
+
+#[tokio::test]
+async fn restoring_both_retries_requires_fresh_bytes_and_rendered_audio() {
+    let bytes = RECOVERY_BYTES as usize;
+    for (elapsed, fresh, restore) in [
+        (0, bytes * 2, false), // read ahead while paused
+        (RECOVERY_MS - 1, bytes, false),
+        (RECOVERY_MS, bytes - 1, false),
+        (RECOVERY_MS, bytes, true),
+        (49_018, bytes * 2, true),
+    ] {
+        let (nav, listener) = setup().await;
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let position = Arc::new(AtomicU32::new(51_553));
+        let clock = position.clone();
+        let cut = 9 + fresh;
+        let data: Vec<u8> = (0..=255).cycle().take(cut + 2).collect();
+        let serve = async {
+            let (mut first, _) = accept(&listener).await;
+            first
+                .write_all(&reply(
+                    "200 OK",
+                    data.len(),
+                    "Accept-Ranges: bytes\r\nETag: \"one\"\r\n",
+                    &data[..7],
+                ))
+                .await
+                .unwrap();
+            drop(first);
+            drop(partial(&listener, &data, 7, 8).await);
+            let mut last = partial(&listener, &data, 8, 9).await;
+            for _ in 0..2 {
+                assert_eq!(
+                    events.recv().await,
+                    Some(StreamEvent::Retrying(Error::Interrupted))
+                );
+                assert_eq!(events.recv().await, Some(StreamEvent::Resumed));
+            }
+            // The resume notification proves that the first byte is queued.
+            position.fetch_add(elapsed, Relaxed);
+            last.write_all(&data[9..cut]).await.unwrap();
+            drop(last);
+            if restore {
+                assert_eq!(events.recv().await, Some(StreamEvent::RetriesRestored));
+                drop(partial(&listener, &data, cut, cut + 1).await);
+                drop(partial(&listener, &data, cut + 1, data.len()).await);
+            }
+            drop(listener);
+        };
+        let read = async {
+            let stream = nav
+                .stream_with_events(
+                    "a",
+                    false,
+                    0,
+                    move || clock.load(Relaxed),
+                    move |event| tx.send(event).unwrap(),
+                )
+                .await
+                .unwrap();
+            let guard = stream.guard();
+            let (body, result) = drain(stream).await;
+            if restore {
+                assert_eq!(result.unwrap(), data.len());
+                assert_eq!(body, data);
+                assert_eq!(guard.failure(), None);
+            } else {
+                assert!(result.is_err());
+                assert_eq!(body, data[..cut]);
+                assert_eq!(guard.failure(), Some(Error::Interrupted));
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(serve, read) })
+            .await
+            .unwrap();
+        if !restore {
+            assert!(events.try_recv().is_err());
+        }
+    }
+}
+
+#[tokio::test]
+async fn final_connection_can_recover_from_a_slow_read_without_another_request() {
+    let (nav, listener) = setup().await;
+    let task = tokio::spawn(async move {
+        let (mut first, _) = accept(&listener).await;
+        first.write_all(&truncated()).await.unwrap();
+        drop(first);
+        let data = b"0123456789";
+        drop(partial(&listener, data, 7, 8).await);
+        let mut last = partial(&listener, data, 8, 9).await;
+        drop(listener);
+        // This connection can still deliver data after the early retry threshold.
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        last.write_all(b"9").await.unwrap();
+    });
+    let stream = nav.stream("a", false, 0).await.unwrap();
+    let guard = stream.guard();
+    let (body, result) = tokio::time::timeout(Duration::from_secs(10), drain(stream))
+        .await
+        .unwrap();
+    assert_eq!(result.unwrap(), 10);
+    assert_eq!(body, b"0123456789");
+    assert_eq!(guard.failure(), None);
+    task.await.unwrap();
 }
 
 #[tokio::test]
