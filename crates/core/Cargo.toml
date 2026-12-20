@@ -1,0 +1,24 @@
+[package]
+name = "music-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+music-audio.workspace = true
+music-navidrome.workspace = true
+music-storage.workspace = true
+music-discovery.workspace = true
+music-lidarr.workspace = true
+tokio.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+time = "0.3"
+sha2.workspace = true
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+wiremock.workspace = true
+tempfile = "3"

@@ -1,0 +1,26 @@
+# Unnamed Music App
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+adaptive
+
+## Stack
+
+Rust with GPUI on Windows, macOS and Linux. Native SwiftUI on iOS. Shared Rust core with mobile bindings. Android is deferred.
+
+## Users and purpose
+
+A Navidrome listener wants to browse their self-hosted collection, stream at a chosen speed and bring missing music into that collection through Lidarr. The first screen after connecting prioritizes recently added albums and search. Username/password and API key are equally important.
+
+## Operating context
+
+Listening at a desktop and on a phone, including while the screen is locked and through Bluetooth controls. The iPhone build is re-signed in Feather and needs exportable diagnostics without an attached debugger.
+
+## Product principles
+
+- Keep the first release small, original and responsive. Use the platform's familiar controls.
+- Distinguish music available to play from requests awaiting import and indexing.
+- Let pitch follow speed from 0.50× to 2.00×. Keep switching to normal speed easy.
+- Use the listener's own server metadata and artwork. A permanent product name is undecided.

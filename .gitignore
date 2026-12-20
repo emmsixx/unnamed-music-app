@@ -1,0 +1,11 @@
+/target/
+/dist/
+/apps/ios/Generated/
+/apps/ios/*.xcodeproj/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+*.ipa
+*.dSYM/
+*.sqlite*
+.env

@@ -1,3 +1,93 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# unnamed-music-app
+# Unnamed Music
+
+A native Navidrome client with pitch-following speed controls and optional single-album requests through Lidarr. The desktop app uses Rust, GPUI and CPAL. The iPhone app uses SwiftUI and AVAudioEngine. Both use the same Rust library, queue, discovery and audio code.
+
+## Run on desktop
+
+Install stable Rust with rustup, a C/C++ toolchain and CMake. For CMake 4, set the environment variable `CMAKE_POLICY_VERSION_MINIMUM=3.5` if the bundled Opus build needs it.
+
+- **Linux** needs a desktop session, Vulkan graphics drivers, ALSA and a Secret Service provider to remember logins. On Debian or Ubuntu install the following development packages.
+
+  ```sh
+  sudo apt-get install build-essential cmake pkg-config libasound2-dev libdbus-1-dev \
+    libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libx11-xcb-dev
+  ```
+
+- **macOS** needs full Xcode with the Metal toolchain. Check with `xcrun metal --version`.
+- **Windows** uses the MSVC Rust toolchain, Visual Studio C++ build tools and the Windows SDK with `fxc.exe`. GPUI compiles the Direct3D shaders during the build.
+
+From the repository root, run
+
+```sh
+cargo run --release --locked -p music-desktop
+```
+
+Omit `--release` for faster development builds. The first build compiles GPUI and the audio codecs.
+
+## Connect and listen
+
+1. Enter the Navidrome base address, including any reverse-proxy path, such as `https://music.example.com/navidrome`. Use the final address without `/rest`, a query, or embedded credentials. The client rejects redirects. Use trusted HTTPS because plain HTTP exposes traffic to the network.
+2. Choose **Password** or **API key**. The latter requires a server that accepts OpenSubsonic API keys. A regular listener account is enough. If the OS credential store is unavailable, the connection lasts for this session.
+3. Open a recently added album or search the library. Play an album, pick an individual track or add it to the queue. The app restores the queue, position, repeat, shuffle and speed paused on the next connection to that account.
+4. Use **HT** for 0.75×, **1×** to reset, or **DT** for 1.50×. Adjust from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. The seek bar stays in the track's original time.
+
+The core streams originals and can ask Navidrome for MP3 when it cannot decode a format. Seeking works best when the server and proxy support byte ranges. SQLite stores account-specific metadata and player state. Audio is buffered in memory.
+
+## Find and request an album
+
+**Discover** searches MusicBrainz and, when linked, Lidarr. Choose one of the artists from recent additions to browse more of their releases, with missing albums first. Only submitted searches and selected artist names go to the external catalog. The app keeps listening history private.
+
+1. Configure Lidarr's indexers, download client, root folder and default quality and metadata profiles. Navidrome must scan the music that Lidarr imports. Each server can use a different path to the same storage.
+2. In **Settings**, enter the Lidarr base address and API key. With more than one root, enter its exact path as Lidarr sees it. With one root, leave the field blank.
+3. Search in **Discover**, request the album and confirm the artist and title. The app checks Navidrome and existing Lidarr records before adding or monitoring the selected release group. It preserves existing artist settings.
+4. Follow **Requests** through search, download, import and indexing. **Waiting for Navidrome** means Lidarr has files. **Ready** requires an album with tracks in Navidrome. Refresh if the server has just scanned the files. If a write was interrupted, check Lidarr before retrying.
+
+Server availability, metadata, releases, download configuration and scan schedules affect when an album becomes playable. A request alone does not guarantee an import.
+
+## Build an unsigned IPA for Feather
+
+### From an iPhone or any browser
+
+1. Sign in to GitHub and open [Actions → Build unsigned IPA](https://github.com/emmsixx/unnamed-music-app/actions/workflows/ipa.yml).
+2. Choose **Run workflow**, select `main` and confirm. GitHub builds the app on a hosted Mac. This uses Actions minutes only when requested.
+3. Open the successful run and tap **Download UnnamedMusic-unsigned.ipa** in the summary. The IPA is also listed under **Artifacts** for 14 days. The separate symbols archive is for debugging.
+4. Save the IPA to Files, open it in Feather, then sign and install it on your iPhone. The build requires no Apple ID, certificate, provisioning profile or server credentials on GitHub.
+
+With GitHub CLI, the equivalent command is `gh workflow run ipa.yml --ref main` from this repository.
+
+### From a Mac
+
+Use full Xcode, the iPhoneOS SDK, stable Rust via rustup, CMake, Python 3 and XcodeGen. Install missing Homebrew tools with `brew install cmake xcodegen`. From the repository root run
+
+```sh
+./scripts/build-ipa.sh
+```
+
+The script installs the arm64 iOS Rust target, generates UniFFI bindings and the Xcode project, builds for an iPhone running iOS 17 or later, and checks the unsigned bundle. Open `dist/UnnamedMusic-unsigned.ipa` in Feather and sign with your own certificate. The archive contains one app under `Payload/`. Keep the separate `dist/UnnamedMusic.dSYM.zip` if generated.
+
+### Signing and connecting
+
+You can set `MUSIC_BUNDLE_ID` at build time or change the identifier when signing. Signing with a different identity can make the previous Keychain entry or app data inaccessible. Reconnect if prompted. The app requires no fixed team, shared Keychain group, app group, iCloud or CarPlay entitlement. Background mode is limited to audio playback.
+
+On a phone, allow local network access for LAN servers. Use the server's reachable host address. Loopback on the phone points to the phone itself.
+
+## Diagnostics and verification
+
+Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the sidebar. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The export includes at most 600 events with UTC timestamps and numeric values. It excludes server URLs, credentials, search text, track names and response bodies.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+python3 scripts/test_package.py
+```
+
+The default tests use synthetic audio and local HTTP fixtures. The speed test checks pitch and source time at all 151 rates while a single stream stays open. Run just that test with `cargo test --locked -p music-core all_speed_steps`.
+
+To exercise a disposable loopback Navidrome server, set `MUSIC_TEST_URL` to its `http://127.0.0.1:PORT` base address, then provide `MUSIC_TEST_KEY` or both `MUSIC_TEST_USER` and `MUSIC_TEST_PASSWORD` via the environment. Use a library with audible tracks and artwork. Run `cargo test --locked -p music-core local_navidrome_playback -- --ignored --nocapture`. Never put credentials in source control.
+
+Before shipping, check each native desktop with real audio hardware. On an iPhone, install the re-signed archive, try both sign-in methods, play at both rate limits, seek, lock the screen, use Bluetooth play, pause and skip, disconnect the headset, interrupt playback, relaunch and export a log. Check that foregrounding refreshes pending requests. CI can verify the build and archive structure. These device checks require hardware.
+
+See [AGENTS.md](AGENTS.md) for project boundaries and ownership.

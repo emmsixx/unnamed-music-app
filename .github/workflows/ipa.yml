@@ -1,0 +1,82 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    name: iPhone device build for Feather
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the archive layout rules
+        run: python3 scripts/test_package.py
+
+      - name: Prepare Rust and Xcode
+        id: tools
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          command -v xcodegen || brew install xcodegen
+          command -v cmake || brew install cmake
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          rustc --version
+          echo "version=$(rustc --version | cut -d' ' -f2)-$(xcrun --sdk iphoneos --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Reuse Rust dependencies and build outputs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target/debug
+            target/release
+            target/aarch64-apple-ios/release
+          key: ipa-${{ runner.arch }}-${{ steps.tools.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+
+      - name: Build and verify the unsigned device IPA
+        run: ./scripts/build-ipa.sh
+
+      - name: Upload IPA for Feather
+        id: ipa
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/UnnamedMusic-unsigned.ipa
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Add the download to the run summary
+        env:
+          IPA_URL: ${{ steps.ipa.outputs.artifact-url }}
+        run: |
+          {
+            echo "### [Download UnnamedMusic-unsigned.ipa]($IPA_URL)"
+            echo
+            echo "Open the IPA in Feather and sign with your certificate on the iPhone."
+            echo
+            echo "Built from \`$GITHUB_SHA\`. Requires iOS 17 or later."
+            echo
+            echo "SHA-256 \`$(shasum -a 256 dist/UnnamedMusic-unsigned.ipa | cut -d' ' -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep debugging symbols separately
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/UnnamedMusic.dSYM.zip
+          archive: false
+          if-no-files-found: warn
+          retention-days: 14
