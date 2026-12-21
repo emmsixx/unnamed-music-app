@@ -1,61 +1,61 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-20T09:52:44Z",
+  "generatedAt": "2026-12-21T07:03:12Z",
   "title": "Design System: Unnamed Music App",
   "extensions": {
     "colorMeta": {
       "primary": {
         "role": "primary",
         "displayName": "Action red",
-        "description": "Connect, Play album and the main play or pause button.",
-        "canonical": "#d32741",
+        "description": "Connect, Create playlist and collection Play.",
+        "canonical": "#d12442",
         "tonalRamp": [
-          "oklch(15% 0.0409 19.7)",
-          "oklch(26% 0.0919 19.7)",
-          "oklch(38% 0.1430 19.7)",
-          "oklch(49% 0.1798 19.7)",
-          "oklch(60% 0.2043 19.7)",
-          "oklch(72% 0.1635 19.7)",
-          "oklch(83% 0.0940 19.7)",
-          "oklch(95% 0.0266 19.7)"
+          "oklch(15% 0.0409 18.8)",
+          "oklch(26% 0.0920 18.8)",
+          "oklch(38% 0.1431 18.8)",
+          "oklch(49% 0.1799 18.8)",
+          "oklch(60% 0.2045 18.8)",
+          "oklch(72% 0.1636 18.8)",
+          "oklch(83% 0.0941 18.8)",
+          "oklch(95% 0.0266 18.8)"
         ]
       },
       "primary-hover": {
         "role": "primary",
         "displayName": "Action red on hover",
         "description": "Pointer over a primary action.",
-        "canonical": "#df3149",
+        "canonical": "#df2545",
         "tonalRamp": [
-          "oklch(15% 0.0416 19.5)",
-          "oklch(26% 0.0935 19.5)",
-          "oklch(38% 0.1454 19.5)",
-          "oklch(49% 0.1828 19.5)",
-          "oklch(60% 0.2078 19.5)",
-          "oklch(72% 0.1662 19.5)",
-          "oklch(83% 0.0956 19.5)",
-          "oklch(95% 0.0270 19.5)"
+          "oklch(15% 0.0432 19.1)",
+          "oklch(26% 0.0972 19.1)",
+          "oklch(38% 0.1512 19.1)",
+          "oklch(49% 0.1901 19.1)",
+          "oklch(60% 0.2160 19.1)",
+          "oklch(72% 0.1728 19.1)",
+          "oklch(83% 0.0994 19.1)",
+          "oklch(95% 0.0281 19.1)"
         ]
       },
       "primary-active": {
         "role": "primary",
-        "displayName": "Pressed red",
-        "description": "Primary action during a press.",
-        "canonical": "#b62238",
+        "displayName": "Pressed action red",
+        "description": "Primary action while pressed.",
+        "canonical": "#b31c36",
         "tonalRamp": [
-          "oklch(15% 0.0363 19.5)",
-          "oklch(26% 0.0817 19.5)",
-          "oklch(38% 0.1271 19.5)",
-          "oklch(49% 0.1598 19.5)",
-          "oklch(60% 0.1816 19.5)",
-          "oklch(72% 0.1453 19.5)",
-          "oklch(83% 0.0836 19.5)",
-          "oklch(95% 0.0236 19.5)"
+          "oklch(15% 0.0366 19.1)",
+          "oklch(26% 0.0824 19.1)",
+          "oklch(38% 0.1281 19.1)",
+          "oklch(49% 0.1610 19.1)",
+          "oklch(60% 0.1830 19.1)",
+          "oklch(72% 0.1464 19.1)",
+          "oklch(83% 0.0842 19.1)",
+          "oklch(95% 0.0238 19.1)"
         ]
       },
       "primary-foreground": {
         "role": "primary",
         "displayName": "White",
-        "description": "Primary labels and the UM initials.",
+        "description": "Text and symbols on action red.",
         "canonical": "#ffffff",
         "tonalRamp": [
           "oklch(15% 0.0000 0.0)",
@@ -68,266 +68,234 @@
           "oklch(95% 0.0000 0.0)"
         ]
       },
-      "mark": {
-        "role": "primary",
-        "displayName": "Mark red",
-        "description": "Background of the UM mark.",
-        "canonical": "#da3247",
-        "tonalRamp": [
-          "oklch(15% 0.0405 19.9)",
-          "oklch(26% 0.0911 19.9)",
-          "oklch(38% 0.1417 19.9)",
-          "oklch(49% 0.1781 19.9)",
-          "oklch(60% 0.2024 19.9)",
-          "oklch(72% 0.1620 19.9)",
-          "oklch(83% 0.0931 19.9)",
-          "oklch(95% 0.0263 19.9)"
-        ]
-      },
       "accent": {
         "role": "primary",
         "displayName": "Coral",
-        "description": "Current song, selection, speed, slider fill and focus.",
-        "canonical": "#ff6975",
+        "description": "Current song, focus, selected modes, speed and seek.",
+        "canonical": "#ff717e",
         "tonalRamp": [
-          "oklch(15% 0.0366 18.2)",
-          "oklch(26% 0.0822 18.2)",
-          "oklch(38% 0.1279 18.2)",
-          "oklch(49% 0.1608 18.2)",
-          "oklch(60% 0.1828 18.2)",
-          "oklch(72% 0.1462 18.2)",
-          "oklch(83% 0.0841 18.2)",
-          "oklch(95% 0.0238 18.2)"
+          "oklch(15% 0.0346 16.9)",
+          "oklch(26% 0.0779 16.9)",
+          "oklch(38% 0.1212 16.9)",
+          "oklch(49% 0.1524 16.9)",
+          "oklch(60% 0.1731 16.9)",
+          "oklch(72% 0.1385 16.9)",
+          "oklch(83% 0.0796 16.9)",
+          "oklch(95% 0.0225 16.9)"
+        ]
+      },
+      "tint": {
+        "role": "primary",
+        "displayName": "Dark rose",
+        "description": "Selected navigation and current song.",
+        "canonical": "#39242c",
+        "tonalRamp": [
+          "oklch(15% 0.0069 354.9)",
+          "oklch(26% 0.0155 354.9)",
+          "oklch(38% 0.0241 354.9)",
+          "oklch(49% 0.0302 354.9)",
+          "oklch(60% 0.0344 354.9)",
+          "oklch(72% 0.0275 354.9)",
+          "oklch(83% 0.0158 354.9)",
+          "oklch(95% 0.0045 354.9)"
+        ]
+      },
+      "tint-hover": {
+        "role": "primary",
+        "displayName": "Dark rose on hover",
+        "description": "Pointer over the current song.",
+        "canonical": "#492b34",
+        "tonalRamp": [
+          "oklch(15% 0.0093 0.5)",
+          "oklch(26% 0.0208 0.5)",
+          "oklch(38% 0.0324 0.5)",
+          "oklch(49% 0.0408 0.5)",
+          "oklch(60% 0.0463 0.5)",
+          "oklch(72% 0.0371 0.5)",
+          "oklch(83% 0.0213 0.5)",
+          "oklch(95% 0.0060 0.5)"
         ]
       },
       "ground": {
         "role": "neutral",
         "displayName": "Charcoal",
-        "description": "Main desktop surface and labels on selected playback modes.",
-        "canonical": "#151618",
+        "description": "Library, preset group and main Play symbol.",
+        "canonical": "#131316",
         "tonalRamp": [
-          "oklch(15% 0.0009 264.5)",
-          "oklch(26% 0.0019 264.5)",
-          "oklch(38% 0.0030 264.5)",
-          "oklch(49% 0.0038 264.5)",
-          "oklch(60% 0.0043 264.5)",
-          "oklch(72% 0.0034 264.5)",
-          "oklch(83% 0.0020 264.5)",
-          "oklch(95% 0.0006 264.5)"
+          "oklch(15% 0.0012 285.8)",
+          "oklch(26% 0.0027 285.8)",
+          "oklch(38% 0.0042 285.8)",
+          "oklch(49% 0.0053 285.8)",
+          "oklch(60% 0.0060 285.8)",
+          "oklch(72% 0.0048 285.8)",
+          "oklch(83% 0.0028 285.8)",
+          "oklch(95% 0.0008 285.8)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Rail charcoal",
+        "description": "Sidebar and sign-in illustration background.",
+        "canonical": "#19191e",
+        "tonalRamp": [
+          "oklch(15% 0.0019 285.6)",
+          "oklch(26% 0.0044 285.6)",
+          "oklch(38% 0.0068 285.6)",
+          "oklch(49% 0.0086 285.6)",
+          "oklch(60% 0.0097 285.6)",
+          "oklch(72% 0.0078 285.6)",
+          "oklch(83% 0.0045 285.6)",
+          "oklch(95% 0.0013 285.6)"
         ]
       },
       "panel": {
         "role": "neutral",
-        "displayName": "Rail charcoal",
-        "description": "Navigation rail and bottom player.",
-        "canonical": "#1e1f22",
+        "displayName": "Player charcoal",
+        "description": "Player and sign-in method group.",
+        "canonical": "#1d1d23",
         "tonalRamp": [
-          "oklch(15% 0.0012 271.2)",
-          "oklch(26% 0.0027 271.2)",
-          "oklch(38% 0.0041 271.2)",
-          "oklch(49% 0.0052 271.2)",
-          "oklch(60% 0.0059 271.2)",
-          "oklch(72% 0.0047 271.2)",
-          "oklch(83% 0.0027 271.2)",
-          "oklch(95% 0.0008 271.2)"
+          "oklch(15% 0.0023 285.5)",
+          "oklch(26% 0.0052 285.5)",
+          "oklch(38% 0.0080 285.5)",
+          "oklch(49% 0.0101 285.5)",
+          "oklch(60% 0.0115 285.5)",
+          "oklch(72% 0.0092 285.5)",
+          "oklch(83% 0.0053 285.5)",
+          "oklch(95% 0.0015 285.5)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Graphite",
+        "description": "Input fill, secondary buttons and hovered rows.",
+        "canonical": "#25252c",
+        "tonalRamp": [
+          "oklch(15% 0.0026 285.5)",
+          "oklch(26% 0.0058 285.5)",
+          "oklch(38% 0.0090 285.5)",
+          "oklch(49% 0.0114 285.5)",
+          "oklch(60% 0.0129 285.5)",
+          "oklch(72% 0.0103 285.5)",
+          "oklch(83% 0.0059 285.5)",
+          "oklch(95% 0.0017 285.5)"
         ]
       },
       "active": {
         "role": "neutral",
-        "displayName": "Selected gray",
-        "description": "Selected destination and keyboard focus on rows.",
-        "canonical": "#333438",
+        "displayName": "Slate",
+        "description": "Selected sign-in method, focused tiles and hovered secondary buttons.",
+        "canonical": "#34343e",
         "tonalRamp": [
-          "oklch(15% 0.0014 274.8)",
-          "oklch(26% 0.0032 274.8)",
-          "oklch(38% 0.0050 274.8)",
-          "oklch(49% 0.0063 274.8)",
-          "oklch(60% 0.0072 274.8)",
-          "oklch(72% 0.0057 274.8)",
-          "oklch(83% 0.0033 274.8)",
-          "oklch(95% 0.0009 274.8)"
-        ]
-      },
-      "nav-hover": {
-        "role": "neutral",
-        "displayName": "Hover gray",
-        "description": "Pointer over an unselected destination.",
-        "canonical": "#292a2e",
-        "tonalRamp": [
-          "oklch(15% 0.0015 274.7)",
-          "oklch(26% 0.0033 274.7)",
-          "oklch(38% 0.0052 274.7)",
-          "oklch(49% 0.0065 274.7)",
-          "oklch(60% 0.0074 274.7)",
-          "oklch(72% 0.0059 274.7)",
-          "oklch(83% 0.0034 274.7)",
-          "oklch(95% 0.0010 274.7)"
+          "oklch(15% 0.0035 285.4)",
+          "oklch(26% 0.0079 285.4)",
+          "oklch(38% 0.0123 285.4)",
+          "oklch(49% 0.0154 285.4)",
+          "oklch(60% 0.0175 285.4)",
+          "oklch(72% 0.0140 285.4)",
+          "oklch(83% 0.0081 285.4)",
+          "oklch(95% 0.0023 285.4)"
         ]
       },
       "text": {
         "role": "neutral",
         "displayName": "Paper white",
-        "description": "Primary text and slider thumbs.",
-        "canonical": "#f6f6f7",
+        "description": "Titles, Play circle, slider thumbs and volume fill.",
+        "canonical": "#f7f7f9",
         "tonalRamp": [
-          "oklch(15% 0.0003 286.4)",
-          "oklch(26% 0.0006 286.4)",
-          "oklch(38% 0.0009 286.4)",
-          "oklch(49% 0.0012 286.4)",
-          "oklch(60% 0.0013 286.4)",
-          "oklch(72% 0.0011 286.4)",
-          "oklch(83% 0.0006 286.4)",
-          "oklch(95% 0.0002 286.4)"
+          "oklch(15% 0.0005 286.4)",
+          "oklch(26% 0.0012 286.4)",
+          "oklch(38% 0.0019 286.4)",
+          "oklch(49% 0.0023 286.4)",
+          "oklch(60% 0.0026 286.4)",
+          "oklch(72% 0.0021 286.4)",
+          "oklch(83% 0.0012 286.4)",
+          "oklch(95% 0.0003 286.4)"
         ]
       },
       "muted": {
         "role": "neutral",
         "displayName": "Cool gray",
-        "description": "Supporting text, times and inactive navigation icons.",
-        "canonical": "#b3b4bc",
+        "description": "Artists, durations and secondary icons.",
+        "canonical": "#acaeb9",
         "tonalRamp": [
-          "oklch(15% 0.0023 280.4)",
-          "oklch(26% 0.0051 280.4)",
-          "oklch(38% 0.0079 280.4)",
-          "oklch(49% 0.0100 280.4)",
-          "oklch(60% 0.0113 280.4)",
-          "oklch(72% 0.0091 280.4)",
-          "oklch(83% 0.0052 280.4)",
-          "oklch(95% 0.0015 280.4)"
+          "oklch(15% 0.0032 277.8)",
+          "oklch(26% 0.0071 277.8)",
+          "oklch(38% 0.0111 277.8)",
+          "oklch(49% 0.0139 277.8)",
+          "oklch(60% 0.0158 277.8)",
+          "oklch(72% 0.0127 277.8)",
+          "oklch(83% 0.0073 277.8)",
+          "oklch(95% 0.0021 277.8)"
         ]
       },
       "line": {
         "role": "neutral",
-        "displayName": "Divider gray",
-        "description": "Track separators and player edge.",
-        "canonical": "#303137",
+        "displayName": "Divider",
+        "description": "Player edge, navigation divider and search border.",
+        "canonical": "#303036",
         "tonalRamp": [
-          "oklch(15% 0.0021 278.2)",
-          "oklch(26% 0.0048 278.2)",
-          "oklch(38% 0.0075 278.2)",
-          "oklch(49% 0.0095 278.2)",
-          "oklch(60% 0.0107 278.2)",
-          "oklch(72% 0.0086 278.2)",
-          "oklch(83% 0.0049 278.2)",
-          "oklch(95% 0.0014 278.2)"
-        ]
-      },
-      "sleeve": {
-        "role": "neutral",
-        "displayName": "Sleeve gray",
-        "description": "Empty artwork square.",
-        "canonical": "#28292e",
-        "tonalRamp": [
-          "oklch(15% 0.0018 276.8)",
-          "oklch(26% 0.0042 276.8)",
-          "oklch(38% 0.0065 276.8)",
-          "oklch(49% 0.0081 276.8)",
-          "oklch(60% 0.0092 276.8)",
-          "oklch(72% 0.0074 276.8)",
-          "oklch(83% 0.0042 276.8)",
-          "oklch(95% 0.0012 276.8)"
-        ]
-      },
-      "disc": {
-        "role": "neutral",
-        "displayName": "Disc gray",
-        "description": "Placeholder disc on missing artwork.",
-        "canonical": "#777880",
-        "tonalRamp": [
-          "oklch(15% 0.0024 280.3)",
-          "oklch(26% 0.0055 280.3)",
-          "oklch(38% 0.0086 280.3)",
-          "oklch(49% 0.0108 280.3)",
-          "oklch(60% 0.0122 280.3)",
-          "oklch(72% 0.0098 280.3)",
-          "oklch(83% 0.0056 280.3)",
-          "oklch(95% 0.0016 280.3)"
-        ]
-      },
-      "field": {
-        "role": "neutral",
-        "displayName": "Field charcoal",
-        "description": "Search field and default button over the ground.",
-        "canonical": "#1d1d1f",
-        "tonalRamp": [
-          "oklch(15% 0.0008 286.1)",
-          "oklch(26% 0.0017 286.1)",
-          "oklch(38% 0.0027 286.1)",
-          "oklch(49% 0.0033 286.1)",
-          "oklch(60% 0.0038 286.1)",
-          "oklch(72% 0.0030 286.1)",
-          "oklch(83% 0.0018 286.1)",
-          "oklch(95% 0.0005 286.1)"
+          "oklch(15% 0.0021 285.8)",
+          "oklch(26% 0.0048 285.8)",
+          "oklch(38% 0.0074 285.8)",
+          "oklch(49% 0.0094 285.8)",
+          "oklch(60% 0.0106 285.8)",
+          "oklch(72% 0.0085 285.8)",
+          "oklch(83% 0.0049 285.8)",
+          "oklch(95% 0.0014 285.8)"
         ]
       },
       "field-border": {
         "role": "neutral",
-        "displayName": "Field edge",
-        "description": "GPUI input border.",
-        "canonical": "#2f2f2f",
+        "displayName": "Input edge",
+        "description": "Border around sign-in fields.",
+        "canonical": "#393941",
         "tonalRamp": [
-          "oklch(15% 0.0000 0.0)",
-          "oklch(26% 0.0000 0.0)",
-          "oklch(38% 0.0000 0.0)",
-          "oklch(49% 0.0000 0.0)",
-          "oklch(60% 0.0000 0.0)",
-          "oklch(72% 0.0000 0.0)",
-          "oklch(83% 0.0000 0.0)",
-          "oklch(95% 0.0000 0.0)"
+          "oklch(15% 0.0028 285.7)",
+          "oklch(26% 0.0062 285.7)",
+          "oklch(38% 0.0097 285.7)",
+          "oklch(49% 0.0122 285.7)",
+          "oklch(60% 0.0138 285.7)",
+          "oklch(72% 0.0110 285.7)",
+          "oklch(83% 0.0064 285.7)",
+          "oklch(95% 0.0018 285.7)"
         ]
       },
-      "button-label": {
+      "sleeve": {
         "role": "neutral",
-        "displayName": "Button white",
-        "description": "Default and ghost buttons.",
-        "canonical": "#fafafa",
+        "displayName": "Empty sleeve",
+        "description": "Background behind the grooved record.",
+        "canonical": "#28282f",
         "tonalRamp": [
-          "oklch(15% 0.0000 0.0)",
-          "oklch(26% 0.0000 0.0)",
-          "oklch(38% 0.0000 0.0)",
-          "oklch(49% 0.0000 0.0)",
-          "oklch(60% 0.0000 0.0)",
-          "oklch(72% 0.0000 0.0)",
-          "oklch(83% 0.0000 0.0)",
-          "oklch(95% 0.0000 0.0)"
+          "oklch(15% 0.0026 285.5)",
+          "oklch(26% 0.0057 285.5)",
+          "oklch(38% 0.0089 285.5)",
+          "oklch(49% 0.0112 285.5)",
+          "oklch(60% 0.0128 285.5)",
+          "oklch(72% 0.0102 285.5)",
+          "oklch(83% 0.0059 285.5)",
+          "oklch(95% 0.0017 285.5)"
         ]
       },
-      "selector": {
+      "slider-track": {
         "role": "neutral",
-        "displayName": "Selector charcoal",
-        "description": "Background behind the sign-in methods.",
-        "canonical": "#26272b",
+        "displayName": "Unfilled slider",
+        "description": "Remaining travel on enabled desktop sliders.",
+        "canonical": "#494952",
         "tonalRamp": [
-          "oklch(15% 0.0015 274.7)",
-          "oklch(26% 0.0034 274.7)",
-          "oklch(38% 0.0052 274.7)",
-          "oklch(49% 0.0066 274.7)",
-          "oklch(60% 0.0075 274.7)",
-          "oklch(72% 0.0060 274.7)",
-          "oklch(83% 0.0034 274.7)",
-          "oklch(95% 0.0010 274.7)"
-        ]
-      },
-      "selector-active": {
-        "role": "neutral",
-        "displayName": "Selected method",
-        "description": "Checked sign-in method.",
-        "canonical": "#212121",
-        "tonalRamp": [
-          "oklch(15% 0.0000 0.0)",
-          "oklch(26% 0.0000 0.0)",
-          "oklch(38% 0.0000 0.0)",
-          "oklch(49% 0.0000 0.0)",
-          "oklch(60% 0.0000 0.0)",
-          "oklch(72% 0.0000 0.0)",
-          "oklch(83% 0.0000 0.0)",
-          "oklch(95% 0.0000 0.0)"
+          "oklch(15% 0.0030 285.7)",
+          "oklch(26% 0.0067 285.7)",
+          "oklch(38% 0.0104 285.7)",
+          "oklch(49% 0.0131 285.7)",
+          "oklch(60% 0.0149 285.7)",
+          "oklch(72% 0.0119 285.7)",
+          "oklch(83% 0.0069 285.7)",
+          "oklch(95% 0.0019 285.7)"
         ]
       },
       "notice": {
-        "role": "error",
+        "role": "neutral",
         "displayName": "Burgundy",
-        "description": "Dismissible error background.",
+        "description": "Error notice background.",
         "canonical": "#40252b",
         "tonalRamp": [
           "oklch(15% 0.0084 5.4)",
@@ -341,9 +309,9 @@
         ]
       },
       "notice-text": {
-        "role": "error",
+        "role": "neutral",
         "displayName": "Pale pink",
-        "description": "Error message and warning icon.",
+        "description": "Error text and alert symbol.",
         "canonical": "#ffced1",
         "tonalRamp": [
           "oklch(15% 0.0111 14.1)",
@@ -360,156 +328,180 @@
     "typographyMeta": {
       "heading": {
         "displayName": "Heading",
-        "purpose": "Page headings, sign-in heading and album titles in detail."
+        "purpose": "Pages, albums and playlists."
       },
       "section": {
         "displayName": "Section",
-        "purpose": "Lidarr heading in Settings."
+        "purpose": "Song results and settings sections."
       },
       "artist": {
         "displayName": "Artist",
-        "purpose": "Artist beside the desktop album cover."
+        "purpose": "Album detail artist line."
       },
       "playing": {
         "displayName": "Playing",
-        "purpose": "Track title and numeric speed in the bottom player."
+        "purpose": "Current song in a wide player."
       },
       "title": {
         "displayName": "Title",
-        "purpose": "Album tiles, song titles, form labels and the selected destination."
+        "purpose": "Album caption and compact player title."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Supporting text, regular navigation and discovery statuses."
+        "purpose": "Control labels and navigation."
+      },
+      "supporting": {
+        "displayName": "Supporting text",
+        "purpose": "Artists, durations and explanatory text."
+      },
+      "rate": {
+        "displayName": "Playback speed",
+        "purpose": "Two-decimal speed beside the slider."
       },
       "clock": {
         "displayName": "Clock",
-        "purpose": "Elapsed time and duration around the seek slider."
+        "purpose": "Elapsed time and duration below the transport."
       }
     },
+    "shadows": [
+      {
+        "name": "shelf",
+        "value": "none",
+        "purpose": "Covers and song rows sit directly on the desktop surface."
+      }
+    ],
+    "motion": [
+      {
+        "name": "mini-player-return",
+        "value": "160ms ease-out",
+        "purpose": "Return the cover and song text after a horizontal drag. Limit their offset to 32pt. Reduce Motion keeps both still."
+      }
+    ],
     "breakpoints": [
       {
-        "name": "Desktop minimum width",
-        "value": "850px"
+        "name": "desktop-window",
+        "value": "1000px"
       },
       {
-        "name": "Four desktop columns",
-        "value": "902px"
+        "name": "playlist-form-content",
+        "value": "720px"
       },
       {
-        "name": "Five desktop columns",
-        "value": "1070px"
+        "name": "album-column-content",
+        "value": "760px"
       },
       {
-        "name": "Six desktop columns",
-        "value": "1238px"
+        "name": "diagnostics-content",
+        "value": "780px"
       }
     ]
   },
   "components": [
     {
-      "name": "Play album",
+      "name": "Connect",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Start playback at the first available track.",
-      "html": "<div class=\"ds-example\"><button type=\"button\" class=\"ds-action\"><svg width=\"16\" height=\"16\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 3L21 12 5 21Z\"/></svg>Play album</button></div>",
-      "css": ".ds-example{display:flex;align-items:center;box-sizing:border-box;padding:12px;background:#151618;color:#f6f6f7;font:400 14px/1.5 system-ui,sans-serif}.ds-action{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;font:400 14px/1.25 system-ui,sans-serif;height:32px;border:0;border-radius:6px;padding:0 10px;color:#fafafa;cursor:pointer;background:#d32741;color:#ffffff}.ds-action:hover{background:#df3149}.ds-action:focus-visible{outline:2px solid #ff6975;outline-offset:2px}.ds-action:active{background:#b62238}.ds-action:disabled{opacity:.35;cursor:default}"
+      "description": "A full-width action below the masked credential. Disable it while connecting.",
+      "html": "<div class=\"ds-sample\"><button type=\"button\" class=\"ds-button\">Connect</button></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-button{width:100%;max-width:384px;height:44px;background:#d12442;font-weight:600;color:#fff}.ds-button:hover:enabled{background:#df2545}.ds-button:active:enabled{background:#b31c36}"
     },
     {
-      "name": "Request album",
+      "name": "Secondary action",
       "kind": "button",
       "refersTo": "button-default",
-      "description": "Confirm the album and artist before sending a single request to Lidarr.",
-      "html": "<div class=\"ds-example\"><button type=\"button\" class=\"ds-action\">Request album</button></div>",
-      "css": ".ds-example{display:flex;align-items:center;box-sizing:border-box;padding:12px;background:#151618;color:#f6f6f7;font:400 14px/1.5 system-ui,sans-serif}.ds-action{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;font:400 14px/1.25 system-ui,sans-serif;height:32px;border:0;border-radius:6px;padding:0 10px;color:#fafafa;cursor:pointer;background:#1d1d1f;border:1px solid #2f2f2f}.ds-action:hover{background:rgb(47 47 47 / 50%)}.ds-action:focus-visible{outline:2px solid #ff6975;outline-offset:2px}.ds-action:active{background:rgb(47 47 47 / 70%)}.ds-action:disabled{opacity:.35;cursor:default}"
+      "description": "Use a bordered action for refreshing a failed playlist request.",
+      "html": "<div class=\"ds-sample\"><button type=\"button\" class=\"ds-button\">Refresh</button></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-button{background:#25252c;border:1px solid #393941}.ds-button:hover:enabled{background:#34343e}.ds-button:active:enabled{background:#1d1d23}"
     },
     {
-      "name": "Back",
+      "name": "Refresh icon",
       "kind": "button",
       "refersTo": "button-ghost",
-      "description": "Return to the preceding view without changing playback.",
-      "html": "<div class=\"ds-example\"><button type=\"button\" class=\"ds-action\"><svg width=\"16\" height=\"16\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 12H4m7-7-7 7 7 7\"/></svg>Back</button></div>",
-      "css": ".ds-example{display:flex;align-items:center;box-sizing:border-box;padding:12px;background:#151618;color:#f6f6f7;font:400 14px/1.5 system-ui,sans-serif}.ds-action{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;font:400 14px/1.25 system-ui,sans-serif;height:32px;border:0;border-radius:6px;padding:0 10px;color:#fafafa;cursor:pointer;background:transparent}.ds-action:hover{background:rgb(47 47 47 / 50%)}.ds-action:focus-visible{outline:2px solid #ff6975;outline-offset:2px}.ds-action:active{background:rgb(47 47 47 / 70%)}.ds-action:disabled{opacity:.35;cursor:default}"
+      "description": "A quiet icon beside Recently added keeps the heading prominent.",
+      "html": "<div class=\"ds-sample\"><button type=\"button\" class=\"ds-button\" aria-label=\"Refresh recently added\" title=\"Refresh recently added\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 11a8 8 0 0 0-14-4l-3 3m0-6v6h6m-5 3a8 8 0 0 0 14 4l3-3m0 6v-6h-6\"/></svg></button></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-button{width:32px;padding:0;color:#acaeb9;background:transparent}.ds-button:hover:enabled{background:rgb(52 52 62 / 50%);color:#f7f7f9}.ds-button:active:enabled{background:#1d1d23}"
     },
     {
       "name": "Sign-in method",
-      "kind": "custom",
+      "kind": "input",
       "refersTo": "sign-in-method",
-      "description": "Both options have the same width. A check identifies the current one.",
-      "html": "<div class=\"ds-example\"><div role=\"group\" aria-label=\"Sign in with\" class=\"ds-method\"><button type=\"button\" aria-pressed=\"true\" class=\"ds-choice\"><svg width=\"16\" height=\"16\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 12l5 5L20 6\"/></svg>Password</button><button type=\"button\" aria-pressed=\"false\" class=\"ds-choice\">API key</button></div></div>",
-      "css": ".ds-example{display:flex;align-items:center;box-sizing:border-box;padding:12px;background:#151618;color:#f6f6f7;font:400 14px/1.5 system-ui,sans-serif}.ds-method{display:flex;max-width:388px;width:100%;box-sizing:border-box;padding:4px;gap:4px;border-radius:8px;background:#26272b}.ds-choice{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;font:400 14px/1.25 system-ui,sans-serif;height:32px;border:0;border-radius:6px;padding:0 10px;color:#fafafa;cursor:pointer;flex:1;background:transparent}.ds-choice:hover{background:rgb(47 47 47 / 50%)}.ds-choice:focus-visible{outline:2px solid #ff6975;outline-offset:2px}.ds-choice:active,.ds-choice[aria-pressed=\"true\"]{background:#212121}"
+      "description": "Give both sign-in methods equal room and check the selected method.",
+      "html": "<div class=\"ds-sample\"><div class=\"ds-methods\" role=\"radiogroup\" aria-label=\"Sign in with\"><label class=\"ds-choice\"><input class=\"ds-radio\" type=\"radio\" name=\"ds-method\" value=\"password\" aria-label=\"Password\" checked><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 12l5 5L20 6\"/></svg>Password</label><label class=\"ds-choice\"><input class=\"ds-radio\" type=\"radio\" name=\"ds-method\" value=\"key\" aria-label=\"API key\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 12l5 5L20 6\"/></svg>API key</label></div></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-choice{position:relative;box-sizing:border-box;display:flex;flex:1 1 0;align-items:center;justify-content:center;gap:8px;cursor:pointer}.ds-radio{position:absolute;inset:0;box-sizing:border-box;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}.ds-choice:has(.ds-radio:focus-visible){outline:2px solid #ff717e;outline-offset:1px}.ds-choice:hover{background:rgb(52 52 62 / 50%)}.ds-choice:active{background:#1d1d23}.ds-methods{box-sizing:border-box;display:flex;gap:4px;width:100%;max-width:384px;padding:4px;border-radius:11px;background:#1d1d23}.ds-choice{height:34px;border-radius:8px;color:#acaeb9}.ds-choice svg{display:none;color:#ff717e}.ds-choice:has(:checked){background:#34343e;color:#f7f7f9}.ds-choice:has(:checked) svg{display:block}"
     },
     {
       "name": "Library search",
       "kind": "input",
       "refersTo": "search-field",
-      "description": "Find library albums, artists or songs.",
-      "html": "<div class=\"ds-example\"><label class=\"ds-search\"><svg width=\"16\" height=\"16\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6\"/></svg><input type=\"search\" aria-label=\"Search\" placeholder=\"Search albums, artists and songs\" class=\"ds-query\"></label></div>",
-      "css": ".ds-example{display:flex;align-items:center;box-sizing:border-box;padding:12px;background:#151618;color:#f6f6f7;font:400 14px/1.5 system-ui,sans-serif}.ds-search{width:100%;max-width:530px;display:flex;align-items:center;gap:6px;box-sizing:border-box;background:#1d1d1f;border:1px solid #2f2f2f;border-radius:6px;padding:0 10px;height:32px}.ds-query{min-width:0;flex:1;border:0;background:transparent;font:inherit;color:#f6f6f7;outline:0}.ds-query::placeholder{color:#b3b4bc}.ds-query:hover{cursor:text}.ds-search:has(.ds-query:focus-visible),.ds-search:active{border-color:#ff6975}"
+      "description": "Type or clear a library query. The field shares a line with the heading.",
+      "html": "<div class=\"ds-sample\"><label class=\"ds-search\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 21l-4.35-4.35M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z\"/></svg><input type=\"search\" class=\"ds-query\" aria-label=\"Search library\" placeholder=\"Search albums, artists, songs\"></label></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-search{box-sizing:border-box;display:flex;gap:10px;align-items:center;width:100%;max-width:378px;height:38px;padding:0 12px;border:1px solid #303036;border-radius:12px;background:#25252c;color:#acaeb9;cursor:text}.ds-search:hover{border-color:#393941}.ds-search:active,.ds-search:has(.ds-query:focus-visible){border-color:#ff717e}.ds-query{box-sizing:border-box;min-width:0;flex:1;background:transparent;color:#f7f7f9;font:inherit;border:0;outline:0;padding:0;caret-color:#ff717e}.ds-query::placeholder{color:#acaeb9;opacity:1}.ds-query::selection{background:#ff717e;color:#131316}@container (max-width:274px){.ds-search{gap:6px;padding:0 6px}.ds-query:placeholder-shown::-webkit-search-cancel-button{display:none}}"
     },
     {
-      "name": "Library destination",
+      "name": "Navigation rail",
       "kind": "nav",
       "refersTo": "navigation-selected",
-      "description": "A filled row and coral icon keep the current desktop page visible.",
-      "html": "<nav class=\"ds-rail\" aria-label=\"Library navigation\"><button type=\"button\" class=\"ds-page\" aria-current=\"page\"><svg width=\"17\" height=\"17\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 4v16M9 8v12m4-14v14m3-15 4 15\"/></svg>Library</button><button type=\"button\" class=\"ds-page\"><svg width=\"17\" height=\"17\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM16 8l-3 5-5 3 3-5Z\"/></svg>Discover</button></nav>",
-      "css": ".ds-rail{box-sizing:border-box;width:188px;display:grid;gap:4px;background:#1e1f22;padding:12px}.ds-page{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;font:400 14px/1.25 system-ui,sans-serif;height:32px;border:0;border-radius:6px;padding:0 10px;color:#fafafa;cursor:pointer;justify-content:flex-start;height:38px;padding:0 12px;gap:12px;background:transparent;color:#f6f6f7}.ds-page svg{color:#b3b4bc}.ds-page:hover{background:#292a2e}.ds-page[aria-current]{background:#333438;font-weight:500}.ds-page[aria-current] svg{color:#ff6975}.ds-page:focus-visible,.ds-page:active{outline:none;background:#333438;color:#ff6975}"
+      "description": "Switch the selected destination. Keyboard focus adds an outline independently.",
+      "html": "<div class=\"ds-sample\"><nav class=\"ds-nav\" aria-label=\"Music\"><label class=\"ds-choice\"><input class=\"ds-radio\" type=\"radio\" name=\"ds-destination\" value=\"library\" aria-label=\"Library\" checked><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 4v16M8 4v16M12 6v14M16 4l4 16\"/></svg>Library</label><label class=\"ds-choice\"><input class=\"ds-radio\" type=\"radio\" name=\"ds-destination\" value=\"playlists\" aria-label=\"Playlists\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 5h11M3 12h8M3 19h6M21 5v11a3.5 3.5 0 1 1-3.5-3.5H21\"/></svg>Playlists</label></nav></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#19191e;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-choice{position:relative;box-sizing:border-box;display:flex;flex:1 1 0;align-items:center;justify-content:center;gap:8px;cursor:pointer}.ds-radio{position:absolute;inset:0;box-sizing:border-box;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}.ds-choice:has(.ds-radio:focus-visible){outline:2px solid #ff717e;outline-offset:1px}.ds-choice:hover{background:rgb(52 52 62 / 50%)}.ds-choice:active{background:#1d1d23}.ds-nav{display:grid;width:190px;max-width:100%;gap:3px}.ds-choice{height:41px;border-radius:9px;justify-content:flex-start;gap:12px;padding:0 12px;color:#cdcdd5;border:1px solid transparent}.ds-choice svg{color:#acaeb9}.ds-choice:hover{background:#25252c;color:#f7f7f9}.ds-choice:active{background:#25252c}.ds-choice:has(:checked){color:#ff717e;background:#39242c;font-weight:600}.ds-choice:has(:checked) svg{color:inherit}.ds-choice:has(.ds-radio:focus-visible){outline:0;border-color:#ff717e}"
     },
     {
-      "name": "Album tile",
+      "name": "Missing artwork",
       "kind": "card",
       "refersTo": "album-placeholder",
-      "description": "The disc holds the place of missing server artwork. Show title and artist below.",
-      "html": "<div class=\"ds-example\"><button type=\"button\" class=\"ds-album\"><span class=\"ds-art\"><svg width=\"66\" height=\"66\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM6 12q0-3 2-4m10 4q0 3-2 4\"/></svg></span><span class=\"ds-title\">Album title</span><span class=\"ds-artist\">Artist</span></button></div>",
-      "css": ".ds-example{display:flex;align-items:center;box-sizing:border-box;padding:12px;background:#151618;color:#f6f6f7;font:400 14px/1.5 system-ui,sans-serif}.ds-album{width:174px;display:grid;gap:4px;cursor:pointer;border:0;padding:0;background:transparent;color:#f6f6f7;text-align:left;font:inherit}.ds-art{aspect-ratio:1;background:#28292e;color:#777880;display:grid;place-items:center;border-radius:5%}.ds-title{font-weight:500;margin-top:4px}.ds-artist{color:#b3b4bc}.ds-album:hover{color:#ff6975}.ds-album:focus-visible,.ds-album:active{background:#333438;color:#ff6975;outline:0}"
+      "description": "The embedded record keeps an empty square the same size as a loaded cover.",
+      "html": "<div class=\"ds-sample\"><button class=\"ds-album\" type=\"button\" aria-label=\"Open Awake, Tycho\" title=\"Awake — Tycho\"><span class=\"ds-cover\"><svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" aria-hidden=\"true\" width=\"76%\" height=\"76%\" viewBox=\"0 0 440 440\"><defs><linearGradient id=\"ds-album-lacquer\" x1=\".15\" y1=\"0\" x2=\".85\" y2=\"1\"><stop stop-color=\"#15151b\"/><stop offset=\".28\" stop-color=\"#36363e\"/><stop offset=\".47\" stop-color=\"#1b1b23\"/><stop offset=\".68\" stop-color=\"#121217\"/><stop offset=\".9\" stop-color=\"#313139\"/><stop offset=\"1\" stop-color=\"#1b1b21\"/></linearGradient><g id=\"ds-album-grooves\" fill=\"none\" stroke=\"#aaa9bf\" stroke-opacity=\".17\" stroke-width=\"1.4\"><circle r=\"204\"/><circle r=\"193\"/><circle r=\"168\"/><circle r=\"161\"/><circle r=\"140\"/><circle r=\"117\"/><circle r=\"105\"/><circle r=\"96\"/></g></defs><g transform=\"translate(220 220)\"><circle r=\"217\" fill=\"url(#ds-album-lacquer)\" stroke=\"#484851\" stroke-width=\"3\"/><use href=\"#ds-album-grooves\"/><use href=\"#ds-album-grooves\" transform=\"scale(.979)\" opacity=\".6\"/><circle r=\"76\" fill=\"#646471\"/><circle r=\"63\" fill=\"none\" stroke=\"#8d8d9b\" stroke-width=\"2\"/><circle r=\"12\" fill=\"#1d1d24\"/></g></svg></span><span class=\"ds-name\">Awake</span><span class=\"ds-artist\">Tycho</span></button></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-cover{aspect-ratio:1;display:grid;place-items:center;overflow:hidden;background:#28282f}.ds-name,.ds-artist{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ds-name{font-weight:600}.ds-artist{font-size:13px;line-height:19px;color:#acaeb9}.ds-album{display:block;box-sizing:border-box;max-width:100%;width:211.5px;cursor:pointer;border-radius:10px;padding:0;border:0;background:transparent;color:#f7f7f9;text-align:left;font:inherit}.ds-cover{width:100%;border-radius:clamp(5px,6.5%,12px)}.ds-name{margin-top:9px}.ds-album:hover{color:#ff717e}.ds-album:focus-visible,.ds-album:active{background:#34343e;color:#ff717e;outline:0}"
     },
     {
-      "name": "Current track",
+      "name": "Current queue entry",
       "kind": "custom",
       "refersTo": "track-current",
-      "description": "A waveform replaces the track number and the title takes the accent color.",
-      "html": "<div class=\"ds-example\"><button type=\"button\" aria-current=\"true\" class=\"ds-track\"><span class=\"ds-wave\"><svg width=\"16\" height=\"16\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4\"/></svg></span><span class=\"ds-identity\"><span class=\"ds-title\">Track title</span><span>Artist · Album</span></span><span>3:26</span></button></div>",
-      "css": ".ds-example{display:flex;align-items:center;box-sizing:border-box;padding:12px;background:#151618;color:#f6f6f7;font:400 14px/1.5 system-ui,sans-serif}.ds-track{box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;height:56px;cursor:pointer;color:#b3b4bc;background:transparent;font:inherit;border:0;border-bottom:1px solid #303137;padding:0 8px;text-align:left}.ds-identity{display:grid;flex:1}.ds-title{font-weight:500;color:#ff6975}.ds-wave{width:27px;text-align:right;color:#ff6975}.ds-track:hover{background:#1e1f22}.ds-track:focus-visible,.ds-track:active{border-radius:6px;background:#333438;outline:0}"
+      "description": "The current occurrence keeps its position, waveform and title. Save is a separate target.",
+      "html": "<div class=\"ds-sample\"><div class=\"ds-row\"><button class=\"ds-song\" type=\"button\" aria-current=\"true\" aria-label=\"Play Musician, Porter Robinson\" title=\"Musician — Porter Robinson\"><span class=\"ds-number\">2</span><span class=\"ds-cover\"><svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" aria-hidden=\"true\" width=\"76%\" height=\"76%\" viewBox=\"0 0 440 440\"><defs><linearGradient id=\"ds-track-lacquer\" x1=\".15\" y1=\"0\" x2=\".85\" y2=\"1\"><stop stop-color=\"#15151b\"/><stop offset=\".28\" stop-color=\"#36363e\"/><stop offset=\".47\" stop-color=\"#1b1b23\"/><stop offset=\".68\" stop-color=\"#121217\"/><stop offset=\".9\" stop-color=\"#313139\"/><stop offset=\"1\" stop-color=\"#1b1b21\"/></linearGradient><g id=\"ds-track-grooves\" fill=\"none\" stroke=\"#aaa9bf\" stroke-opacity=\".17\" stroke-width=\"1.4\"><circle r=\"204\"/><circle r=\"193\"/><circle r=\"168\"/><circle r=\"161\"/><circle r=\"140\"/><circle r=\"117\"/><circle r=\"105\"/><circle r=\"96\"/></g></defs><g transform=\"translate(220 220)\"><circle r=\"217\" fill=\"url(#ds-track-lacquer)\" stroke=\"#484851\" stroke-width=\"3\"/><use href=\"#ds-track-grooves\"/><use href=\"#ds-track-grooves\" transform=\"scale(.979)\" opacity=\".6\"/><circle r=\"76\" fill=\"#646471\"/><circle r=\"63\" fill=\"none\" stroke=\"#8d8d9b\" stroke-width=\"2\"/><circle r=\"12\" fill=\"#1d1d24\"/></g></svg><span class=\"ds-wave\"><svg aria-hidden=\"true\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4\"/></svg></span></span><span class=\"ds-metadata\"><span class=\"ds-name\">Musician</span><span class=\"ds-artist\">Porter Robinson · Nurture</span></span><span class=\"ds-time\">4:18</span></button><button type=\"button\" class=\"ds-button\" aria-label=\"Add Musician to playlist\" title=\"Add to playlist\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2zM12 7v5m-2.5-2.5h5\"/></svg></button></div></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-cover{aspect-ratio:1;display:grid;place-items:center;overflow:hidden;background:#28282f}.ds-name,.ds-artist{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ds-name{font-weight:600}.ds-artist{font-size:13px;line-height:19px;color:#acaeb9}.ds-row{box-sizing:border-box;display:flex;width:100%;max-width:620px;height:62px;align-items:center;gap:4px;padding-right:14px;background:#39242c;color:#acaeb9;border-radius:9px}.ds-row:hover,.ds-row:active{background:#492b34}.ds-song{display:flex;align-items:center;flex:1;gap:12px;height:100%;min-width:0;padding:0 12px 0 8px;text-align:left;color:inherit;font:inherit;border:0;border-radius:8px;background:transparent;cursor:pointer}.ds-song:focus-visible,.ds-song:active{outline:0;background:#34343e}.ds-number,.ds-time{color:#acaeb9;font-size:13px}.ds-number{width:32px;text-align:center}.ds-cover{width:42px;flex-shrink:0;position:relative;border-radius:5px}.ds-wave{position:absolute;inset:0;display:grid;place-items:center;background:#101014b5;color:#ff717e}.ds-metadata{min-width:0;flex:1}.ds-name{color:#ff717e;margin-bottom:2px}.ds-time{width:52px;text-align:right}.ds-button{width:32px;flex-shrink:0;background:transparent;color:inherit;padding:0}.ds-button:hover{background:rgb(52 52 62 / 50%)}.ds-button:active{background:#1d1d23}@container (max-width:340px){.ds-row{padding-right:4px}.ds-song{padding:0 4px;gap:6px}.ds-number{width:14px}.ds-time{width:32px}}"
     },
     {
-      "name": "Playback speed",
-      "kind": "custom",
+      "name": "Play and Pause",
+      "kind": "button",
+      "refersTo": "button-transport",
+      "description": "Toggle the main transport symbol in its fixed circle.",
+      "html": "<div class=\"ds-sample\"><label class=\"ds-transport\"><input class=\"ds-radio\" type=\"checkbox\" aria-label=\"Playing\"><svg class=\"ds-play\" width=\"22\" height=\"22\" aria-hidden=\"true\" fill=\"currentColor\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M6 4.5Q6 1.9 8.4 3.3L21 10.6Q23 12 21 13.4L8.4 20.7Q6 22.1 6 19.5Z\"/></svg><svg class=\"ds-pause\" width=\"22\" height=\"22\" aria-hidden=\"true\" fill=\"currentColor\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><rect x=\"5\" y=\"3.5\" width=\"5\" height=\"17\" rx=\"1.4\"/><rect x=\"14\" y=\"3.5\" width=\"5\" height=\"17\" rx=\"1.4\"/></svg></label></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#1d1d23;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-transport{display:grid;place-items:center;position:relative;width:44px;height:44px;border-radius:50%;background:#f7f7f9;color:#131316;cursor:pointer}.ds-radio{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.ds-transport:hover{background:#fff}.ds-transport:active{background:#dadbe0}.ds-transport:has(.ds-radio:focus-visible){outline:2px solid #ff717e;outline-offset:2px}.ds-radio:checked~.ds-play,.ds-radio:not(:checked)~.ds-pause{display:none}"
+    },
+    {
+      "name": "Playback speed presets",
+      "kind": "chip",
       "refersTo": "button-mode-selected",
-      "description": "Only the exact preset receives a filled selection. Pitch follows speed.",
-      "html": "<div class=\"ds-speed\"><div role=\"group\" aria-label=\"Playback speed presets\" class=\"ds-modes\"><button type=\"button\" class=\"ds-preset\" aria-pressed=\"true\">HT</button><button type=\"button\" class=\"ds-preset\" aria-pressed=\"false\">1×</button><button type=\"button\" class=\"ds-preset\" aria-pressed=\"false\">DT</button><span class=\"ds-value\">0.75×</span></div><input aria-label=\"Playback speed, percent\" type=\"range\" min=\"50\" max=\"200\" step=\"1\" value=\"75\" disabled class=\"ds-rate\"></div>",
-      "css": ".ds-speed{box-sizing:content-box;background:#1e1f22;width:218px;display:grid;gap:8px;padding:12px 20px;border-top:1px solid #303137}.ds-modes{display:flex;gap:4px;align-items:center}.ds-preset{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;font:400 14px/1.25 system-ui,sans-serif;height:32px;border:0;border-radius:6px;padding:0 10px;color:#fafafa;cursor:pointer;padding:0 8px;height:24px;background:transparent}.ds-preset:hover{background:rgb(47 47 47 / 50%)}.ds-preset:focus-visible,.ds-rate:focus-visible{outline:2px solid #ff6975;outline-offset:2px}.ds-preset:active{background:rgb(47 47 47 / 70%)}.ds-preset[aria-pressed=\"true\"]{background:#ff6975;color:#151618}.ds-value{margin-left:auto;font:600 14px/1.5 system-ui,sans-serif;color:#ff6975}.ds-rate{appearance:none;background:transparent;width:100%;height:16px;margin:0;cursor:pointer}.ds-rate::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(to right,#ff6975 16.667%,rgb(255 105 117 / 20%) 16.667%)}.ds-rate::-webkit-slider-thumb{appearance:none;width:16px;height:16px;border-radius:50%;background:#f6f6f7;border:1px solid rgb(255 105 117 / 50%);margin-top:-5px}.ds-rate::-moz-range-track{height:6px;border-radius:3px;background:rgb(255 105 117 / 20%)}.ds-rate::-moz-range-progress{height:6px;border-radius:3px;background:#ff6975}.ds-rate::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#f6f6f7;border:1px solid rgb(255 105 117 / 50%)}"
-    },
-    {
-      "name": "Error notice",
-      "kind": "custom",
-      "refersTo": "notice",
-      "description": "A dismissible message stays readable above the content.",
-      "html": "<div role=\"alert\" class=\"ds-notice\"><svg width=\"17\" height=\"17\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 7v6m0 4h.01\"/></svg><span>Connection failed.</span><button class=\"ds-dismiss\" type=\"button\" aria-label=\"Dismiss\"><svg width=\"16\" height=\"16\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 6l12 12M6 18 18 6\"/></svg></button></div>",
-      "css": ".ds-notice{background:#40252b;color:#ffced1;display:flex;align-items:center;gap:8px;font:400 14px/1.5 system-ui,sans-serif;padding:8px 12px;border-radius:6px}.ds-dismiss{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;font:400 14px/1.25 system-ui,sans-serif;height:32px;border:0;border-radius:6px;padding:0 10px;color:#fafafa;cursor:pointer;background:transparent;width:24px;height:24px;margin-left:auto;padding:0}.ds-dismiss:hover{background:rgb(47 47 47 / 50%)}.ds-dismiss:focus-visible{outline:2px solid #ff6975;outline-offset:2px}.ds-dismiss:active{background:rgb(47 47 47 / 70%)}"
+      "description": "Select a preset to see its exact speed and position on the 0.50×–2.00× scale.",
+      "html": "<div class=\"ds-sample\"><div class=\"ds-speed\"><div class=\"ds-modes\" role=\"radiogroup\" aria-label=\"Speed presets\"><label class=\"ds-choice\"><input class=\"ds-radio\" type=\"radio\" name=\"ds-speed\" value=\"75\" aria-label=\"Half Time, 0.75 times\">HT</label><label class=\"ds-choice\"><input class=\"ds-radio\" type=\"radio\" name=\"ds-speed\" value=\"100\" aria-label=\"Normal speed, 1.00 times\" checked>1×</label><label class=\"ds-choice\"><input class=\"ds-radio\" type=\"radio\" name=\"ds-speed\" value=\"150\" aria-label=\"Double Time, 1.50 times\">DT</label></div><div class=\"ds-meter\" aria-hidden=\"true\"><span class=\"ds-gauge\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 18a10 10 0 1 1 18 0M12 15l5-6M13 15a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z\"/></svg></span><span class=\"ds-track\"></span><span class=\"ds-value\"><span class=\"ds-slow\">0.75×</span><span class=\"ds-normal\">1.00×</span><span class=\"ds-fast\">1.50×</span></span></div></div></div>",
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#1d1d23;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-choice{position:relative;box-sizing:border-box;display:flex;flex:1 1 0;align-items:center;justify-content:center;gap:8px;cursor:pointer}.ds-radio{position:absolute;inset:0;box-sizing:border-box;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}.ds-choice:has(.ds-radio:focus-visible){outline:2px solid #ff717e;outline-offset:1px}.ds-choice:hover{background:rgb(52 52 62 / 50%)}.ds-choice:active{background:#1d1d23}.ds-speed{width:254px;max-width:100%;display:grid;gap:2px;--ds-percent:33.3333%}.ds-modes{display:flex;gap:3px;padding:3px;border-radius:9px;background:#131316}.ds-choice{height:24px;border-radius:6px;color:#d0d0da}.ds-choice:has(:checked){background:#ff717e;color:#131316}.ds-speed:has([value=\"75\"]:checked){--ds-percent:16.6667%}.ds-speed:has([value=\"150\"]:checked){--ds-percent:66.6667%}.ds-meter{display:grid;grid-template-columns:24px 1fr 51px;align-items:center;gap:8px;height:24px}.ds-gauge{display:grid;place-items:center;color:#acaeb9}.ds-track{height:4px;border-radius:2px;position:relative;background:linear-gradient(to right,#ff717e var(--ds-percent),#494952 var(--ds-percent))}.ds-track::after{content:\"\";position:absolute;width:10px;height:10px;border-radius:50%;background:#f7f7f9;left:var(--ds-percent);margin-left:-5px;top:-3px}.ds-value{font-size:13px;font-weight:600;color:#ff717e;text-align:right}.ds-value span{display:none}.ds-speed:has([value=\"75\"]:checked) .ds-slow,.ds-speed:has([value=\"100\"]:checked) .ds-normal,.ds-speed:has([value=\"150\"]:checked) .ds-fast{display:inline}"
     }
   ],
   "narrative": {
     "northStar": "Jewel case and red spine",
-    "overview": "The listener’s album covers give the library its color. Search sits above Recently added. Each square cover has two short lines beneath it so the title and artist remain legible against any artwork.\n\nPlayback stays within reach while the listener browses. Desktop keeps a full player below the scrolling content. On iPhone, the mini player opens a sheet with transport, speed and queue.",
+    "overview": "A red sleeve and a grooved record welcome the listener at sign-in. Inside the library, the listener’s own covers supply the color. Two short lines below each square keep the album and artist legible even against busy artwork.\n\nFollow a song from the shelf to a playlist and the player by its cover and waveform. The desktop player stays below the scrolling library. On iPhone, the mini-player sits above the tabs and opens the full player in a sheet.",
     "keyCharacteristics": [
-      "Square Navidrome artwork with a disc placeholder.",
-      "Equal space for Password and API key.",
-      "Visible selection for the current track, playback modes and exact speed presets."
+      "A square space for every cover, including missing artwork.",
+      "A waveform and a highlighted title for the current song.",
+      "Equal room for Password and API key.",
+      "A visible selection for each active mode and exact speed preset."
     ],
     "rules": [
       {
         "name": "The Playback Selection Rule.",
-        "body": "A selected desktop mode keeps its coral fill and charcoal label when the pointer moves away. The current track pairs a waveform with a coral title.",
+        "body": "Keep selected desktop modes coral with a charcoal label after the pointer leaves. Pair the current song’s highlighted title with a waveform so color is only one cue.",
         "section": "colors"
       }
     ],
     "dos": [
-      "Do keep the selected mode visible without hover and expose its state to assistive technology.",
-      "Do preserve the cover’s square footprint while artwork is unavailable."
+      "Do keep the cover’s square footprint while artwork loads.",
+      "Do expose the current selection and label icon buttons for assistive technology.",
+      "Do preserve the queue and playback position during playlist edits."
     ],
     "donts": [
-      "Don't offer playback for an album that is still awaiting Navidrome indexing.",
-      "Don't show a preset as selected when the slider is between presets."
+      "Don't highlight a preset when speed falls between presets.",
+      "Don't offer playback for music awaiting Navidrome indexing."
     ]
   }
 }

@@ -226,6 +226,8 @@ pub enum Action {
     InterruptionEnded,
     HeadphonesDisconnected,
     RouteChanged,
+    // Append actions so the existing UniFFI discriminants stay stable.
+    PreviousTrack,
 }
 
 impl From<Action> for Command {
@@ -236,6 +238,7 @@ impl From<Action> for Command {
             Action::Toggle => Self::Transport(Transport::Toggle),
             Action::Next => Self::Transport(Transport::Next),
             Action::Previous => Self::Transport(Transport::Previous),
+            Action::PreviousTrack => Self::Transport(Transport::PreviousTrack),
             Action::Shuffle => Self::Transport(Transport::Shuffle),
             Action::Repeat => Self::Transport(Transport::Repeat),
             Action::Seek { ms } => Self::Seek(ms),

@@ -9,6 +9,7 @@ music-core.workspace = true
 music-audio.workspace = true
 anyhow.workspace = true
 gpui = "=0.3.0"
+gpui-base = "=1.0.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "x11", "wayland"] }
 gpui-component = "=1.0.0"
 gpui-kit-assets = "=1.0.0"

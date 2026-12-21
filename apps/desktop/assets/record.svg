@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="224" height="224" viewBox="0 0 440 440">
+  <defs>
+    <linearGradient id="lacquer" x1=".15" y1="0" x2=".85" y2="1">
+      <stop stop-color="#15151b"/><stop offset=".28" stop-color="#36363e"/><stop offset=".47" stop-color="#1b1b23"/>
+      <stop offset=".68" stop-color="#121217"/><stop offset=".9" stop-color="#313139"/><stop offset="1" stop-color="#1b1b21"/>
+    </linearGradient>
+    <g id="grooves" fill="none" stroke="#aaa9bf" stroke-opacity=".17" stroke-width="1.4">
+      <circle r="204"/><circle r="193"/><circle r="168"/><circle r="161"/><circle r="140"/><circle r="117"/><circle r="105"/><circle r="96"/>
+    </g>
+  </defs>
+  <g transform="translate(220 220)">
+    <circle r="217" fill="url(#lacquer)" stroke="#484851" stroke-width="3"/>
+    <use xlink:href="#grooves"/>
+    <use xlink:href="#grooves" transform="scale(.979)" opacity=".6"/>
+    <circle r="76" fill="#646471"/><circle r="63" fill="none" stroke="#8d8d9b" stroke-width="2"/>
+    <circle r="12" fill="#1d1d24"/>
+  </g>
+</svg>

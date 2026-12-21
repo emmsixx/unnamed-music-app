@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="648" height="583" viewBox="0 0 600 540">
+  <defs>
+    <linearGradient id="disc" x1=".05" y1=".2" x2=".95" y2=".8">
+      <stop stop-color="#101015"/><stop offset=".23" stop-color="#25232d"/><stop offset=".46" stop-color="#0a0a0d"/>
+      <stop offset=".59" stop-color="#19191e"/><stop offset=".83" stop-color="#38343d"/><stop offset="1" stop-color="#0b0c11"/>
+    </linearGradient>
+    <linearGradient id="sleeve" x1="0" y1="0" x2=".4" y2="1">
+      <stop stop-color="#ff5e58"/><stop offset=".64" stop-color="#fa374b"/><stop offset="1" stop-color="#d11542"/>
+    </linearGradient>
+    <linearGradient id="reflection">
+      <stop stop-color="#ffdade" stop-opacity="0"/><stop offset=".51" stop-color="#ffdade" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#ffdade" stop-opacity="0"/>
+    </linearGradient>
+    <g id="band" stroke="#fae8f3" stroke-opacity=".17" stroke-width=".7" fill="none">
+      <circle r="159"/><circle r="156"/><circle r="153"/><circle r="150"/><circle r="147"/>
+      <circle r="144"/><circle r="141"/><circle r="138"/><circle r="135"/>
+    </g>
+    <clipPath id="cut"><rect x="0" y="0" width="352" height="352" rx="3"/></clipPath>
+    <path id="wave" d="M-55 180 C24 169 34 77 81 77 S134 257 181 257 S241 42 289 42 S360 221 412 202" fill="none" stroke-width="3.4"/>
+    <g id="print">
+      <use xlink:href="#wave"/><use xlink:href="#wave" y="9"/><use xlink:href="#wave" y="18"/>
+      <use xlink:href="#wave" y="27"/><use xlink:href="#wave" y="36"/><use xlink:href="#wave" y="45"/>
+    </g>
+  </defs>
+  <g transform="rotate(-14 300 270)">
+    <g transform="translate(386 272)">
+      <circle r="172" fill="url(#disc)" stroke="#46414d" stroke-width="1.6"/>
+      <circle r="167" fill="none" stroke="#0a0a0d" stroke-width="3"/>
+      <use xlink:href="#band"/><use xlink:href="#band" transform="scale(.81)"/><use xlink:href="#band" transform="scale(.65)"/>
+      <use xlink:href="#band" transform="scale(.52)"/>
+      <path d="M0 0 L-57 -155 A165 165 0 0 1 56 -155Z" fill="url(#reflection)" transform="rotate(41)"/>
+      <path d="M0 0 L-57 -155 A165 165 0 0 1 56 -155Z" fill="url(#reflection)" transform="rotate(220)"/>
+      <circle r="61" fill="#ff5e59"/><path d="M-61 0H61A61 61 0 0 1-61 0" fill="#f52746"/>
+      <circle r="52" stroke="#9c1d35" fill="none" stroke-width=".8"/><circle r="5" fill="#16141b"/>
+    </g>
+    <g transform="translate(58 96)">
+      <rect width="352" height="352" x="6" y="6" rx="4" fill="#070709" opacity=".35"/>
+      <g clip-path="url(#cut)">
+        <rect width="352" height="352" fill="url(#sleeve)"/>
+        <circle cx="127" cy="123" r="81" fill="#ffb09a"/>
+        <g stroke="#25151f" transform="translate(0 5)">
+          <use xlink:href="#print"/><use xlink:href="#print" y="54"/><use xlink:href="#print" y="108"/>
+          <use xlink:href="#print" y="162"/><use xlink:href="#print" y="216"/><use xlink:href="#print" y="270"/>
+        </g>
+        <rect width="6" height="352" fill="#830c32" opacity=".35"/>
+        <path d="M9 0v352M1 1h350" stroke="#fff1dd" opacity=".45"/>
+      </g>
+    </g>
+  </g>
+</svg>

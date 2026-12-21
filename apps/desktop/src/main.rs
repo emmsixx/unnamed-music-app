@@ -4,6 +4,10 @@ mod browser;
 mod player;
 mod playlists;
 mod sound;
+mod style;
+mod tracks;
+
+use style::*;
 
 use directories::ProjectDirs;
 use gpui::{prelude::*, *};
@@ -16,14 +20,6 @@ use gpui_kit_assets::{AllAssets, IconName as Glyph};
 use music_core::{Client, Command, Connection, Credentials, LidarrConnection, Snapshot};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
-const GROUND: u32 = 0x151618;
-const PANEL: u32 = 0x1e1f22;
-const ACTIVE: u32 = 0x333438;
-const TEXT: u32 = 0xf6f6f7;
-const MUTED: u32 = 0xb3b4bc;
-const ACCENT: u32 = 0xff6975;
-const LINE: u32 = 0x303137;
-
 fn row() -> Div {
     div().flex().items_center()
 }
@@ -31,48 +27,21 @@ fn col() -> Div {
     div().flex().flex_col()
 }
 fn secondary(text: impl Into<SharedString>) -> Div {
-    div().text_sm().text_color(rgb(MUTED)).child(text.into())
+    div()
+        .text_size(px(13.))
+        .line_height(px(19.))
+        .text_color(rgb(MUTED))
+        .child(text.into())
 }
 fn symbol(icon: Glyph, size: f32) -> Svg {
     svg().path(icon.path()).size(px(size)).flex_shrink_0()
 }
-fn mark(size: f32) -> Div {
-    row()
-        .size(px(size))
-        .flex_shrink_0()
-        .rounded(px(size * 0.26))
-        .justify_center()
-        .bg(rgb(0xda3247))
-        .text_color(rgb(0xffffff))
-        .font_weight(FontWeight::BOLD)
-        .text_size(px(size * 0.40))
-        .child("UM")
-}
 fn icon_button(id: impl Into<ElementId>, name: &'static str, icon: Glyph) -> Button {
     Button::new(id)
         .ghost()
-        .icon(Icon::new(icon))
+        .icon(Icon::new(icon).size(px(17.)))
         .tooltip(name)
         .accessibility_label(name)
-}
-fn cover(file: Option<&str>, width: f32) -> Div {
-    let base = row()
-        .size(px(width))
-        .flex_shrink_0()
-        .justify_center()
-        .rounded(px((width * 0.05).clamp(4., 10.)))
-        .overflow_hidden()
-        .bg(rgb(0x28292e))
-        .text_color(rgb(0x777880));
-    match file {
-        Some(file) => base.child(
-            img(PathBuf::from(file))
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .rounded(px((width * 0.05).clamp(4., 10.))),
-        ),
-        None => base.child(symbol(Glyph::Disc3, width * 0.38).text_color(rgb(0x777880))),
-    }
 }
 fn duration(seconds: u32) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -111,6 +80,7 @@ struct Shell {
     removing: Option<(usize, String)>,
     playlist_scroll: UniformListScrollHandle,
     queue_scroll: UniformListScrollHandle,
+    row_art: tracks::RowArt,
     copied: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -131,7 +101,7 @@ impl Shell {
         let lid_server = field("https://lidarr.example.com", false);
         let lid_key = field("", true);
         let root = field("Optional for a single root folder", false);
-        let query = field("Search albums, artists and songs", false);
+        let query = field("Search albums, artists, songs", false);
         let discovery = field("Search for an album or artist", false);
         let log_filter = field("Filter events", false);
         let playlist_name = field("Playlist name", false);
@@ -260,6 +230,7 @@ impl Shell {
             removing: None,
             playlist_scroll: UniformListScrollHandle::new(),
             queue_scroll: UniformListScrollHandle::new(),
+            row_art: tracks::RowArt::default(),
             copied: false,
             _subscriptions: subscriptions,
         }
@@ -309,6 +280,7 @@ impl Shell {
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.adding = None;
         self.removing = None;
+        self.row_art = tracks::RowArt::default();
         if self.page == Page::Playlists {
             self.client.send(Command::ClosePlaylist);
         }
@@ -334,6 +306,8 @@ impl Shell {
                 Input::new(input)
                     .aria_label(title)
                     .large()
+                    .bg(rgb(HOVER))
+                    .rounded(px(9.))
                     .when(secure, |input| input.mask_toggle()),
             )
     }
@@ -351,90 +325,127 @@ impl Shell {
             .text_sm()
             .text_color(rgb(0xffced1))
             .child(symbol(Glyph::CircleAlert, 17.).text_color(rgb(0xffced1)))
-            .child(div().flex_1().child(message))
+            .child(div().flex_1().min_w_0().whitespace_normal().child(message))
             .child(
                 icon_button("dismiss", "Dismiss", Glyph::X)
                     .small()
+                    .flex_shrink_0()
                     .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
             )
     }
-    fn login_form(&self, cx: &Context<Self>) -> Div {
+    fn login_form(&self, window: &Window, cx: &Context<Self>) -> Div {
         let pending = self.state.connecting;
-        let selector = row().gap_1().rounded_lg().p_1().bg(rgb(0x26272b)).children(
-            [(false, "Password"), (true, "API key")].map(|(key, label)| {
-                Button::new(label)
-                    .label(label)
-                    .ghost()
-                    .flex_1()
-                    .when(self.key_auth == key, |button| {
-                        button.icon(Icon::new(Glyph::Check))
-                    })
-                    .selected(self.key_auth == key)
-                    .aria_selected(self.key_auth == key)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if this.key_auth != key {
-                            this.secret
-                                .update(cx, |state, cx| state.set_value("", window, cx));
-                        }
-                        this.key_auth = key;
-                        cx.notify();
-                    }))
-            }),
-        );
-        col().size_full().items_center().justify_center().child(
-            col()
-                .w(px(388.))
-                .min_h(px(558.))
-                .gap_4()
-                .child(
-                    col()
-                        .gap_2()
-                        .mb_2()
-                        .child(mark(50.))
-                        .child(
-                            div()
-                                .mt_2()
-                                .text_2xl()
-                                .font_weight(FontWeight::BOLD)
-                                .child("Connect to Navidrome"),
-                        )
-                        .child(secondary("Sign in to listen to your music library.")),
-                )
-                .child(self.field("Server address", &self.server, false))
-                .child(selector)
-                .when(!self.key_auth, |body| {
-                    body.child(self.field("Username", &self.username, false))
-                })
-                .child(self.field(
-                    if self.key_auth {
-                        "Navidrome API key"
-                    } else {
-                        "Password"
-                    },
-                    &self.secret,
-                    true,
-                ))
-                .when(self.state.error.is_some(), |body| {
-                    body.child(self.notice(cx))
-                })
-                .child(
-                    Button::new("connect")
-                        .w_full()
-                        .primary()
-                        .large()
-                        .label(if pending { "Connecting…" } else { "Connect" })
+        let size = window.viewport_size();
+        let art_width = (f32::from(size.width) * 0.46)
+            .min(f32::from(size.height) * 0.83)
+            .min(760.);
+        let selector = row()
+            .gap_1()
+            .p_1()
+            .rounded(px(11.))
+            .bg(rgb(PANEL))
+            .children(
+                [(false, "Password"), (true, "API key")].map(|(key, label)| {
+                    let selected = self.key_auth == key;
+                    Button::new(label)
+                        .label(label)
+                        .ghost()
+                        .flex_1()
+                        .h(px(34.))
+                        .when(selected, |button| {
+                            button
+                                .bg(rgb(ACTIVE))
+                                .text_color(rgb(TEXT))
+                                .icon(Icon::new(Glyph::Check).text_color(rgb(ACCENT)))
+                        })
+                        .when(!selected, |button| button.text_color(rgb(MUTED)))
+                        .selected(selected)
+                        .aria_selected(selected)
                         .disabled(pending)
-                        .on_click(cx.listener(|this, _, window, cx| this.login(window, cx))),
-                )
-                .child(
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.key_auth != key {
+                                this.secret
+                                    .update(cx, |state, cx| state.set_value("", window, cx));
+                            }
+                            this.key_auth = key;
+                            cx.notify();
+                        }))
+                }),
+            );
+        let form = col()
+            .w_full()
+            .max_w(px(384.))
+            .gap_4()
+            .child(
+                col()
+                    .gap_1p5()
+                    .mb_2()
+                    .child(Self::heading("Connect to Navidrome"))
+                    .child(secondary("Sign in to listen to your music library.").text_sm()),
+            )
+            .child(self.field("Server address", &self.server, false))
+            .child(selector)
+            .when(!self.key_auth, |body| {
+                body.child(self.field("Username", &self.username, false))
+            })
+            .child(self.field(
+                if self.key_auth {
+                    "Navidrome API key"
+                } else {
+                    "Password"
+                },
+                &self.secret,
+                true,
+            ))
+            .when(self.state.error.is_some(), |body| {
+                body.child(self.notice(cx))
+            })
+            .child(
+                Button::new("connect")
+                    .w_full()
+                    .h(px(44.))
+                    .mt_1()
+                    .primary()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .label(if pending { "Connecting…" } else { "Connect" })
+                    .disabled(pending)
+                    .on_click(cx.listener(|this, _, window, cx| this.login(window, cx))),
+            );
+        let illustration = col()
+            .w(relative(0.46))
+            .h_full()
+            .flex_shrink_0()
+            .bg(rgb(RAIL))
+            .py(px(30.))
+            .child(div().px_8().child(brand()))
+            .child(
+                row().w_full().flex_1().min_h_0().justify_center().child(
+                    img("music/sleeve.svg")
+                        .w(px(art_width))
+                        .h(px(art_width * 0.9))
+                        .object_fit(ObjectFit::Contain),
+                ),
+            )
+            .child(
+                row().px_6().child(
                     Button::new("show-logs")
                         .ghost()
+                        .text_color(rgb(MUTED))
+                        .icon(Icon::new(Glyph::FileText))
                         .label("Diagnostics")
-                        .small()
                         .on_click(
                             cx.listener(|this, _, _, cx| this.navigate(Page::Diagnostics, cx)),
                         ),
                 ),
+            );
+        row().size_full().child(illustration).child(
+            div()
+                .id("sign-in")
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scroll()
+                .child(row().min_h(size.height).justify_center().p_8().child(form)),
         )
     }
 }
@@ -444,27 +455,10 @@ fn main() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("Could not find your application data directory."))?;
     let (client, sound) = sound::Sound::open(dirs.data_local_dir().into());
     gpui_platform::application()
-        .with_assets(AllAssets)
+        .with_assets(DesktopAssets)
         .run(move |cx| {
             gpui_component::init(cx);
-            Theme::change(ThemeMode::Dark, None, cx);
-            Theme::update(cx, |theme| {
-                let c = &mut theme.colors;
-                c.primary = rgb(0xd32741).into();
-                c.primary_hover = rgb(0xdf3149).into();
-                c.primary_active = rgb(0xb62238).into();
-                c.primary_foreground = rgb(0xffffff).into();
-                c.button_primary = c.primary;
-                c.button_primary_foreground = c.primary_foreground;
-                c.button_primary_hover = c.primary_hover;
-                c.button_primary_active = c.primary_active;
-                c.ring = rgb(ACCENT).into();
-                c.slider_bar = rgb(ACCENT).into();
-                c.slider_thumb = rgb(TEXT).into();
-                c.background = rgb(GROUND).into();
-                c.foreground = rgb(TEXT).into();
-                c.muted_foreground = rgb(MUTED).into();
-            });
+            style::install(cx);
             let session = client.clone();
             cx.on_app_quit(move |_| {
                 let session = session.clone();

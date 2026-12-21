@@ -7,18 +7,24 @@ related_targets: ["apps/ios/Music"]
 
 # Music library and player
 
-Mode is Operate. A listener can find an album, save songs to a Navidrome playlist and change speed while listening.
+Mode is Operate. A desktop listener browses a Navidrome collection, switches speed, and edits playlists while music continues. Use native controls on each platform.
 
 ## Direction contract
 
-**Thesis**. Keep the current song playing while the listener browses or changes a server playlist. Preserve the route back to the song that opened the picker.
+**Thesis**. Make the playing song easy to recognize everywhere. Carry artwork from shelf to playlist to the player, keeping the listener's place.
 
-**Own-world**. Dark charcoal desktop surfaces, quiet labels, red actions and square artwork. Native SwiftUI controls use semantic type and color so the phone stays legible outdoors and in dim rooms.
+**Own-world**. Dark charcoal, a red sleeve, bright coral states and quieter secondary text. Use two short lines beneath each cover and a record with fine grooves when a cover is missing.
 
-**Story**. Find a song, choose a playlist or create one, then play from any occurrence. Confirm removals and distinguish read-only playlists.
+**Story**. Connect with either method, search or pick a sleeve, play a record, then jump through the queue or save a song without losing playback.
 
-**First viewport**. Keep search and recent album sleeves first. Playlists sits beside Library in the desktop rail and iPhone tabs. The list pairs covers and song counts with a visible create action. A song's add control opens the same destinations. Keep the player in reach.
+**First viewport**. A compact navigation rail sits beside a wide shelf. Search shares a line with Recently added. The full-width player centers Play between equal sides, with speed and volume on the right.
 
-**Form**. Jewel case and red spine, fifth direction, seed:35d823f6316e27f6. Retain the existing library and track row patterns.
+**Form**. Jewel case and red spine, fifth direction, seed:35d823f6316e27f6. Keep the desktop controls native to GPUI.
 
 **Finish**. unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+## Desktop implementation
+
+Use the desktop defaults in `DESIGN.md` for measurements, colors and control states. Keep the responsive layout in `apps/desktop/src/style.rs` and the shared song rows in `apps/desktop/src/tracks.rs`.
+
+Use `sleeve.svg` at sign-in and `record.svg` when artwork is unavailable. Album art comes from the listener’s server. Leave the full player visible when a listener opens a playlist or changes the queue.

@@ -103,6 +103,47 @@ fn assert_tone(samples: &[f32], expected: usize) {
 }
 
 #[tokio::test]
+async fn previous_track_changes_the_sound_after_the_button_restart_threshold() {
+    let server = fixture(6).await;
+    Mock::given(path("/rest/stream"))
+        .and(query_param("id", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(wave(880, 6), "audio/wav"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let (_root, _server, client, mut out) = start_track(server).await;
+
+    client.send(Command::Transport(Transport::Next));
+    client.send(Command::Seek(4000));
+    client.checkpoint().await;
+    assert_tone(&listen(&client, &mut out, 4800).await, 88);
+    assert_eq!(client.position_ms(), 4100);
+
+    // The button and remote still restart the current song after three seconds.
+    client.send(Command::Transport(Transport::Previous));
+    client.checkpoint().await;
+    assert_eq!(client.snapshot().current, Some(1));
+    assert_tone(&listen(&client, &mut out, 4800).await, 88);
+    assert_eq!(client.position_ms(), 100);
+
+    client.send(Command::Seek(4000));
+    client.checkpoint().await;
+    assert_tone(&listen(&client, &mut out, 4800).await, 88);
+    client.send(Command::Transport(Transport::PreviousTrack));
+    client.checkpoint().await;
+    assert_eq!(client.snapshot().current, Some(0));
+    assert_tone(&listen(&client, &mut out, 4800).await, 44);
+    assert_eq!(client.position_ms(), 100);
+
+    // With no previous entry a swipe must leave the current audio alone.
+    client.send(Command::Transport(Transport::PreviousTrack));
+    client.checkpoint().await;
+    assert_eq!(client.position_ms(), 100);
+    assert_tone(&listen(&client, &mut out, 4800).await, 44);
+    assert_eq!(client.position_ms(), 200);
+}
+
+#[tokio::test]
 async fn a_backward_seek_moves_the_sound_and_the_clock_together() {
     let (_root, server, client, mut out) = tones().await;
     for (rate, target, cycles) in [(150, 4250, 132), (75, 750, 33), (100, 0, 44)] {

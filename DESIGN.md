@@ -1,93 +1,72 @@
 ---
 name: Unnamed Music App
-description: Native music library and player for desktop and iPhone.
+description: A native music library that keeps the current song recognizable from its cover, title and waveform.
 colors:
-  primary: "#d32741"
-  primary-hover: "#df3149"
-  primary-active: "#b62238"
+  primary: "#d12442"
+  primary-hover: "#df2545"
+  primary-active: "#b31c36"
   primary-foreground: "#ffffff"
-  mark: "#da3247"
-  accent: "#ff6975"
-  ground: "#151618"
-  panel: "#1e1f22"
-  active: "#333438"
-  nav-hover: "#292a2e"
-  text: "#f6f6f7"
-  muted: "#b3b4bc"
-  line: "#303137"
-  sleeve: "#28292e"
-  disc: "#777880"
-  field: "#1d1d1f"
-  field-border: "#2f2f2f"
-  button-label: "#fafafa"
-  selector: "#26272b"
-  selector-active: "#212121"
+  accent: "#ff717e"
+  tint: "#39242c"
+  tint-hover: "#492b34"
+  ground: "#131316"
+  rail: "#19191e"
+  panel: "#1d1d23"
+  hover: "#25252c"
+  active: "#34343e"
+  text: "#f7f7f9"
+  muted: "#acaeb9"
+  line: "#303036"
+  field-border: "#393941"
+  sleeve: "#28282f"
+  slider-track: "#494952"
   notice: "#40252b"
   notice-text: "#ffced1"
 typography:
-  heading: { fontFamily: ".SystemUIFont", fontSize: "1.5rem", fontWeight: 700 }
-  section: { fontFamily: ".SystemUIFont", fontSize: "1.25rem", fontWeight: 600 }
-  artist: { fontFamily: ".SystemUIFont", fontSize: "1.125rem", fontWeight: 400 }
-  playing: { fontFamily: ".SystemUIFont", fontSize: "0.875rem", fontWeight: 600 }
-  title: { fontFamily: ".SystemUIFont", fontSize: "0.875rem", fontWeight: 500 }
-  body: { fontFamily: ".SystemUIFont", fontSize: "0.875rem", fontWeight: 400 }
-  clock: { fontFamily: ".SystemUIFont", fontSize: "0.75rem", fontWeight: 400 }
+  heading: { fontFamily: ".SystemUIFont", fontSize: "27px", fontWeight: 700, lineHeight: "36px" }
+  section: { fontFamily: ".SystemUIFont", fontSize: "20px", fontWeight: 600 }
+  artist: { fontFamily: ".SystemUIFont", fontSize: "16px", fontWeight: 400 }
+  playing: { fontFamily: ".SystemUIFont", fontSize: "15px", fontWeight: 600, lineHeight: "20px" }
+  title: { fontFamily: ".SystemUIFont", fontSize: "14px", fontWeight: 600, lineHeight: "20px" }
+  body: { fontFamily: ".SystemUIFont", fontSize: "14px", fontWeight: 400 }
+  supporting: { fontFamily: ".SystemUIFont", fontSize: "13px", fontWeight: 400, lineHeight: "19px" }
+  rate: { fontFamily: ".SystemUIFont", fontSize: "13px", fontWeight: 600 }
+  clock: { fontFamily: ".SystemUIFont", fontSize: "12px", fontWeight: 400 }
 rounded:
   md: "6px"
   lg: "8px"
+  row: "9px"
+  selector: "11px"
+  search: "12px"
+  capsule: "20px"
 spacing:
   tight: "4px"
   control: "8px"
   row: "12px"
   section: "16px"
-  column-gap: "18px"
-  row-gap: "20px"
-  group: "24px"
-  margin: "28px"
+  column-gap: "22px"
+  row-gap: "24px"
+  margin: "32px"
+  compact-margin: "20px"
 components:
-  button-primary:
-    backgroundColor: "{colors.primary}"
-    textColor: "{colors.primary-foreground}"
-    height: "32px"
-    rounded: "{rounded.md}"
+  button-primary: { backgroundColor: "{colors.primary}", textColor: "{colors.primary-foreground}", rounded: "{rounded.lg}", height: "44px" }
   button-primary-hover: { backgroundColor: "{colors.primary-hover}" }
   button-primary-active: { backgroundColor: "{colors.primary-active}" }
-  button-default:
-    backgroundColor: "{colors.field}"
-    textColor: "{colors.button-label}"
-    height: "32px"
-    rounded: "{rounded.md}"
-    padding: "0 10px"
-  button-ghost: { textColor: "{colors.button-label}", rounded: "{rounded.md}" }
-  button-mode-selected:
-    backgroundColor: "{colors.accent}"
-    textColor: "{colors.ground}"
-    height: "24px"
-    rounded: "{rounded.md}"
-  sign-in-method:
-    backgroundColor: "{colors.selector}"
-    rounded: "{rounded.lg}"
-    padding: "{spacing.tight}"
-  sign-in-method-selected: { backgroundColor: "{colors.selector-active}" }
-  search-field:
-    backgroundColor: "{colors.field}"
-    textColor: "{colors.text}"
-    height: "32px"
-    rounded: "{rounded.md}"
-  navigation-selected:
-    backgroundColor: "{colors.active}"
-    typography: "{typography.title}"
-    height: "38px"
-    rounded: "{rounded.md}"
-    padding: "0 12px"
-  album-placeholder: { backgroundColor: "{colors.sleeve}", textColor: "{colors.disc}" }
-  track-current: { typography: "{typography.title}", textColor: "{colors.accent}", height: "56px" }
-  player: { backgroundColor: "{colors.panel}", padding: "12px 20px" }
-  notice:
-    backgroundColor: "{colors.notice}"
-    textColor: "{colors.notice-text}"
-    rounded: "{rounded.md}"
-    padding: "8px 12px"
+  button-play-collection: { backgroundColor: "{colors.primary}", textColor: "{colors.primary-foreground}", rounded: "{rounded.capsule}", height: "38px", padding: "0 16px" }
+  button-default: { backgroundColor: "{colors.hover}", textColor: "{colors.text}", rounded: "{rounded.lg}", height: "32px" }
+  button-ghost: { textColor: "{colors.muted}", rounded: "{rounded.lg}", size: "32px" }
+  button-transport: { backgroundColor: "{colors.text}", textColor: "{colors.ground}", size: "44px", rounded: "50%" }
+  button-mode-selected: { backgroundColor: "{colors.accent}", textColor: "{colors.ground}", height: "24px", rounded: "{rounded.md}" }
+  sign-in-method: { backgroundColor: "{colors.panel}", rounded: "{rounded.selector}", padding: "{spacing.tight}" }
+  sign-in-method-selected: { backgroundColor: "{colors.active}", textColor: "{colors.text}", height: "34px" }
+  search-field: { backgroundColor: "{colors.hover}", textColor: "{colors.text}", rounded: "{rounded.search}", height: "38px", width: "378px" }
+  navigation-selected: { backgroundColor: "{colors.tint}", textColor: "{colors.accent}", height: "41px", rounded: "{rounded.row}", padding: "0 12px" }
+  album-placeholder: { backgroundColor: "{colors.sleeve}" }
+  track-current: { backgroundColor: "{colors.tint}", textColor: "{colors.accent}", rounded: "{rounded.row}", height: "62px" }
+  track-current-album: { backgroundColor: "{colors.tint}", textColor: "{colors.accent}", rounded: "{rounded.row}", height: "50px" }
+  player: { backgroundColor: "{colors.panel}", height: "108px", padding: "0 24px" }
+  player-compact: { padding: "0 17px" }
+  notice: { backgroundColor: "{colors.notice}", textColor: "{colors.notice-text}", rounded: "{rounded.md}", padding: "8px 12px" }
 ---
 
 # Design System: Unnamed Music App
@@ -96,71 +75,115 @@ components:
 
 **Jewel case and red spine**
 
-The listener’s album covers give the library its color. Search sits above Recently added. Each square cover has two short lines beneath it so the title and artist remain legible against any artwork.
+A red sleeve and a grooved record welcome the listener at sign-in. Inside the library, the listener’s own covers supply the color. Two short lines below each square keep the album and artist legible even against busy artwork.
 
-Playback stays within reach while the listener browses. Desktop keeps a full player below the scrolling content. On iPhone, the mini player opens a sheet with transport, speed and queue.
+Follow a song from the shelf to a playlist and the player by its cover and waveform. The desktop player stays below the scrolling library. On iPhone, the mini-player sits above the tabs and opens the full player in a sheet.
 
 **Key characteristics**
 
-- Square Navidrome artwork with a disc placeholder.
-- Equal space for Password and API key.
-- Visible selection for the current track, playback modes and exact speed presets.
+- A square space for every cover, including missing artwork.
+- A waveform and a highlighted title for the current song.
+- Equal room for Password and API key.
+- A visible selection for each active mode and exact speed preset.
 
 ## Colors
 
-The tokens above describe the GPUI dark theme. SwiftUI uses system red, semantic foregrounds and system fills that adapt to appearance.
+The tokens describe the dark GPUI desktop theme. On iPhone use system red with semantic foregrounds and fills that adapt to appearance.
 
 ### Primary
 
-**Action red** carries white labels on Connect, Play album and the main play or pause button. The UM mark has its own red. **Coral** picks out the album artist, slider fill, current track, speed value and selected modes.
+- **Action red** carries white labels on Connect, Create playlist and collection Play buttons. It brightens on hover and deepens on press.
+- **Coral** marks the waveform, active navigation, album artist in detail, keyboard focus, speed and seek. Pair coral text with the dark rose tint on selected rows.
 
-**The Playback Selection Rule.** A selected desktop mode keeps its coral fill and charcoal label when the pointer moves away. The current track pairs a waveform with a coral title.
+**The Playback Selection Rule.** Keep selected desktop modes coral with a charcoal label after the pointer leaves. Pair the current song’s highlighted title with a waveform so color is only one cue.
 
 ### Neutral
 
-Charcoal separates the library from the lighter rail and player. Paper white carries titles and cool gray carries artists, durations and supporting text. The field and default button tokens give their rendered colors over charcoal. A dismissible error uses pale pink on dark burgundy.
+- **Charcoal** steps up from library to rail to player. Use a lighter fill for inputs and hovered rows.
+- **Paper white** carries titles, the main Play circle and volume fill. **Cool gray** carries metadata, durations and secondary icons.
+- **Pale pink on burgundy** keeps errors distinct from playback states. Let messages wrap and reserve space for Dismiss or Refresh.
 
 ## Typography
 
-GPUI resolves the platform font at a 16px root. Bold 24px headings identify pages and albums. The Lidarr settings heading uses 20px semibold and the album artist uses 18px regular. At 14px, use medium for titles, regular for metadata and semibold for the player title and rate. Each 12px clock has a fixed 38px column.
+Use the GPUI system family with Inter preferred when installed on Linux. Keep the default 16px root and native tracking.
 
-SwiftUI uses Dynamic Type. Pair a bold title2 with headline and subheadline in the library. Song titles use body and may wrap to two lines. Use monospaced digits for time and speed.
+### Hierarchy
+
+- **Headings** use 27px bold on 36px lines for pages and collections. Use 20px semibold for sections and 16px regular for the album artist.
+- **Titles** use 14px semibold above 13px supporting text. The player title grows to 15px in wider windows. Body text is 14px regular.
+- **Numbers** use 13px semibold for speed and 12px clocks in fixed 43px columns. Use the platform monospace face for diagnostic timestamps.
+- **iPhone** uses Dynamic Type. Pair a bold title2 with headline and subheadline in the library. Use medium body for song titles, allowing two lines and removing the limit at accessibility sizes. Move duration below the subtitle at those sizes. Use monospaced digits for time and speed.
 
 ## Layout
 
-- **Desktop** opens at 1190 × 800px with an 850 × 640px minimum. Center the 388px sign-in column. Once connected, reserve 188px for navigation and inset the scroll area by 28px. Search spans 316–530px.
-- **Album grid** reserves 4px beyond the page insets. Fit as many 150px covers as possible with 18px horizontal gaps, then distribute spare width evenly and round down. Leave 20px between rows. That gives five 174px covers at the opening width and three 188px covers at the minimum.
-- **iPhone** uses Library, Playlists, Discover, Requests and Settings tabs. The adaptive grid fits 144–280pt covers with 16pt column gaps and 20pt row gaps. Accessibility sizes raise the minimum to 264pt.
+Desktop opens at 1190 × 800px with an 850 × 640px minimum. Keep Recently added, Refresh and search on one line above the scrolling grid. Search can shrink to 270px. The player spans the whole window.
+
+| Desktop measurement | 1000px wide and up | Below 1000px |
+| --- | ---: | ---: |
+| Rail / content inset per side | 214 / 32px | 190 / 20px |
+| Gap between covers / rows | 22 / 24px | 16 / 24px |
+| Album / playlist detail cover | 186 / 156px | 154 / 120px |
+| Player cover / gap between columns | 64 / 28px | 54 / 16px |
+
+The **album grid** fills the width left after the rail and both insets. Fit as many 172px squares as possible with the column gaps, then share spare width equally. Keep fractional widths. The opening window fits four 211.5px covers and the minimum fits three 196px covers.
+
+Use **content width** for three other layout decisions. At 720px, the playlist creation form fits beside the heading. Keep it below when adding a song. At 760px, move album names from the artist line into a separate column. Below 780px, split diagnostic dates and times onto two lines.
+
+On **iPhone**, order tabs Library, Playlists, Discover, Requests, Settings. Keep search in the navigation bar. Fit 144–280pt covers in an adaptive grid with 16pt column gaps and 20pt row gaps. Raise the minimum to 264pt at accessibility sizes.
 
 ## Elevation & Depth
 
-Album covers sit directly on charcoal without shadows. A 1px line separates track rows and marks the player’s top edge. Let platform controls and dialogs handle their own elevation. SwiftUI uses regular material behind the mini player and error notice.
+Covers and song rows sit directly on the desktop surface without shadows. A 1px line marks the player’s top edge. Leave dialogs and popovers to platform controls. SwiftUI uses regular material behind the mini-player and error notice.
 
 ## Shapes
 
-Crop covers to fill a square. On desktop, use 5% of the width for the corner radius, clamped to 4–10px. On iPhone, clip to continuous 8pt corners. Desktop controls and focused rows use 6px corners. The sign-in selector uses 8px.
+Crop artwork to fill its square. Clamp desktop corner radii to 5–12px at 6.5% of cover width. Center the grooved record at 76% of the square when artwork is missing or fails to load. Use continuous 8pt corners and the optical disc symbol on iPhone.
+
+Desktop controls start at 8px corners. Use 9px for rows and sign-in fields, 12px for search and a capsule for collection Play. Keep the main Play control circular.
 
 ## Components
 
-- **Sign-in** shows the server first and a check beside the selected desktop method. iPhone uses a segmented picker. Changing methods clears the secret. Mask credentials and disable Connect while connecting.
-- **Navigation and search** keep the current desktop destination visible with a lighter row and coral icon. Keyboard focus adds coral text to the highlighted row. Submit search with Enter or Search. Clearing the query restores Recently added.
-- **Album tiles** turn the title coral on desktop hover and add a filled background on keyboard focus. Album detail pairs a 178px cover with actions on desktop. iPhone stacks them below a cover up to 262pt wide.
-- **iPhone playlists** center a square cover, title and song count over a compact red Play button. Center the play symbol and text together on both playlists and albums.
-- **Track rows** are 56px tall on desktop. Separate Add to queue from the play target and omit it inside the queue. On iPhone, use a 44pt minimum height for the play target. Playlist, queue and search rows pair a 48pt cover with the title and artist. Overlay the current waveform on the cover to keep titles aligned. Album rows keep track numbers.
-- **Desktop player** uses equal 220px side columns and 24px gaps to keep transport centered above seek. The left column includes a 52px cover. The right stacks speed presets, the rate slider and a separate volume row. With no track, disable transport and seek while keeping volume available.
-- **Desktop volume** pairs a speaker button with a 0–100% slider and a fixed-width percentage. The speaker switches to a crossed icon at zero. Leave space between the thumb at full volume and the percentage.
-- **iPhone player** shows a 44pt cover above the tabs when a track is current. Expand to a sheet with artwork up to 300pt wide. Give transport buttons at least 44 × 44pt and tint active modes.
-- **Speed** runs from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. Select HT at 0.75×, 1× at 1.00× and DT at 1.50×. Intermediate values leave every preset unselected. The full player always shows two decimals.
-- **Requests** confirm one album and artist before sending to Lidarr. Show Searching, Downloading, Importing and Waiting for Navidrome as distinct states. Offer Retry when attention is needed and Open album when Navidrome resolves the album.
+### Sign-in and navigation
+
+**Sign-in** gives the red sleeve 46% of the window and centers a scrollable form up to 384px wide in the rest. Lead with Server address. Check the selected desktop method and use a segmented picker on iPhone. Mask the secret and clear it on method changes. Disable Connect while connecting.
+
+**Navigation** puts Playlists and Queue directly after Library on desktop, with Settings and Diagnostics at the bottom. Use a coral outline for keyboard focus. Submit search with Enter or Search. Clearing the query restores Recently added.
+
+### Albums, songs and playlists
+
+**Album tiles** turn the title coral on hover and add a filled background on keyboard focus. Truncate each caption line separately and offer the full text in a tooltip. Mark the current album with a waveform at the lower left.
+
+**Desktop songs** use 50px rows on albums, replacing the track number with a waveform for the current song. In search, playlists and the queue, use 62px rows and overlay the waveform on a darkened 42px cover. Keep the duration and actions separate from the title. Playlist summaries use 56px covers in 78px rows.
+
+**iPhone collections** center the cover, title and metadata above a compact red Play capsule. Keep the symbol and label centered together. Allow up to 262pt for album art and 186pt for playlist art. Show the playlist song count. Give song play targets at least 44pt of height. Keep album track numbers and use 48pt covers in search, playlists and the queue. Overlay the current waveform to preserve title alignment.
+
+**Song actions** sit outside the play target, in a separate menu on iPhone. Omit Add to queue inside the queue. Keep read-only playlists playable. Confirm removal by position and title so repeated songs remain distinguishable.
+
+### Playback
+
+**Desktop player** centers a 44px Play or Pause circle above seek. Each side takes 21.3% of the window, clamped to 200–274px. Cap the center at 700px. With no song, dim transport and disable seek while keeping speed and volume available.
+
+**Sliders** use 4px rails inside 24px targets, with a 10px white thumb and a coral keyboard focus ring. Stack presets, speed and app volume at right. Give each value 51px. Pair the 0–100% volume slider with a speaker that changes to Unmute at zero.
+
+The **iPhone mini-player** shows the current song with a 44pt cover. Tap the artwork or song text to open the player. Swipe left for the next track or right for the previous track, even midway through a song. Change at most one track on release. Let the artwork and text follow the drag unless Reduce Motion is on. Keep Play or Pause and Next stationary and separately tappable. Offer Previous track and Next track as VoiceOver actions.
+
+**iPhone player sheet** shows artwork up to 300pt wide, seek, transport, speed and queue. Give transport buttons at least 44 × 44pt and tint active modes. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release.
+
+**Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. Select HT at 0.75×, 1× at 1.00× and DT at 1.50×. Show two decimals in the full player. The mini-player shows speed only away from 1.00×.
+
+### Requests
+
+**Requests** name one album and artist before confirmation. Distinguish Searching, Downloading, Importing and Waiting for Navidrome. Offer Retry when attention is needed and Open album when Navidrome resolves the album.
 
 ## Do's and Don'ts
 
 ### Do
 
-- **Do** keep the selected mode visible without hover and expose its state to assistive technology.
-- **Do** preserve the cover’s square footprint while artwork is unavailable.
+- **Do** keep the cover’s square footprint while artwork loads.
+- **Do** expose the current selection and label icon buttons for assistive technology.
+- **Do** preserve the queue and playback position during playlist edits.
 
 ### Don't
 
-- **Don't** offer playback for an album that is still awaiting Navidrome indexing.
-- **Don't** show a preset as selected when the slider is between presets.
+- **Don't** highlight a preset when speed falls between presets.
+- **Don't** offer playback for music awaiting Navidrome indexing.

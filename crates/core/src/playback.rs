@@ -379,6 +379,11 @@ impl Worker {
                 self.queue.previous(self.engine.position_ms());
                 self.play_from(0);
             }
+            Transport::PreviousTrack => {
+                if self.queue.previous_track() {
+                    self.play_from(0);
+                }
+            }
             Transport::Next => self.advance(false),
             Transport::Shuffle => {
                 self.queue.toggle_shuffle();

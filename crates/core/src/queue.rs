@@ -111,14 +111,20 @@ impl Queue {
     }
 
     pub fn previous(&mut self, position_ms: u32) {
-        if position_ms > 3000 {
-            return;
+        if position_ms <= 3000 {
+            self.previous_track();
         }
-        if self.cursor == 0 && self.repeat == Repeat::All {
-            self.cursor = self.order.len().saturating_sub(1);
+    }
+
+    pub fn previous_track(&mut self) -> bool {
+        if self.cursor > 0 {
+            self.cursor -= 1;
+        } else if self.repeat == Repeat::All && !self.order.is_empty() {
+            self.cursor = self.order.len() - 1;
         } else {
-            self.cursor = self.cursor.saturating_sub(1);
+            return false;
         }
+        true
     }
 }
 
@@ -156,12 +162,35 @@ mod tests {
         assert_eq!(queue.cursor, 0);
         assert!(queue.advance(false));
         assert_eq!(queue.cursor, 1);
-        queue.previous(3200);
+        queue.previous(3001);
         assert_eq!(queue.cursor, 1);
+        queue.previous(3000);
+        assert_eq!(queue.cursor, 0);
+        assert!(queue.advance(false));
         queue.repeat = Repeat::All;
         assert!(queue.advance(true));
         assert_eq!(queue.cursor, 0);
         queue.previous(0);
         assert_eq!(queue.cursor, 1);
+    }
+
+    #[test]
+    fn previous_track_follows_occurrences_and_only_wraps_with_repeat_all() {
+        let mut queue = Queue::default();
+        assert!(!queue.previous_track());
+        queue.replace(vec![track("a"), track("a"), track("b")], 1);
+        queue.repeat = Repeat::One;
+        assert!(queue.previous_track());
+        assert_eq!(queue.original_index(), Some(0));
+        assert!(!queue.previous_track());
+        queue.repeat = Repeat::Off;
+        assert!(!queue.previous_track());
+        queue.toggle_shuffle();
+        queue.repeat = Repeat::All;
+        let last = queue.order[2];
+        assert!(queue.previous_track());
+        assert_eq!(queue.original_index(), Some(last));
+        assert!(queue.advance(false));
+        assert_eq!(queue.original_index(), Some(0));
     }
 }

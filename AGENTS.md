@@ -3,6 +3,7 @@
 Keep this file in sync with the workspace, build commands, tests and approved decisions.
 Finish and polish the agreed MVP before expanding it. Get explicit approval for new features.
 Use `PRODUCT.md` for the listening workflow and `DESIGN.md` for layout, colors and native control states.
+Use `.impeccable/surfaces/apps-desktop-src-main-rs.md` for the desktop listening flow. Keep layout measurements and component states in `DESIGN.md` and its `.impeccable/design.json` companion.
 
 ## Product boundaries
 
@@ -12,6 +13,7 @@ Use `PRODUCT.md` for the listening workflow and `DESIGN.md` for layout, colors a
 - Make discovery and single-album Lidarr requests available in the client. Confirm the artist and album before submitting. Distinguish acquisition, import and Navidrome indexing. Play only tracks resolved through Navidrome. Never silently monitor a whole discography or overwrite existing artist settings.
 - HT spans 0.50–0.99× (default 0.75×), normal is 1.00×, DT spans 1.01–2.00× (default 1.50×). Use integer hundredths with 0.01× steps. Pitch always follows speed. No pitch lock, independent pitch, extra mods or time-stretch library.
 - Desktop has a 0–100% app volume control below speed. Save mute and the last nonzero level per account. Default to 100% for existing sessions. Keep system volume and iPhone controls unchanged. Apply gain after resampling on the decoder worker. Muting must silence already buffered samples without pausing the source clock.
+- On the iPhone mini-player, swipe left for `Next` and right for `PreviousTrack`. Send one command on release. Rust decides which queue entry plays and when to wrap. Keep the three-second restart behavior for the Previous button and remote command. Keep tap targets and VoiceOver actions available and honor Reduce Motion.
 - Keep the MVP focused. No extra backend, offline download manager, lyrics, social service, CarPlay, cloud sync or push dependency.
 
 ## Workspace and ownership
@@ -25,6 +27,8 @@ Use `PRODUCT.md` for the listening workflow and `DESIGN.md` for layout, colors a
 - `crates/audio` owns Symphonia and libopus decoding, Rubato resampling, the bounded stereo ring buffer and the source-time clock. Keep decoding and DSP off device callbacks. No allocation, blocking, logging, locks, database, network or UniFFI calls in a real-time callback.
 - `crates/ffi` exposes typed UniFFI bindings for mobile control and a small C ABI for audio. Use immutable indexed track lists for playlists, queues and song searches. Request artwork as rows appear using the list and index. Rust rejects stale lists and shares the account's artwork cache. No platform view types or PCM serialization in the control API.
 - `apps/desktop` uses pinned GPUI and a dedicated CPAL device worker. `apps/ios` uses SwiftUI, AVAudioEngine, AVAudioSession, Now Playing and remote commands. UIs own presentation, local input and native adapters only.
+- On desktop, keep search above the scrolling album grid and center transport between equal columns. Keep the theme, responsive measurements and embedded illustrations in `style.rs` and `apps/desktop/assets`. Use GPUI's slider primitives for pointer, keyboard and accessibility support.
+- `apps/desktop/src/tracks.rs` shares song rows across search, album detail, playlists and the queue. Virtualize playlists and the queue. Request missing artwork only as rows enter the viewport, using the core's immutable list and index. Never fetch images on the render thread.
 - `scripts` owns repeatable packaging. Commit Cargo.lock. Keep generated bindings, build intermediates, credentials and local databases out of Git.
 
 ## Safety and shipping
@@ -48,12 +52,15 @@ Use stable Rust with rustfmt and Clippy. Run from the repository root.
 - `cargo fmt --all -- --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `cargo test --workspace --locked`
+- `cargo test --locked -p music-desktop` for responsive album sizing, artwork request deduplication and device worker tests.
 - `cargo test --locked -p music-core all_speed_steps` to check pitch, source time and stream continuity across all 151 rates.
 - `cargo test --locked -p music-core tests::seeking` for audible backward jumps, paused and remote seeks, stalled reads and rejected ranges.
+- `cargo test --locked -p music-core previous_track` for direct track changes, the restart threshold, repeated tracks, shuffle and queue boundaries. On the iPhone simulator, check swipes over the title and transport, taps, diagonal drags and short movements separately.
 - `cargo test --locked -p music-core tests::volume` and `cargo test --locked -p music-audio volume` for gain transitions, mute, timekeeping and session migration.
 - `cargo test --locked -p music-core tests::interruptions` and `cargo test --locked -p music-navidrome --lib stream::tests` for interrupted playback, retry limits, sustained recovery and byte continuity.
 - `cargo test --locked -p music-core tests::playlists` and `cargo test --locked -p music-navidrome --test playlists` for playlist actions, permissions and interrupted saves.
 - `cargo run --locked -p music-desktop`
+- Inspect the native desktop window at 1190 × 800, 850 × 640 and 125% scaling. Check both sign-in methods, keyboard focus, search and clear, long titles, missing artwork, error dismissal, playlist edits, seeking, speed and mute with a local fixture.
 - `cargo build --release --locked -p music-desktop` for an optimized native executable.
 - `gh workflow run ipa.yml --ref main -f windows=true` for matching Windows x64 and iPhone downloads from one run. Use `gh workflow run windows.yml --ref main` for Windows alone. The Windows job runs seek and volume tests, stamps the file version and publishes the unsigned GUI executable directly. Verify the commit, build and artifact hashes before distribution.
 - `python3 scripts/test_package.py` for portable tests of the Feather archive.

@@ -3,7 +3,28 @@ import UIKit
 
 struct MiniPlayer: View {
     @EnvironmentObject private var model: MusicModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.16)))
+    private var swipeOffset: CGFloat = 0
     let track: TrackView
+
+    private var changeTrack: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($swipeOffset) { drag, offset, _ in
+                let dx = drag.translation.width
+                offset = abs(dx) > abs(drag.translation.height) * 1.5
+                    ? min(32, max(-32, dx * 0.5)) : 0
+            }
+            .onEnded { drag in
+                let dx = drag.translation.width
+                guard abs(dx) > abs(drag.translation.height) * 1.5 else { return }
+                // A quick flick can finish short of a full cover width.
+                let projected = drag.predictedEndTranslation.width
+                let flick = abs(dx) >= 24 && abs(projected) >= 100 && projected.sign == dx.sign
+                guard abs(dx) >= 44 || flick else { return }
+                model.send(dx < 0 ? .next : .previousTrack)
+            }
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -11,12 +32,16 @@ struct MiniPlayer: View {
                 model.showingPlayer = true
             } label: {
                 HStack(spacing: 10) {
-                    AlbumImage(path: track.cover).frame(width: 44)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(track.artist).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        AlbumImage(path: track.cover).frame(width: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(track.artist).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .offset(x: reduceMotion ? 0 : swipeOffset)
+                    .clipped()
                     if model.state.speed != model.limits.normal {
                         Text(model.state.multiplier, format: .number.precision(.fractionLength(2)))
                             .font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.tint)
@@ -25,13 +50,18 @@ struct MiniPlayer: View {
                 }.contentShape(Rectangle())
             }
             .accessibilityHint("Show player, speed and queue")
+            .accessibilityAction(named: "Previous track") { model.send(.previousTrack) }
+            .accessibilityAction(named: "Next track") { model.send(.next) }
             TransportButton(
                 model.state.playing ? "Pause" : "Play",
                 model.state.playing ? "pause.fill" : "play.fill", .toggle)
             TransportButton("Next", "forward.fill", .next)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .highPriorityGesture(changeTrack)
+        .padding(.horizontal, 12)
         .background(.regularMaterial)
         .overlay(alignment: .top) { Divider() }
     }

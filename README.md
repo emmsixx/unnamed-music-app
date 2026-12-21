@@ -39,6 +39,12 @@ Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/action
 5. Drag the seek bar and release to jump. On iPhone you can also tap the bar. While paused, only the last position you choose loads when you press **Play**. If the jump fails before audio starts, the player pauses at the last point you heard.
 6. On desktop, the speaker slider below speed changes only this app's volume. Click the speaker to mute or restore the last nonzero level. The app remembers the setting for each account. Use the device's own volume controls on iPhone.
 
+On iPhone, **swipe left** on the mini-player above the tabs for the next song or **swipe right** for the previous one. A right swipe goes back one song even after three seconds, when the **Previous** button would restart the current song. Swipes wrap around the queue only with Repeat All.
+
+Tap the artwork or title to open Now Playing. VoiceOver offers **Previous track** and **Next track** on the same control.
+
+On desktop, type in the search field above the albums and press **Enter** or click the magnifying glass. Clear the field to return to **Recently added**. The waveform marks the current album and song. Use **Tab** to focus a player slider and the arrow keys to adjust it.
+
 The core streams originals and can ask Navidrome for MP3 when it cannot decode a format. It buffers up to 2 MiB of encoded audio in memory ahead of decoding, so speed changes stay responsive. SQLite stores account-specific metadata and player state.
 
 If a stream stalls or drops, the client can reconnect at the first missing byte when Navidrome and any reverse proxy support byte ranges. It checks the returned range before continuing. The client can retry twice in a row. After a reconnect, playing through 15 seconds of the song and receiving another 64 KiB of audio restores both retries. Time spent paused or waiting for audio doesn't count.

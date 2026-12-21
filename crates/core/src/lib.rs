@@ -119,6 +119,8 @@ pub enum Transport {
     Toggle,
     Next,
     Previous,
+    /// Move to the preceding queue entry even when the current song is well underway.
+    PreviousTrack,
     Shuffle,
     Repeat,
 }
