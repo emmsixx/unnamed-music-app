@@ -58,7 +58,7 @@ private struct PlaylistIndex: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(track.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         if !track.artist.isEmpty {
-                            Text(track.artist).font(.subheadline).foregroundStyle(.secondary)
+                            Text(track.artist).font(.subheadline).foregroundStyle(Color.supportingText)
                         }
                     }
                 }
@@ -70,13 +70,15 @@ private struct PlaylistIndex: View {
                 }
                 .disabled(lists.saving)
             }
-            PlaylistStatus { model.send(.refreshPlaylists) }
             ForEach(0..<count, id: \.self) { index in
                 PlaylistIndexRow(items: lists.items, index: index, track: track)
-                    .disabled(lists.saving || lists.loading)
+                    // A cached playlist can be opened during refresh. An
+                    // edit needs the server's latest permissions first.
+                    .disabled(lists.saving || (track != nil && lists.loading))
             }
         }
         .listStyle(.plain)
+        .modifier(PlaylistStatus { model.send(.refreshPlaylists) })
         .overlay {
             if empty && track == nil {
                 ContentUnavailableView {
@@ -85,7 +87,7 @@ private struct PlaylistIndex: View {
                     Text("Create a playlist to save it on Navidrome.")
                 } actions: {
                     Button("New Playlist") { creating = true }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .musicPrimaryButton()
                 }
             }
         }
@@ -125,18 +127,21 @@ private struct NewPlaylist: View {
         let lists = model.state.playlists
         Form {
             Section {
-                TextField("Playlist name", text: $name)
+                TextField(form: "Playlist name", text: $name)
                     .focused($naming).submitLabel(.done).onSubmit(create)
                     .disabled(lists.saving)
             } footer: {
-                if let track {
-                    Text("“\(track.title)” will be the first song.")
-                } else {
-                    Text("This playlist will be saved on Navidrome.")
+                Group {
+                    if let track {
+                        Text("“\(track.title)” will be the first song.")
+                    } else {
+                        Text("This playlist will be saved on Navidrome.")
+                    }
                 }
+                .foregroundStyle(Color.supportingText)
             }
-            PlaylistStatus { model.send(.refreshPlaylists) }
         }
+        .modifier(PlaylistStatus { model.send(.refreshPlaylists) })
         .navigationTitle("New Playlist").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(lists.saving)
         .toolbar {
@@ -178,7 +183,7 @@ private struct PlaylistIndexRow: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).font(.body.weight(.medium))
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                            Text(playlistSummary(item)).font(.subheadline).foregroundStyle(.secondary)
+                            Text(playlistSummary(item)).font(.subheadline).foregroundStyle(Color.supportingText)
                         }
                         Spacer(minLength: 4)
                         if item.readOnly {
@@ -194,6 +199,7 @@ private struct PlaylistIndexRow: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(track != nil && item.readOnly)
+                .id(item.id)
                 .requestingArtwork { session in
                     guard item.cover == nil else { return nil }
                     return session.requestPlaylistArtwork(playlists: items, index: UInt32(index))
@@ -210,57 +216,92 @@ private func playlistSummary(_ item: PlaylistView) -> String {
     return parts.joined(separator: " · ")
 }
 
-private struct PlaylistStatus: View {
+// Keep the rows in place as a read finishes and selection becomes enabled.
+// A failed save stays in reach even at the bottom of a long playlist.
+private struct PlaylistStatus: ViewModifier {
     @Environment(MusicModel.self) private var model
     let refresh: () -> Void
 
-    var body: some View {
+    func body(content: Content) -> some View {
         let lists = model.state.playlists
-        if lists.loading || lists.saving {
-            HStack {
-                ProgressView()
-                Text(lists.saving ? "Saving to Navidrome…" : "Loading…").foregroundStyle(.secondary)
+        content
+            .toolbar {
+                if lists.loading || lists.saving {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ProgressView().controlSize(.small)
+                            .accessibilityLabel(lists.saving ? "Saving to Navidrome" : "Loading playlists")
+                            .accessibilityIdentifier("playlist.progress")
+                    }
+                }
             }
-        } else if let error = lists.error {
-            VStack(alignment: .leading) {
-                Text(error).font(.subheadline)
-                Button("Refresh", action: refresh).frame(minHeight: 44).buttonStyle(.borderless)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let error = lists.error {
+                    HStack(spacing: 12) {
+                        Text(error).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("playlist.error")
+                        Button("Refresh", action: refresh)
+                            .frame(minHeight: 44)
+                            .disabled(lists.saving || lists.loading)
+                    }
+                    .padding(.horizontal).padding(.vertical, 4)
+                    .background(.bar)
+                }
             }
-        }
     }
 }
 
 private struct PlaylistDetail: View {
     @Environment(MusicModel.self) private var model
     @State private var collapsed = false
+    @State private var outgoing: Page?
+
+    private struct Page {
+        let playlist: PlaylistView
+        let tracks: TrackList
+        let current: UInt32?
+        let empty: Bool
+    }
 
     var body: some View {
         let lists = model.state.playlists
+        let live = lists.selected.map {
+            Page(playlist: $0, tracks: lists.tracks, current: lists.current,
+                 empty: !lists.loading && lists.error == nil && lists.tracks.count() == 0)
+        }
+        let displayed = live ?? outgoing
         List {
-            if let playlist = lists.selected {
+            if let page = displayed {
+                let playlist = page.playlist
                 CollectionHeader(
                     title: playlist.name, cover: playlist.cover, summary: playlistSummary(playlist),
                     readOnly: playlist.readOnly, collapsed: $collapsed
                 ) {
-                    if lists.tracks.count() > 0 {
+                    if page.tracks.count() > 0 {
                         CollectionPlayButton(label: "Play playlist") {
-                            model.send(.playPlaylist(visible: lists.tracks, index: 0))
+                            model.send(.playPlaylist(visible: page.tracks, index: 0))
                         }
-                    } else if !lists.loading && lists.error == nil {
+                    } else if page.empty {
                         Text(playlist.readOnly
                              ? "This playlist is empty."
                              : "Open a song’s menu and choose Add to Playlist.")
-                            .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .foregroundStyle(Color.supportingText).multilineTextAlignment(.center)
                     }
                 }
-                PlaylistStatus { model.send(.openPlaylist(id: playlist.id)) }
-                ForEach(0..<Int(lists.tracks.count()), id: \.self) { index in
-                    IndexedSongRow(songs: lists.tracks, index: index, source: .playlist(playlist))
+                ForEach(0..<Int(page.tracks.count()), id: \.self) { index in
+                    IndexedSongRow(songs: page.tracks, index: index, source: .playlist(playlist, current: page.current))
                 }
             }
         }
         .listStyle(.plain)
-        .navigationTitle(collapsed ? lists.selected?.name ?? "" : "")
+        .modifier(PlaylistStatus {
+            if let playlist = lists.selected { model.send(.openPlaylist(id: playlist.id)) }
+        })
+        .onChange(of: model.state.revision, initial: true) { _, _ in
+            if let live { outgoing = live }
+        }
+        .allowsHitTesting(live != nil)
+        .accessibilityHidden(live == nil)
+        .navigationTitle(collapsed ? displayed?.playlist.name ?? "" : "")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             guard let playlist = lists.selected, !lists.saving else { return }

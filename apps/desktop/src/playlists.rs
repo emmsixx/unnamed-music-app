@@ -48,29 +48,41 @@ impl Shell {
             }));
     }
 
-    fn playlist_status(&self, cx: &Context<Self>) -> Div {
+    // Keep activity in the existing heading slot. Inserting a progress row
+    // moves the next playlist under a pointer aimed at its neighbour.
+    fn playlist_refresh(&self, name: &'static str, cx: &Context<Self>) -> Button {
         let lists = &self.state.playlists;
-        if lists.saving {
-            secondary("Saving to Navidrome…")
+        let label = if lists.saving {
+            "Saving to Navidrome…"
         } else if lists.loading {
-            secondary("Loading…")
-        } else if let Some(error) = &lists.error {
-            notice_bar(error.clone()).child(
-                Button::new("playlist-error-refresh")
-                    .label("Refresh")
-                    .on_click(cx.listener(|this, _, _, _| {
-                        if let Some(info) = &this.state.playlists.selected
-                            && this.adding.is_none()
-                        {
-                            this.client.send(Command::OpenPlaylist(info.id.clone()));
-                        } else {
-                            this.client.send(Command::RefreshPlaylists);
-                        }
-                    })),
-            )
+            "Loading playlists…"
         } else {
-            div().hidden()
+            name
+        };
+        icon_button("refresh-playlists", label, Glyph::RefreshCw)
+            .loading(lists.saving || lists.loading)
+            .text_color(rgb(MUTED))
+            .on_click(cx.listener(|this, _, _, _| this.refresh_playlists()))
+    }
+
+    fn refresh_playlists(&self) {
+        if let Some(info) = &self.state.playlists.selected
+            && self.adding.is_none()
+        {
+            self.client.send(Command::OpenPlaylist(info.id.clone()));
+        } else {
+            self.client.send(Command::RefreshPlaylists);
         }
+    }
+
+    fn playlist_error(&self, error: &str, cx: &Context<Self>) -> Div {
+        let lists = &self.state.playlists;
+        notice_bar(error.to_owned()).mb_3().child(
+            Button::new("playlist-error-refresh")
+                .label("Refresh")
+                .disabled(lists.loading || lists.saving)
+                .on_click(cx.listener(|this, _, _, _| this.refresh_playlists())),
+        )
     }
 
     pub(super) fn playlist_index(&self, layout: Layout, cx: &Context<Self>) -> Div {
@@ -113,14 +125,7 @@ impl Shell {
             } else {
                 "Playlists"
             }))
-            .child(
-                icon_button("refresh-playlists", "Refresh playlists", Glyph::RefreshCw)
-                    .text_color(rgb(MUTED))
-                    .disabled(busy)
-                    .on_click(
-                        cx.listener(|this, _, _, _| this.client.send(Command::RefreshPlaylists)),
-                    ),
-            )
+            .child(self.playlist_refresh("Refresh playlists", cx))
             .child(div().flex_1())
             .when(adding, |bar| {
                 bar.child(
@@ -163,10 +168,7 @@ impl Shell {
         } else {
             ("playlist-index", &self.scroll.playlists)
         };
-        body.when(busy || lists.error.is_some(), |body| {
-            body.child(self.playlist_status(cx))
-        })
-        .when(
+        body.when(
             !busy && lists.items.is_empty() && lists.error.is_none(),
             |el| {
                 el.child(empty_message(
@@ -182,8 +184,11 @@ impl Shell {
                 items.len(),
                 scroll,
                 cx,
-                move |this, i, cx| this.playlist_row(&items, i, adding, busy, cx),
+                move |this, i, cx| this.playlist_row(&items, i, adding, cx),
             ))
+        })
+        .when_some(lists.error.as_deref(), |body, error| {
+            body.child(self.playlist_error(error, cx))
         })
     }
 
@@ -192,20 +197,24 @@ impl Shell {
         items: &Arc<[Playlist]>,
         i: usize,
         adding: bool,
-        busy: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let info = &items[i];
         let id = info.id.clone();
-        let disabled = busy || (adding && info.readonly);
+        // Opening a cached playlist supersedes the outstanding read. Writes
+        // must wait until the server has refreshed the writable entries.
+        let lists = &self.state.playlists;
+        let disabled = lists.saving || (adding && (lists.loading || info.readonly));
         let label = match (adding, info.readonly) {
             (true, true) => format!("{}, read-only", info.name),
             (true, false) => format!("Add to {}", info.name),
             (false, true) => format!("Open {}, read-only", info.name),
             (false, false) => format!("Open {}", info.name),
         };
+        let title = info.name.clone();
         row()
-            .id(("playlist", i))
+            .id((ElementId::from("playlist"), id.clone()))
+            .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
             .w_full()
             .h(px(78.))
             .pl_2()
@@ -278,7 +287,6 @@ impl Shell {
         cx: &Context<Self>,
     ) -> Div {
         let lists = &self.state.playlists;
-        let refresh = info.id.clone();
         let play = TrackRow::new(&lists.tracks, 0);
         let title = info.name.clone();
         col()
@@ -297,13 +305,7 @@ impl Shell {
                                 this.client.send(Command::ClosePlaylist);
                             })),
                     )
-                    .child(
-                        icon_button("refresh-playlist", "Refresh playlist", Glyph::RefreshCw)
-                            .disabled(lists.loading || lists.saving)
-                            .on_click(cx.listener(move |this, _, _, _| {
-                                this.client.send(Command::OpenPlaylist(refresh.clone()));
-                            })),
-                    ),
+                    .child(self.playlist_refresh("Refresh playlist", cx)),
             )
             .child(
                 row()
@@ -345,10 +347,6 @@ impl Shell {
                     ),
             )
             .when(
-                lists.loading || lists.saving || lists.error.is_some(),
-                |body| body.child(self.playlist_status(cx)),
-            )
-            .when(
                 lists.tracks.is_empty() && !lists.loading && lists.error.is_none(),
                 |el| {
                     el.child(secondary(if info.readonly {
@@ -359,6 +357,9 @@ impl Shell {
                 },
             )
             .child(self.long_tracks(TrackSource::Playlist, layout, cx))
+            .when_some(lists.error.as_deref(), |body, error| {
+                body.child(self.playlist_error(error, cx))
+            })
     }
 
     pub(super) fn remove_button(

@@ -213,13 +213,23 @@ impl Shell {
         index: usize,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let item = item
-            .focusable()
+        let item = self.list_target(item, list, index);
+        self.list_keys(item, list, index, cx)
+    }
+
+    // Arrow keys land on the primary target. Secondary actions remain
+    // separate Tab stops and handle their own activation keys.
+    pub(super) fn list_target(
+        &self,
+        item: Stateful<Div>,
+        list: Collection,
+        index: usize,
+    ) -> Stateful<Div> {
+        item.focusable()
             .tab_stop(true)
             .when_some(self.row_focus(list, index), |item, focus| {
                 item.track_focus(focus)
-            });
-        self.list_keys(item, list, index, cx)
+            })
     }
 
     pub(super) fn row_focus(&self, list: Collection, index: usize) -> Option<&FocusHandle> {
@@ -232,13 +242,13 @@ impl Shell {
 
     // A row with a separate action can delegate focus to that button and
     // still handle list navigation as those keys bubble up.
-    pub(super) fn list_keys(
+    pub(super) fn list_keys<E: InteractiveElement>(
         &self,
-        item: Stateful<Div>,
+        item: E,
         list: Collection,
         index: usize,
         cx: &Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> E {
         item.on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
             let key = &event.keystroke;
             if key.modifiers.modified() {
@@ -406,6 +416,18 @@ mod tests {
         assert_eq!(pick("right", 4), None);
         assert_eq!(pick("home", 500), None);
         assert_eq!(destination("end", 0, 0, 1, |_| true), None);
+    }
+
+    #[test]
+    fn song_actions_keep_activation_and_tab_keys() {
+        let navigate = |key| destination(key, 2, 4100, 1, |_| true);
+        for key in ["tab", "enter", "space", "escape"] {
+            assert_eq!(navigate(key), None);
+        }
+        assert_eq!(navigate("up"), Some(1));
+        assert_eq!(navigate("down"), Some(3));
+        assert_eq!(navigate("home"), Some(0));
+        assert_eq!(navigate("end"), Some(4099));
     }
 
     #[test]

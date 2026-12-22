@@ -395,12 +395,9 @@ impl Shell {
                 .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
         )
     }
-    fn login_form(&self, window: &Window, cx: &Context<Self>) -> Div {
+    fn login_fields(&self, cx: &Context<Self>) -> Div {
         let pending = self.state.connecting;
-        let size = window.viewport_size();
-        let art_width = (f32::from(size.width) * 0.46)
-            .min(f32::from(size.height) * 0.83)
-            .min(760.);
+        let saved = self.state.can_retry_login;
         let selector = row()
             .gap_1()
             .p_1()
@@ -433,8 +430,7 @@ impl Shell {
                         }))
                 }),
             );
-        let saved = self.state.can_retry_login;
-        let form = col()
+        col()
             .w_full()
             .max_w(px(384.))
             .gap_4()
@@ -503,7 +499,47 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .label(if pending { "Connecting…" } else { "Connect" })
                     .on_click(cx.listener(|this, _, window, cx| this.login(window, cx))),
-            );
+            )
+    }
+
+    fn login_form(&self, window: &Window, cx: &Context<Self>) -> Div {
+        let diagnostics = row().px_6().child(
+            Button::new("show-logs")
+                .tab_index(1)
+                .ghost()
+                .text_color(rgb(MUTED))
+                .icon(Icon::new(Glyph::FileText))
+                .label("Diagnostics")
+                .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Diagnostics, cx))),
+        );
+        // A manual sign-in always has an address. Keep its fields in place.
+        // A saved login needs no inputs or asynchronous sleeve illustration.
+        if self.state.connecting
+            && !self.state.can_retry_login
+            && self.server.read(cx).value().is_empty()
+        {
+            return col()
+                .size_full()
+                .py(px(30.))
+                .child(
+                    col()
+                        .flex_1()
+                        .items_center()
+                        .justify_center()
+                        .gap_3()
+                        .child(brand())
+                        .child(secondary("Connecting to Navidrome…"))
+                        .when(self.state.error.is_some(), |body| {
+                            body.child(self.notice(cx))
+                        }),
+                )
+                .child(diagnostics);
+        }
+        let size = window.viewport_size();
+        let art_width = (f32::from(size.width) * 0.46)
+            .min(f32::from(size.height) * 0.83)
+            .min(760.);
+        let form = self.login_fields(cx);
         let illustration = col()
             .w(relative(0.46))
             .h_full()
@@ -519,19 +555,7 @@ impl Shell {
                         .object_fit(ObjectFit::Contain),
                 ),
             )
-            .child(
-                row().px_6().child(
-                    Button::new("show-logs")
-                        .tab_index(1)
-                        .ghost()
-                        .text_color(rgb(MUTED))
-                        .icon(Icon::new(Glyph::FileText))
-                        .label("Diagnostics")
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.navigate(Page::Diagnostics, cx)),
-                        ),
-                ),
-            );
+            .child(diagnostics);
         row().size_full().child(illustration).child(
             div()
                 .id("sign-in")

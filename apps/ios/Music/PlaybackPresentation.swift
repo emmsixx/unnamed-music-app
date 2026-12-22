@@ -21,6 +21,24 @@ struct LibraryPosition {
     }
 }
 
+// SwiftUI can keep both accessory placements alive, as well as one legacy
+// bar per tab. Return the sheet to the exact bar that opened it, even if
+// playback has moved to a different song while it was open.
+enum PlayerSource: Hashable, Identifiable {
+    case expanded, inline, bar(MusicTab)
+
+    var id: Self { self }
+    var cover: CGFloat { self == .inline ? 28 : 30 }
+    var leading: CGFloat { self == .inline ? 12 : 16 }
+    var trailing: CGFloat {
+        switch self {
+        case .expanded: 8
+        case .inline: 6
+        case .bar: 12
+        }
+    }
+}
+
 struct PlayerLayout {
     let sideBySide: Bool
     let cover: CGFloat
@@ -31,7 +49,7 @@ struct PlayerLayout {
         // Reserve a full transport row and the gap in landscape. In portrait
         // let artwork take up the space left after the labels and controls.
         let width = sideBySide ? available - 304 : available
-        let height = max(160, size.height - (sideBySide ? 40 : 340))
+        let height = max(160, size.height - (sideBySide ? 40 : 368))
         cover = min(width, height, accessibility ? 220 : 360).rounded(.down)
     }
 }
@@ -57,6 +75,7 @@ struct SystemPlayback: Equatable {
     let timeline: UInt64
     let speed: UInt16
     let advancing: Bool
+    let canSkipNext: Bool
 
     var multiplier: Double { Double(speed) / 100 }
     var rate: Double { advancing ? multiplier : 0 }
@@ -68,6 +87,7 @@ struct SystemPlayback: Equatable {
         timeline = state.timelineRevision
         speed = state.speed
         advancing = state.playing && !state.buffering
+        canSkipNext = state.canSkipNext
     }
 }
 
@@ -113,10 +133,72 @@ struct OutputLatency {
     }
 }
 
+// Measure the words separately from the rate. A wide speed label should
+// never be the only thing left on screen when the song title is short.
+struct CaptionWidths {
+    static let inset: CGFloat = 8
+    var title: CGFloat = 0
+    var artist: CGFloat = 0
+    var bar: CGFloat = 0
+
+    func travel(for dx: CGFloat, showsArtist: Bool, rightToLeft: Bool) -> CGFloat {
+        let towardArt = (dx < 0) != rightToLeft
+        let shorterLine = showsArtist ? min(title, artist) : title
+        let available = towardArt ? shorterLine : bar - 2 * Self.inset
+        // Use the inset first. Keep short lines fully visible and ease
+        // only part of a longer line into the edge.
+        return min(PlayerGesture.travel, Self.inset + max(0, available - 24) * 0.3)
+    }
+}
+
+// A gesture belongs to the displayed occurrence. If the song ends underneath
+// the finger, don't skip the next song a second time on release.
+struct PlayerSwipe: Equatable {
+    let revision: UInt64
+    private let horizontal: Bool
+    private(set) var translation: CGSize
+
+    init(revision: UInt64, translation: CGSize) {
+        self.revision = revision
+        self.translation = translation
+        horizontal = PlayerGesture.horizontal(translation)
+    }
+
+    func moved(to translation: CGSize) -> Self {
+        var copy = self
+        copy.translation = translation
+        return copy
+    }
+
+    func offset(for current: UInt64, reduceMotion: Bool, limit: CGFloat = PlayerGesture.travel) -> CGFloat {
+        guard !reduceMotion, current == revision, horizontal else { return 0 }
+        // A curved drag follows the original axis. Only recheck the final
+        // angle when deciding whether to change the song on release.
+        return PlayerGesture.offset(translation.width, limit: limit)
+    }
+
+    func action(for current: UInt64, projected: CGFloat) -> Action? {
+        guard current == revision, horizontal else { return nil }
+        return PlayerGesture.changeTrack(translation, projected: projected)
+    }
+}
+
 enum PlayerGesture {
-    static func offset(_ drag: CGSize) -> CGFloat {
-        guard horizontal(drag) else { return 0 }
-        return min(32, max(-32, drag.width * 0.5))
+    static let travel: CGFloat = 64
+
+    static func offset(_ width: CGFloat, limit: CGFloat = travel) -> CGFloat {
+        guard width.isFinite, limit > 0 else { return 0 }
+        // Start close to finger speed, then ease into resistance. A long
+        // swipe should never pull the label under the playback controls.
+        return width / hypot(1, width / limit)
+    }
+
+    // The system can hold the first frame of a new song during a gesture.
+    // The two lines must stay legible even on that frame. Use one attenuation
+    // for both phases so rapid swipes can't compound two fades.
+    static func opacity(offset: CGFloat, arrival: Double) -> Double {
+        let progress = max(Double(abs(offset) / travel), 1 - arrival)
+        return 1 - 0.20 * min(1, progress)
     }
 
     static func changeTrack(_ drag: CGSize, projected: CGFloat) -> Action? {
@@ -128,8 +210,8 @@ enum PlayerGesture {
         return dx < 0 ? .next : .previousTrack
     }
 
-    private static func horizontal(_ drag: CGSize) -> Bool {
-        abs(drag.width) > abs(drag.height) * 1.5
+    fileprivate static func horizontal(_ drag: CGSize) -> Bool {
+        drag.width.isFinite && abs(drag.width) > abs(drag.height) * 1.5
     }
 
     // Measure between the thumb centers. In right-to-left layouts the

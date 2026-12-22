@@ -63,7 +63,23 @@ extension PlaybackChecks {
         await waitFor { $0.playing && $0.nowPlaying?.id == "first-song" }
         model.send(.enqueue(visible: model.state.results, index: 0))
         await waitFor { $0.queue.count() == 2 }
+        precondition(model.state.canSkipNext && !model.state.canSkipBack)
         precondition(model.state.queue.at(index: 1)?.id == "first-song")
+        // Both rows have the same song ID and title. A swipe still changes
+        // the occurrence, and a late release must not act on its replacement.
+        let forward = PlayerSwipe(
+            revision: model.state.trackRevision, translation: CGSize(width: -75, height: 3))
+        model.send(forward.action(for: model.state.trackRevision, projected: -100)!)
+        await waitFor { $0.current == 1 }
+        precondition(!model.state.canSkipNext && model.state.canSkipBack)
+        precondition(model.state.nowPlaying?.id == "first-song")
+        precondition(forward.action(for: model.state.trackRevision, projected: -100) == nil)
+        let back = PlayerSwipe(
+            revision: model.state.trackRevision, translation: CGSize(width: 64, height: 0))
+        precondition(back.offset(for: model.state.trackRevision, reduceMotion: true) == 0)
+        model.send(back.action(for: model.state.trackRevision, projected: 64)!)
+        await waitFor { $0.current == 0 && $0.playing }
+        precondition(model.state.canSkipNext && !model.state.canSkipBack)
         model.send(.pause)
         await waitFor { !$0.playing }
         await model.refresh(.library(query: "")) { $0.libraryBusy }
@@ -73,12 +89,12 @@ extension PlaybackChecks {
         await waitFor { $0.detail == nil }
         precondition(model.state.playlists.tracks.count() == 2)
 
-        model.showingPlayer = true
+        model.playerSource = .expanded
         model.term = "Search"
         model.discoveryTerm = "Artist"
         model.send(.signOut)
         await waitFor { !$0.connected }
-        precondition(model.tab == .library && !model.showingPlayer)
+        precondition(model.tab == .library && model.playerSource == nil)
         precondition(model.term.isEmpty && model.discoveryTerm.isEmpty)
         observer.cancel()
         model.send(.dismissError) // wake the suspended observer

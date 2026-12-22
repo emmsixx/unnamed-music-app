@@ -21,8 +21,7 @@ private struct ConnectButton: View {
             }
             .frame(maxWidth: .infinity, minHeight: 30)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
+        .musicPrimaryButton()
         .buttonBorderShape(.capsule)
         .disabled(connecting || !ready)
         .listRowInsets(EdgeInsets())
@@ -53,19 +52,42 @@ struct LoginView: View {
 
     var body: some View {
         let busy = model.state.connecting
-        Form {
-            Section {
-                VStack(spacing: 6) {
-                    if verticalSize != .compact { RecordSleeve().padding(.bottom, 6) }
-                    Text("Unnamed Music").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    Text("Sign in to Navidrome").font(.body).foregroundStyle(.secondary)
+        let saved = model.state.canRetryLogin
+        Group {
+            if busy && !saved && server.isEmpty {
+                VStack(spacing: 18) {
+                    if verticalSize != .compact { RecordSleeve() }
+                    ProgressView("Connecting to Navidrome…")
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("login.restoring")
                 }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            } else {
+                form(busy: busy, saved: saved)
             }
-            if model.state.canRetryLogin {
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { ErrorNotice() }
+        .navigationTitle(saved ? "Sign in to Navidrome" : "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    DiagnosticsView()
+                } label: {
+                    Label("Diagnostics", systemImage: "doc.text.magnifyingglass")
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func form(busy: Bool, saved: Bool) -> some View {
+        Form {
+            if saved {
+                // Make room for the error and both recovery actions. Keep
+                // fresh sign-in in the same form, with the title in the bar.
                 Section("Saved Account") {
                     Button {
                         focused = nil
@@ -76,9 +98,21 @@ struct LoginView: View {
                     SignOutButton()
                 }
                 .disabled(busy)
+            } else {
+                Section {
+                    VStack(spacing: 6) {
+                        if verticalSize != .compact { RecordSleeve().padding(.bottom, 6) }
+                        Text("Unnamed Music").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        Text("Sign in to Navidrome").font(.body).foregroundStyle(Color.supportingText)
+                    }
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
             }
             Section {
-                TextField("https://music.example.com", text: $server)
+                TextField(form: "Server address", text: $server, example: "https://music.example.com")
                     .serverEntry().accessibilityLabel("Server address")
                     .focused($focused, equals: .server)
                     .submitLabel(.next).onSubmit { focused = useKey ? .secret : .user }
@@ -86,6 +120,7 @@ struct LoginView: View {
                 Text("Server Address")
             } footer: {
                 Text("Use HTTPS and include the path if your server has one.")
+                    .foregroundStyle(Color.supportingText)
             }
             .disabled(busy)
             Section {
@@ -95,13 +130,13 @@ struct LoginView: View {
                     method.pickerStyle(.segmented)
                 }
                 if !useKey {
-                    TextField("Username", text: $user)
+                    TextField(form: "Username", text: $user)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .textContentType(.username)
                         .focused($focused, equals: .user)
                         .submitLabel(.next).onSubmit { focused = .secret }
                 }
-                SecureField(useKey ? "Navidrome API key" : "Password", text: $secret)
+                SecureField(form: useKey ? "Navidrome API key" : "Password", text: $secret)
                     .textContentType(useKey ? nil : .password)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .focused($focused, equals: .secret)
@@ -118,18 +153,6 @@ struct LoginView: View {
                 ConnectButton(title: "Connect", connecting: busy, ready: missing == nil, action: connect)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { ErrorNotice() }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    DiagnosticsView()
-                } label: {
-                    Label("Diagnostics", systemImage: "doc.text.magnifyingglass")
-                }
-            }
-        }
-        .scrollDismissesKeyboard(.interactively)
     }
 
     private var method: some View {
@@ -205,7 +228,7 @@ struct SettingsView: View {
         Form {
             Section("Servers") {
                 LabeledContent {
-                    Text("Connected")
+                    Text("Connected").foregroundStyle(Color.supportingText)
                 } label: {
                     Label("Navidrome", systemImage: "music.note.house")
                 }
@@ -213,7 +236,7 @@ struct SettingsView: View {
                     LidarrSettings()
                 } label: {
                     LabeledContent {
-                        Text(lidarrStatus)
+                        Text(lidarrStatus).foregroundStyle(Color.supportingText)
                     } label: {
                         Label("Lidarr", systemImage: "arrow.down.circle")
                     }
@@ -226,7 +249,8 @@ struct SettingsView: View {
                     Label("Diagnostics", systemImage: "doc.text.magnifyingglass")
                 }
                 LabeledContent {
-                    Text(model.version).monospacedDigit().textSelection(.enabled)
+                    Text(model.version).monospacedDigit().foregroundStyle(Color.supportingText)
+                        .textSelection(.enabled)
                 } label: {
                     Label("Version", systemImage: "info.circle")
                 }
@@ -270,6 +294,7 @@ struct LidarrSettings: View {
                     Label("Connected to Lidarr", systemImage: "checkmark.circle")
                 } footer: {
                     Text("Choose an album in Discover and follow its progress in Requests.")
+                        .foregroundStyle(Color.supportingText)
                 }
                 Section { disconnectButton }
             } else {
@@ -286,11 +311,11 @@ struct LidarrSettings: View {
                     .disabled(busy)
                 }
                 Section {
-                    TextField("https://lidarr.example.com", text: $server)
+                    TextField(form: "Lidarr server address", text: $server, example: "https://lidarr.example.com")
                         .serverEntry().accessibilityLabel("Lidarr server address")
                         .focused($focused, equals: .server)
                         .submitLabel(.next).onSubmit { focused = .key }
-                    SecureField("Lidarr API key", text: $key)
+                    SecureField(form: "Lidarr API key", text: $key)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                         .focused($focused, equals: .key)
                         .submitLabel(.go).onSubmit(connect)
@@ -298,10 +323,11 @@ struct LidarrSettings: View {
                     Text("Server Address and API Key")
                 } footer: {
                     Text("Connect Lidarr to request albums from Discover.")
+                        .foregroundStyle(Color.supportingText)
                 }
                 .disabled(busy)
                 Section {
-                    TextField("Folder path", text: $root)
+                    TextField(form: "Folder path", text: $root)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                         .focused($focused, equals: .root)
                         .submitLabel(.go).onSubmit(connect)
@@ -309,6 +335,7 @@ struct LidarrSettings: View {
                     Text("Root Folder")
                 } footer: {
                     Text("If Lidarr has more than one root folder, enter the full path. New artists use that folder’s default profiles.")
+                        .foregroundStyle(Color.supportingText)
                 }
                 .disabled(busy)
                 Section {

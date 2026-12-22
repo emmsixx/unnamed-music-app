@@ -12,7 +12,7 @@ final class MusicModel {
     private let applyOutput: (AppSnapshot) -> Void
     private(set) var state: AppSnapshot
     var tab = MusicTab.library
-    var showingPlayer = false
+    var playerSource: PlayerSource?
     var term = ""
     var discoveryTerm = ""
     private var albumOrigin: MusicTab?
@@ -36,7 +36,7 @@ final class MusicModel {
             let next = await session.nextSnapshot(after: state.revision)
             guard !Task.isCancelled else { return }
             if state.connected && !next.connected {
-                showingPlayer = false
+                playerSource = nil
                 albumOrigin = nil
                 tab = .library
                 term = ""

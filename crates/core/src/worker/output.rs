@@ -7,6 +7,37 @@ use std::time::{Duration, Instant};
 const POLL: Duration = Duration::from_millis(500);
 const STALL: Duration = Duration::from_secs(5);
 
+// A seek or a new stream briefly primes the output even if the network
+// is fast. Keep the artist visible through these short waits. The worker
+// already checks the output during playback, so no extra timer is needed.
+#[derive(Default)]
+pub(super) struct BufferingNotice {
+    timeline: u64,
+    deadline: Option<Instant>,
+}
+
+impl BufferingNotice {
+    pub(super) fn due(&self, now: Instant) -> bool {
+        self.deadline.is_some_and(|at| now >= at)
+    }
+
+    pub(super) fn update(&mut self, view: &mut Snapshot, now: Instant) {
+        if !view.playing || !view.buffering {
+            self.deadline = None;
+            view.show_buffering = false;
+        } else if self.timeline != view.timeline_revision
+            || (self.deadline.is_none() && !view.show_buffering)
+        {
+            self.timeline = view.timeline_revision;
+            self.deadline = Some(now + Duration::from_millis(500));
+            view.show_buffering = false;
+        } else if self.due(now) {
+            self.deadline = None;
+            view.show_buffering = true;
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct OutputWatch {
     checked: Option<Instant>,
@@ -79,6 +110,42 @@ impl OutputWatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn buffering_notice_only_follows_a_continuous_wait_on_one_timeline() {
+        let mut view = Snapshot {
+            playing: true,
+            buffering: true,
+            ..Default::default()
+        };
+        let mut notice = BufferingNotice::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        notice.update(&mut view, start);
+        notice.update(&mut view, at(250));
+        assert!(!view.show_buffering);
+        view.timeline_revision += 1;
+        notice.update(&mut view, at(300));
+        assert!(!notice.due(at(799)));
+        assert!(notice.due(at(800)));
+        notice.update(&mut view, at(800));
+        assert!(view.show_buffering && !notice.due(at(1300)));
+        notice.update(&mut view, at(1300));
+        assert!(view.show_buffering);
+        view.timeline_revision += 1;
+        notice.update(&mut view, at(1301));
+        assert!(!view.show_buffering);
+        view.playing = false;
+        notice.update(&mut view, at(1350));
+        assert!(!notice.due(at(2000)));
+        view.playing = true;
+        notice.update(&mut view, at(2000));
+        notice.update(&mut view, at(2500));
+        assert!(view.show_buffering);
+        view.buffering = false;
+        notice.update(&mut view, at(2501));
+        assert!(!view.show_buffering);
+    }
 
     #[test]
     fn only_continuous_backpressure_on_the_same_timeline_counts() {

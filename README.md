@@ -43,7 +43,9 @@ If a saved connection fails when the app opens, choose **Retry saved sign-in** o
 
 On iPhone, **swipe left** on the mini-player above the tabs for the next song or **swipe right** for the previous one. A right swipe goes back one song even after three seconds, when the **Previous** button would restart the current song. Swipes wrap around the queue only with Repeat All.
 
-Tap the artwork or title to open **Now Playing**. Tap the speed value for the slider and HT, 1× and DT presets, or choose **Queue** to jump to the current song in the list. VoiceOver offers **Previous track** and **Next track** on the mini-player. Switch tabs to check a request or change a setting without leaving the collection you were browsing.
+The mini-player shows a changed speed next to the artist when space allows. Tap the artwork or title to open **Now Playing**. There, tap the speed value for the slider and HT, 1× and DT presets, or choose **Queue** to jump to the current song in the list. VoiceOver offers the available track changes on the mini-player. Switch tabs to check a request or change a setting without leaving the collection you were browsing.
+
+**Next** dims at the end of the queue unless Repeat All is on. Brief waits during a skip or seek keep the artist visible. If playback has to wait for half a second, the player shows **Buffering…** until audio resumes.
 
 Search the library by album, artist or song. When you find both **Albums** and **Songs**, switch between them above the results. A **+** after the count means there may be more. Use **Load more albums** or **Load more songs** at the end of each list. A failed page can be retried in place. Loading more leaves the playing queue alone. Cached matches can appear while Navidrome responds. Clear your search to return to **Recently added**. A waveform marks the current album and song.
 
@@ -55,7 +57,8 @@ Search the library by album, artist or song. When you find both **Albums** and *
 | Submit a library or discovery search | **Enter** or the magnifying glass |
 | Move focus forward or back | **Tab** or **Shift+Tab** |
 | Browse album covers | Arrow keys. **Home** and **End** jump to the first and last loaded albums. |
-| Move through a song list or playlists | **Up** and **Down**, or **Home** and **End**. Press **Tab** for a song’s actions. |
+| Move through a song list or playlists | **Up** and **Down**, or **Home** and **End**. These work from a song’s action buttons too. |
+| Use a song’s actions | **Tab** to the button, then press **Enter**. |
 | Browse Discover results or Requests | **Up** and **Down**, or **Home** and **End**. **Enter** opens an available album or a request confirmation. **Esc** returns to the same entry. |
 | Open a focused album or playlist, or play a focused song | **Enter** |
 | Adjust a focused slider | Arrow keys. On the seek bar, arrows move 1% of the track and **Page Up** or **Page Down** move 10%. |
@@ -94,7 +97,7 @@ Open **Playlists** beside **Library**. Playlists are listed alphabetically. Song
 
 - Create an empty playlist from **Playlists** with **New Playlist** or the **+** button. To start one with a song, use the bookmark with a plus on desktop. On iPhone, touch and hold the song or tap **…**, then choose **Add to Playlist**.
 - To remove a song, choose the minus button on desktop or **Remove from Playlist** on iPhone, then confirm. Only the selected occurrence is removed. Read-only playlists can be played.
-- Refresh the list or an open playlist to see changes from other clients. Pull down to refresh on iPhone. Edits require a connection to Navidrome. If another client changed the order, check the refreshed songs before removing one. If a save cannot be confirmed, refresh before trying again.
+- Refresh the list or an open playlist to see changes from other clients. Pull down to refresh on iPhone. You can open a cached playlist while the list refreshes. Wait for the refresh to finish before adding a song. Edits require a connection to Navidrome. If another client changed the order, check the refreshed songs before removing one. If a save cannot be confirmed, refresh before trying again.
 
 The app checks the song order before removal and reads the result back after an edit. If Navidrome returns fewer songs than it reports, you can still play the available songs. Editing waits for a complete list. Avoid simultaneous edits to the same playlist because a change can still land between the order check and the removal.
 

@@ -1,21 +1,52 @@
 import ImageIO
 import SwiftUI
 
-// Rust owns the file cache. Share decoded thumbnails with other visible rows
-// and Now Playing. One off-main actor also bounds simultaneous image decodes.
-private actor CoverDecoder {
-    static let shared = CoverDecoder()
-    private let images = NSCache<NSString, UIImage>()
+// NSCache synchronizes its own lookups and insertions. The main actor can
+// draw a retained thumbnail on the first frame when returning to a tab.
+// Only the decoder creates images or touches the file cache.
+private final class DecodedCovers: @unchecked Sendable {
+    static let shared = DecodedCovers()
 
-    init() {
+    private final class Entry {
+        let image: UIImage
+        let requestedPixels: Int
+
+        init(_ image: UIImage, requestedPixels: Int) {
+            self.image = image
+            self.requestedPixels = requestedPixels
+        }
+    }
+
+    private let images = NSCache<NSString, Entry>()
+
+    private init() {
         images.totalCostLimit = 32 * 1024 * 1024
         images.countLimit = 160
     }
 
+    // A library cover can immediately fill smaller rows in other tabs.
+    // A small cached thumbnail can preview a larger request while it loads.
+    // Keep just the highest requested resolution per file. A source can be
+    // smaller than the requested size, even after a successful decode.
+    func cached(at path: String, minimumPixels: Int = 0) -> UIImage? {
+        guard let entry = images.object(forKey: path as NSString),
+              entry.requestedPixels >= minimumPixels else { return nil }
+        return entry.image
+    }
+
+    func store(_ image: UIImage, at path: String, pixels: Int, cost: Int) {
+        images.setObject(Entry(image, requestedPixels: pixels), forKey: path as NSString, cost: cost)
+    }
+}
+
+// A single off-main actor bounds simultaneous ImageIO decodes. Check the
+// cache again here in case another visible row has just filled it.
+private actor CoverDecoder {
+    static let shared = CoverDecoder()
+
     func image(at path: String, maxPixelSize: Int) -> UIImage? {
         guard !Task.isCancelled else { return nil }
-        let key = "\(maxPixelSize):\(path)" as NSString
-        if let cached = images.object(forKey: key) { return cached }
+        if let cached = DecodedCovers.shared.cached(at: path, minimumPixels: maxPixelSize) { return cached }
         let url = URL(fileURLWithPath: path) as CFURL
         guard let source = CGImageSourceCreateWithURL(url, nil) else { return nil }
         let options: [CFString: Any] = [
@@ -29,7 +60,7 @@ private actor CoverDecoder {
         else { return nil }
         guard !Task.isCancelled else { return nil }
         let image = UIImage(cgImage: thumbnail)
-        images.setObject(image, forKey: key, cost: thumbnail.bytesPerRow * thumbnail.height)
+        DecodedCovers.shared.store(image, at: path, pixels: maxPixelSize, cost: thumbnail.bytesPerRow * thumbnail.height)
         return image
     }
 }
@@ -43,29 +74,30 @@ struct AlbumImage: View {
     let path: String?
     var maxPixelSize = 420
     var radius: CGFloat = 8
-    @State private var loaded: (request: Request, image: UIImage)?
+    @State private var loaded: (request: Request, image: UIImage?)?
+    @State private var offscreen = false
 
-    nonisolated static func load(_ path: String, maxPixelSize: Int = 420) async -> UIImage? {
-        await CoverDecoder.shared.image(at: path, maxPixelSize: maxPixelSize)
+    static func load(_ path: String, maxPixelSize: Int = 420) async -> UIImage? {
+        // A cached Now Playing image needn't wait behind queued list decodes.
+        if let cached = DecodedCovers.shared.cached(at: path, minimumPixels: maxPixelSize) { return cached }
+        return await CoverDecoder.shared.image(at: path, maxPixelSize: maxPixelSize)
+    }
+
+    private func thumbnail(for request: Request?) -> UIImage? {
+        guard !offscreen, let request else { return nil }
+        if let loaded, loaded.request == request, let image = loaded.image { return image }
+        return DecodedCovers.shared.cached(at: request.path)
     }
 
     var body: some View {
         let request = path.map { Request(path: $0, pixels: maxPixelSize) }
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        Rectangle().fill(Color(uiColor: .secondarySystemFill))
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let loaded, loaded.request == request {
-                    Image(uiImage: loaded.image).resizable().scaledToFill()
-                } else {
-                    Image(systemName: "opticaldisc").font(.title2).foregroundStyle(.secondary)
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                }
-            }
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(.primary.opacity(0.08), lineWidth: 0.5) }
-            .accessibilityHidden(true)
+        // Use the disc for missing artwork or a failed decode. A file that
+        // is still being decoded keeps its square without flashing the icon.
+        CoverTile(image: thumbnail(for: request), radius: radius,
+                  showPlaceholder: request == nil || loaded?.request == request)
+            .onAppear { offscreen = false }
             .task(id: request) {
+                guard !Task.isCancelled else { return }
                 guard let request else {
                     loaded = nil
                     return
@@ -74,11 +106,38 @@ struct AlbumImage: View {
                 loaded = nil
                 let next = await Self.load(request.path, maxPixelSize: request.pixels)
                 guard !Task.isCancelled else { return }
-                loaded = next.map { (request, $0) }
+                loaded = (request, next)
             }
             // Lazy containers can keep a row's state after it leaves the
             // screen. Let the shared cache decide how long to keep the image.
-            .onDisappear { loaded = nil }
+            .onDisappear {
+                offscreen = true
+                loaded = nil
+            }
+    }
+}
+
+struct CoverTile: View {
+    let image: UIImage?
+    let radius: CGFloat
+    var showPlaceholder = true
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        Rectangle().fill(Color(uiColor: .secondarySystemFill))
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .contentTransition(.opacity)
+                } else if showPlaceholder {
+                    Image(systemName: "opticaldisc").font(.title2).foregroundStyle(.secondary)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                }
+            }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(.primary.opacity(0.08), lineWidth: 0.5) }
+            .accessibilityHidden(true)
     }
 }
 
@@ -309,7 +368,7 @@ struct LibraryView: View {
                                 .padding(.bottom, 5)
                             Text(album.title).font(.body.weight(.medium))
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                            Text(album.artist).font(.subheadline).foregroundStyle(.secondary)
+                            Text(album.artist).font(.subheadline).foregroundStyle(Color.supportingText)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         }
                         .contentShape(Rectangle())
@@ -337,9 +396,8 @@ struct CollectionPlayButton: View {
             .font(.headline)
             .frame(minWidth: 112, minHeight: 26)
         }
-        .buttonStyle(.borderedProminent)
+        .musicPrimaryButton()
         .buttonBorderShape(.capsule)
-        .controlSize(.large)
         .accessibilityLabel(label)
         .frame(maxWidth: .infinity, alignment: .center)
     }
@@ -405,10 +463,10 @@ struct CollectionHeader<Controls: View>: View {
                     .accessibilityHint("Find more releases by this artist")
                 }
                 if !summary.isEmpty {
-                    Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                    Text(summary).font(.subheadline).foregroundStyle(Color.supportingText)
                 }
                 if readOnly {
-                    Label("Read-Only", systemImage: "lock").font(.caption).foregroundStyle(.secondary)
+                    Label("Read-Only", systemImage: "lock").font(.caption).foregroundStyle(Color.supportingText)
                 }
             }
             .multilineTextAlignment(.center)
@@ -423,54 +481,78 @@ struct CollectionHeader<Controls: View>: View {
 struct AlbumDetail: View {
     @Environment(MusicModel.self) private var model
     @State private var collapsed = false
+    @State private var outgoing: Page?
+    let origin: MusicTab
 
-    private func summary(_ album: ReleaseView, _ view: AppSnapshot) -> String {
+    // The core closes a collection immediately. Keep only this destination's
+    // display data until the navigation stack finishes removing its view.
+    private struct Page {
+        let album: ReleaseView
+        let tracks: TrackList
+        let duration: UInt64?
+        let multipleDiscs: Bool
+        let busy: Bool
+        let error: String?
+    }
+
+    private func summary(_ page: Page) -> String {
         var parts: [String] = []
-        if let year = album.year, year > 0 { parts.append(String(year)) }
-        let count = view.tracks.count()
+        if let year = page.album.year, year > 0 { parts.append(String(year)) }
+        let count = page.tracks.count()
         if count > 0 {
             parts.append(count == 1 ? "1 track" : "\(count) tracks")
         }
-        if let duration = view.albumDuration { parts.append(collectionDuration(duration)) }
+        if let duration = page.duration { parts.append(collectionDuration(duration)) }
         return parts.joined(separator: " · ")
     }
 
     var body: some View {
         let view = model.state
+        let live = model.showsAlbum(in: origin) ? view.detail.map {
+            Page(album: $0, tracks: view.tracks, duration: view.albumDuration, multipleDiscs: view.multipleDiscs,
+                 busy: view.albumBusy, error: view.albumError)
+        } : nil
+        let displayed = live ?? outgoing
         List {
-            if let album = view.detail {
+            if let page = displayed {
+                let album = page.album
                 CollectionHeader(
-                    title: album.title, cover: album.cover, summary: summary(album, view),
+                    title: album.title, cover: album.cover, summary: summary(page),
                     artist: album.artist, collapsed: $collapsed
                 ) {
-                    if view.tracks.count() > 0 {
+                    if page.tracks.count() > 0 {
                         CollectionPlayButton(label: "Play album") {
-                            model.send(.playTrack(visible: view.tracks, index: 0))
+                            model.send(.playTrack(visible: page.tracks, index: 0))
                         }
-                    } else if view.albumBusy {
+                    } else if page.busy {
                         ProgressView().accessibilityLabel("Loading songs")
-                    } else if let message = view.albumError {
+                    } else if let message = page.error {
                         LoadFailure(message: message) { model.send(.album(id: album.id)) }
                     } else {
-                        Text("No tracks available").foregroundStyle(.secondary)
+                        Text("No tracks available").foregroundStyle(Color.supportingText)
                     }
                 }
-                ForEach(0..<Int(view.tracks.count()), id: \.self) { index in
-                    IndexedSongRow(songs: view.tracks, index: index, source: .album)
+                ForEach(0..<Int(page.tracks.count()), id: \.self) { index in
+                    IndexedSongRow(songs: page.tracks, index: index, source: .album(multipleDiscs: page.multipleDiscs))
                 }
             }
         }
         .listStyle(.plain)
-        .navigationTitle(collapsed ? view.detail?.title ?? "" : "")
+        .onChange(of: view.revision, initial: true) { _, _ in
+            if let live { outgoing = live }
+        }
+        .allowsHitTesting(live != nil)
+        .accessibilityHidden(live == nil)
+        .navigationTitle(collapsed ? displayed?.album.title ?? "" : "")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 enum SongSource {
-    case album
+    case album(multipleDiscs: Bool)
     case search
     case queue
-    case playlist(PlaylistView)
+    case playlist(PlaylistView, current: UInt32?)
 }
 
 // Keep row lookup inside the lazy child. A long queue or playlist only
@@ -506,6 +588,7 @@ struct SongRow: View {
 
     @Environment(MusicModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var adding = false
     private struct Removal {
         let label: String
@@ -528,7 +611,7 @@ struct SongRow: View {
 
     private var duration: some View {
         Text(timeLabel(track.duration)).font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary).fixedSize()
+            .foregroundStyle(Color.supportingText).fixedSize()
     }
 
     private var songLabel: String {
@@ -541,27 +624,31 @@ struct SongRow: View {
     private var current: Bool {
         switch source {
         case .queue: return index == model.state.current
-        case .playlist: return index == model.state.playlists.current
+        case .playlist(_, let playing): return index == playing
         case .album, .search: return model.state.nowPlaying?.id == track.id
         }
     }
 
     @ViewBuilder
     private var leadingContent: some View {
-        if case .album = source {
-            let multi = model.state.multipleDiscs
+        if case .album(let multi) = source {
             let width: CGFloat = multi ? 46 : 28
             let number = track.number.flatMap { $0 > 0 ? $0 : nil } ?? (index + 1)
             let disc = max(1, track.disc ?? 1)
-            if current {
-                Image(systemName: "waveform").foregroundStyle(.tint)
-                    .frame(width: width).accessibilityLabel("Current track")
-            } else {
-                Text(multi ? String(format: "%u–%02u", disc, number) : String(number))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .monospacedDigit().fixedSize().frame(minWidth: width)
-                    .accessibilityLabel(multi ? "Disc \(disc), track \(number)" : "Track \(number)")
-            }
+            let label = multi ? "Disc \(disc), track \(number)" : "Track \(number)"
+            // Let the actual number keep its width when the waveform
+            // replaces it, including multi-disc numbers at larger sizes.
+            Text(multi ? String(format: "%u–%02u", disc, number) : String(number))
+                .font(.subheadline).foregroundStyle(Color.supportingText)
+                .monospacedDigit().fixedSize().frame(minWidth: width)
+                .opacity(current ? 0 : 1)
+                .overlay {
+                    if current {
+                        Image(systemName: "waveform").font(.subheadline)
+                            .foregroundStyle(.tint).accessibilityHidden(true)
+                    }
+                }
+                .accessibilityLabel(current ? "Current track, \(label)" : label)
         } else {
             AlbumImage(path: track.cover, maxPixelSize: 144)
                 .frame(width: Self.coverSize, height: Self.coverSize)
@@ -594,7 +681,7 @@ struct SongRow: View {
                             .foregroundStyle(current ? Color.music : .primary)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         if !subtitle.isEmpty {
-                            Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                            Text(subtitle).font(.subheadline).foregroundStyle(Color.supportingText)
                                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         }
                         if typeSize.isAccessibilitySize { duration }
@@ -603,6 +690,7 @@ struct SongRow: View {
                     if !typeSize.isAccessibilitySize { duration }
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
+                .animation(reduceMotion ? nil : .playbackChange, value: current)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(current ? .isSelected : [])
@@ -617,7 +705,7 @@ struct SongRow: View {
             .accessibilityLabel("Actions for \(songLabel)")
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if case .playlist(let playlist) = source, !playlist.readOnly {
+            if case .playlist(let playlist, _) = source, !playlist.readOnly {
                 // Never let List infer a deletion. Only the confirmed server
                 // response can replace the row or its position.
                 Button("Remove", systemImage: "minus.circle") { confirmRemoval(from: playlist) }
@@ -665,7 +753,7 @@ struct SongRow: View {
         default: addToQueue
         }
         addToPlaylist
-        if case .playlist(let playlist) = source, !playlist.readOnly {
+        if case .playlist(let playlist, _) = source, !playlist.readOnly {
             Button(role: .destructive) {
                 confirmRemoval(from: playlist)
             } label: {

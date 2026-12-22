@@ -7,6 +7,7 @@ struct PlaybackChecks {
     static func main() async throws {
         uniffiEnsureMusicFfiInitialized()
         checkGestures()
+        checkMiniPlayer()
         checkLayout()
         checkPlayerTime()
         checkLibraryPosition()
@@ -52,7 +53,40 @@ struct PlaybackChecks {
             }
         }
         precondition(PlayerLayout(size: CGSize(width: 390, height: 736), accessibility: false).cover == 350)
-        precondition(PlayerLayout(size: CGSize(width: 375, height: 570), accessibility: false).cover == 230)
+        precondition(PlayerLayout(size: CGSize(width: 375, height: 570), accessibility: false).cover == 202)
+    }
+
+    static func checkMiniPlayer() {
+        let sources: Set<PlayerSource> = [
+            .expanded, .inline, .bar(.library), .bar(.playlists), .bar(.discover), .bar(.requests), .bar(.settings),
+        ]
+        precondition(sources.count == 7)
+        let expanded = PlayerSource.expanded
+        precondition(expanded.leading == 16 && expanded.cover == 30 && expanded.trailing == 8)
+        // The 48pt system accessory leaves 9pt above and below the art.
+        // Two fixed 44pt transport targets share the remaining row.
+        for source in sources {
+            precondition(source.cover <= 30)
+            let width: CGFloat = source == .inline ? 200 : 278
+            let title = width - source.leading - source.cover - 16 - 88 - source.trailing
+            precondition(title >= (source == .inline ? 44 : 100))
+        }
+        // Keep the words visible when a speed badge is wider than the
+        // song and artist together. Mirror the limits in right-to-left UI.
+        for rtl in [false, true] {
+            let towardArt: CGFloat = rtl ? 500 : -500
+            let widths = CaptionWidths(title: 36, artist: 26, bar: 244)
+            let limit = widths.travel(for: towardArt, showsArtist: true, rightToLeft: rtl)
+            let offset = abs(PlayerGesture.offset(towardArt, limit: limit))
+            precondition(offset > 7 && offset < 10)
+            precondition(widths.travel(for: -towardArt, showsArtist: true, rightToLeft: rtl) == 64)
+            precondition(widths.travel(for: towardArt, showsArtist: false, rightToLeft: rtl) > limit)
+            let tiny = CaptionWidths(title: 4, artist: 8, bar: 60)
+            precondition(tiny.travel(for: towardArt, showsArtist: true, rightToLeft: rtl) == CaptionWidths.inset)
+            precondition(tiny.travel(for: -towardArt, showsArtist: false, rightToLeft: rtl) <= 20)
+            let long = CaptionWidths(title: 196, artist: 160, bar: 244)
+            precondition(long.travel(for: towardArt, showsArtist: true, rightToLeft: rtl) > 40)
+        }
     }
 
     static func checkPlayerTime() {
@@ -84,10 +118,39 @@ struct PlaybackChecks {
                 precondition(PlayerGesture.changeTrack(
                     drag(CGFloat(x), CGFloat(y)), projected: CGFloat(finish) * direction) == nil)
             }
-            precondition(PlayerGesture.offset(drag(500)) == direction * 32)
-            precondition(PlayerGesture.offset(drag(32)) == direction * 16)
-            precondition(PlayerGesture.offset(drag(30, 20)) == 0)
+            var previous: CGFloat = 0
+            for dx in stride(from: CGFloat(1), through: 500, by: 1) {
+                let x = direction * PlayerGesture.offset(dx * direction)
+                precondition(x > previous && x < 64 && x <= dx)
+                for arrival in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                    let opacity = PlayerGesture.opacity(offset: direction * x, arrival: arrival)
+                    precondition((0.80...1.0).contains(opacity))
+                }
+                previous = x
+            }
+            let diagonal = PlayerSwipe(revision: 12, translation: drag(30, 20))
+            precondition(diagonal.offset(for: 12, reduceMotion: false) == 0)
+            let vertical = PlayerSwipe(revision: 12, translation: drag(2, 16)).moved(to: drag(80, 6))
+            precondition(vertical.offset(for: 12, reduceMotion: false) == 0)
+            precondition(vertical.action(for: 12, projected: 0) == nil)
+            let start = PlayerSwipe(revision: 12, translation: drag(14, 2))
+            precondition(start.offset(for: 12, reduceMotion: false) * direction > 13)
+            let arc = start.moved(to: drag(60, 39))
+            let bent = arc.moved(to: drag(60, 40))
+            precondition(arc.offset(for: 12, reduceMotion: false) == bent.offset(for: 12, reduceMotion: false))
+            precondition(arc.action(for: 12, projected: 0) != nil)
+            precondition(bent.action(for: 12, projected: 0) == nil)
+            precondition(bent.moved(to: drag(-60)).offset(for: 12, reduceMotion: false) * direction < 0)
+            let swipe = PlayerSwipe(revision: 12, translation: drag(80, 6))
+            precondition(swipe.offset(for: 12, reduceMotion: false) * direction > 32)
+            precondition(swipe.offset(for: 12, reduceMotion: true) == 0)
+            precondition(swipe.offset(for: 13, reduceMotion: false) == 0)
+            precondition(swipe.action(for: 12, projected: 0) != nil)
+            precondition(swipe.action(for: 13, projected: 0) == nil)
         }
+        precondition(PlayerGesture.offset(.infinity) == 0 && PlayerGesture.offset(.nan) == 0)
+        precondition(PlayerGesture.opacity(offset: 0, arrival: 0) == 0.80)
+        precondition(PlayerGesture.opacity(offset: 0, arrival: 1) == 1)
         precondition(PlayerGesture.fraction(at: 0, start: 10, end: 110) == 0)
         precondition(PlayerGesture.fraction(at: 120, start: 10, end: 110) == 1)
         precondition(PlayerGesture.fraction(at: 35, start: 10, end: 110) == 0.25)
@@ -111,6 +174,9 @@ struct PlaybackChecks {
         view.playing = true
         let initial = SystemPlayback(view)
         precondition(initial?.rate == 1)
+        view.canSkipNext = true
+        precondition(initial != SystemPlayback(view) && SystemPlayback(view)?.canSkipNext == true)
+        view.canSkipNext = false
         // Browsing and background artwork updates must not replace the clock.
         for revision in 1...100 {
             view.revision = UInt64(revision)
@@ -127,7 +193,11 @@ struct PlaybackChecks {
             view.speed = speed
             precondition(SystemPlayback(view)?.rate == Double(speed) / 100)
             view.buffering = true
-            precondition(SystemPlayback(view)?.rate == 0)
+            let stalled = SystemPlayback(view)
+            precondition(stalled?.rate == 0)
+            view.showBuffering = true
+            precondition(SystemPlayback(view) == stalled)
+            view.showBuffering = false
             view.buffering = false
         }
         view.playing = false

@@ -46,6 +46,7 @@ final class MusicSession: NSObject {
     private var waiters = [CheckedContinuation<AppSnapshot, Never>]()
     private var tracks = [TrackView]()
     private var suggestions = [DiscoveryView]()
+    private var playlistRead: Task<Void, Never>?
 
     init(dataDir: String, outputRate: UInt32) {
         view = .fixture()
@@ -59,19 +60,41 @@ final class MusicSession: NSObject {
         for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
             for window in scene.windows { window.overrideUserInterfaceStyle = appearance }
         }
-        view.connected = !config.contains("-Login")
+        view.connecting = config.contains("-Restoring")
+        view.connected = !view.connecting && !config.contains("-Login")
+        if view.connecting {
+            Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                guard let self else { return }
+                self.view.connecting = false
+                self.view.canRetryLogin = true
+                self.view.error = "Couldn’t connect to Navidrome."
+                self.update()
+            }
+        }
         view.lidarrConnected = !config.contains("-NoLidarr")
         view.canRetryLogin = config.contains("-Saved")
         if view.canRetryLogin { view.error = "Couldn’t connect to Navidrome." }
         let colors: [UIColor] = [
             .systemIndigo, .systemOrange, .systemTeal, .systemPink, .systemBlue, .systemGreen,
         ]
-        let artists = ["Kites", "Early Shift", "Llano", "Past Midnight", "Sound Ferry", "Slow Lights"]
+        var artists = [
+            config.contains("-LongArtist") ? "Kites with the Northern Sound Orchestra and Friends" : "Kites",
+            "Early Shift", "Llano", "Past Midnight", "Sound Ferry", "Slow Lights",
+        ]
         let albums = ["Glass Hours", "See You There", "Spring Tape", "Northbound", "Wide Awake", "Other People"]
-        let titles = [
-            "Signal", "Pacific", "Late Train", "On the other side of the city, a long way home", "Nights",
+        var titles = [
+            config.contains("-LongTitle") ? "Take the long way to the coast" : "Signal",
+            "Pacific", "Late Train", "On the other side of the city, a long way home", "Nights",
             "Radio",
         ]
+        if config.contains("-WrappedHeading") {
+            titles[0] = "Take the long way to the coast and watch the city lights disappear"
+        }
+        if config.contains("-ShortCaption") {
+            titles[0] = "I"
+            artists[0] = "X"
+        }
         let urls = colors.enumerated().map { i, color -> String? in
             guard i != 4 else { return nil }
             let path = URL.temporaryDirectory.appendingPathComponent("fixture\(i).png")
@@ -120,6 +143,7 @@ final class MusicSession: NSObject {
                 duration: 264, readOnly: false, cover: urls[2]),
         ]
         view.playlists.items = PlaylistList(config.contains("-Empty") ? [] : playlists)
+        let stages: [RequestStage?] = [nil, .downloading, .indexing, .ready, .attention, .importing]
         let status: [String?] = [
             nil, "Downloading", "Waiting for Navidrome", "Ready", "Needs attention", "Importing",
         ]
@@ -128,7 +152,7 @@ final class MusicSession: NSObject {
                 DiscoveryView(
                     group: "r\(j)", title: albums[j], artist: artists[j], year: 2025,
                     albumId: j == 3 ? "a3" : nil,
-                    cover: j == 3 ? urls[j] : nil, status: status[j], detail: nil, retry: j == 4))
+                    cover: j == 3 ? urls[j] : nil, stage: stages[j], status: status[j], detail: nil, retry: j == 4))
         }
         if view.lidarrConnected {
             view.requests = DiscoveryList(Array(suggestions.dropFirst()))
@@ -136,8 +160,12 @@ final class MusicSession: NSObject {
         if !config.contains("-Stopped") && view.connected {
             view.queue = TrackList(tracks)
             view.playing = true
-            view.speed = 150
-            select(config.contains("-LateTrack") ? 24 : 0)
+            view.speed = config.contains("-LongTitle") ? 110 : 150
+            if config.contains("-LastTrack") {
+                select(tracks.count - 1)
+            } else {
+                select(config.contains("-LateTrack") ? 24 : 0)
+            }
         }
     }
     @objc private func applyAppearance(_ note: Notification) {
@@ -147,6 +175,10 @@ final class MusicSession: NSObject {
     private func select(_ i: Int) {
         guard tracks.indices.contains(i) else { return }
         view.current = UInt32(i)
+        view.canSkipNext = i + 1 < tracks.count
+        view.canSkipBack = i > 0
+        view.buffering = false
+        view.showBuffering = false
         view.nowPlaying = tracks[i]
         view.durationMs = 184_551
         view.trackRevision += 1
@@ -185,7 +217,24 @@ final class MusicSession: NSObject {
     func send(action: Action) {
         switch action {
         case .toggle: view.playing.toggle()
-        case .next: select(Int(view.current ?? 0) + 1)
+        case .next:
+            select(Int(view.current ?? 0) + 1)
+            if ProcessInfo.processInfo.arguments.contains("-SlowStream") {
+                // Replay the three snapshot states verified by the core test.
+                view.buffering = true
+                let revision = view.trackRevision
+                Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                    guard let self, self.view.trackRevision == revision else { return }
+                    self.view.showBuffering = true
+                    self.update()
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    guard self.view.trackRevision == revision else { return }
+                    self.view.showBuffering = false
+                    self.view.buffering = false
+                    self.update()
+                }
+            }
         case .previousTrack: select(Int(view.current ?? 0) - 1)
         case .speed(let rate): view.speed = rate
         case .seek(let ms, _):
@@ -203,14 +252,36 @@ final class MusicSession: NSObject {
             view.detail = view.albums.rows.first { $0.id == id }
             view.tracks = TrackList(tracks)
             view.albumDuration = 5520
-        case .closeAlbum: view.detail = nil
+        case .closeAlbum:
+            view.detail = nil
+            view.tracks = TrackList([])
         case .discover(let q, _):
             view.discoveryQuery = q
             view.suggestions = DiscoveryList(q.isEmpty ? [] : suggestions)
+        case .refreshPlaylists:
+            view.playlists.error = nil
+            let config = ProcessInfo.processInfo.arguments
+            if config.contains("-HoldPlaylists") || config.contains("-SlowPlaylists") {
+                view.playlists.loading = true
+                playlistRead?.cancel()
+                // Opening a cached list cancels the pending read.
+                if config.contains("-HoldPlaylists") { break }
+                playlistRead = Task {
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    view.playlists.loading = false
+                    update()
+                }
+            }
         case .openPlaylist(let id):
+            playlistRead?.cancel()
+            view.playlists.loading = false
+            view.playlists.error = nil
             view.playlists.selected = view.playlists.items.rows.first { $0.id == id }
             view.playlists.tracks = TrackList(tracks)
-        case .closePlaylist: view.playlists.selected = nil
+        case .closePlaylist:
+            view.playlists.selected = nil
+            view.playlists.tracks = TrackList([])
+            view.playlists.error = nil
         case .playQueue(_, let index), .playTrack(_, let index), .playPlaylist(_, let index):
             view.queue = TrackList(tracks)
             select(Int(index))
@@ -220,7 +291,15 @@ final class MusicSession: NSObject {
                 id: "fixture", name: name, owner: nil, songCount: 0, duration: 0, readOnly: false, cover: nil)
             view.playlists.items = PlaylistList(view.playlists.items.rows + [item])
             view.playlists.saved += 1
-        case .addToPlaylist: view.playlists.saved += 1
+        case .addToPlaylist(let id, _):
+            var items = view.playlists.items.rows
+            guard !view.playlists.loading, let target = items.firstIndex(where: { $0.id == id }),
+                  !items[target].readOnly else { break }
+            items[target].songCount += 1
+            view.playlists.items = PlaylistList(items)
+            view.playlists.saved += 1
+        case .removeFromPlaylist where ProcessInfo.processInfo.arguments.contains("-RemovalFails"):
+            view.playlists.error = "Couldn’t confirm the change. Refresh the playlist."
         default: break
         }
         update()

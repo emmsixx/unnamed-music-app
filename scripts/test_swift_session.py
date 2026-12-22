@@ -112,7 +112,12 @@ class MusicHandler(BaseHTTPRequestHandler):
             hit = dict(id="first-song", albumId="first", title="Study", duration=6, suffix="wav")
             self.reply(searchResult3={"album": [self.navigation_albums[0]], "song": [hit]})
         elif path == "/music/rest/stream" and query.get("id") == ["first-song"]:
-            self.write_body("audio/wav", self.audio)
+            # The navigation check skips between duplicate occurrences
+            # immediately. Rust cancels the superseded request mid-write.
+            try:
+                self.write_body("audio/wav", self.audio)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
         elif path == "/music/rest/getAlbum":
             for album in self.navigation_albums:
                 if query.get("id") == [album["id"]]:

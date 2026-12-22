@@ -18,4 +18,9 @@ swiftc "${flags[@]}" -I "$work" -I crates/ffi/include \
   apps/ios/Music/OutputController.swift \
   apps/ios/Tests/Snapshot.swift apps/ios/Tests/PlaybackChecks.swift apps/ios/Tests/SessionChecks.swift apps/ios/Tests/OutputChecks.swift \
   -L "$lib" -lmusic_ffi -Xlinker -rpath -Xlinker "$lib" -o "$work/playback-checks"
+# The loader searches LD_LIBRARY_PATH before RUNPATH. A second checkout or
+# target directory may still contain an older, incompatible snapshot layout.
+if [[ $(uname -s) == Linux ]]; then
+  export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 python3 scripts/test_swift_session.py "$work/playback-checks" "$work/account"

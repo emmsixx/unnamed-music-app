@@ -378,8 +378,28 @@
     "motion": [
       {
         "name": "mini-player-return",
+        "value": "200ms smooth",
+        "purpose": "Hold the initial drag axis. Limit travel toward the artwork using the shorter line without its speed. Keep single letters visible. Begin settling immediately on cancellation or at the queue boundary. Keep the cover and transport stationary. With Reduce Motion the text stays still too."
+      },
+      {
+        "name": "mini-player-song",
+        "value": "220ms ease-out",
+        "purpose": "Bring a different song’s caption in from the opposite side of the swipe. Keep the same title on restart. Keep one caption visible at 80% opacity or higher throughout. Hold it still with Reduce Motion."
+      },
+      {
+        "name": "playback-change",
         "value": "160ms ease-out",
-        "purpose": "Return the cover and song text after a horizontal drag. Limit their offset to 32pt. Reduce Motion keeps both still."
+        "purpose": "Change the cover in place and fade the player heading, active controls and current song highlight. Skip these effects with Reduce Motion."
+      },
+      {
+        "name": "player-presentation",
+        "value": "system zoom",
+        "purpose": "Use the tapped bar as the origin and return point for Now Playing. Use the standard sheet on iOS 17 or with Reduce Motion."
+      },
+      {
+        "name": "buffering-notice",
+        "value": "500ms delay",
+        "purpose": "Keep the artist visible on brief waits. Clear the status immediately when playback resumes."
       },
       {
         "name": "now-playing-cover",
@@ -471,7 +491,7 @@
       "name": "Current queue entry",
       "kind": "custom",
       "refersTo": "track-current",
-      "description": "Preserve the queue occurrence, waveform and title. Allow 52px for time and 32px for each separate action.",
+      "description": "Preserve the queue occurrence, waveform and title. Allow 52px for time and 32px for each separate action. Tab reaches actions. Keep Up, Down, Home and End working from any button on the row.",
       "html": "<div class=\"ds-sample\"><div class=\"ds-row\"><button class=\"ds-song\" type=\"button\" aria-current=\"true\" aria-label=\"Play Musician, Porter Robinson\" title=\"Musician — Porter Robinson\"><span class=\"ds-number\">2</span><span class=\"ds-cover\"><svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" aria-hidden=\"true\" width=\"76%\" height=\"76%\" viewBox=\"0 0 440 440\"><defs><linearGradient id=\"ds-track-lacquer\" x1=\".15\" y1=\"0\" x2=\".85\" y2=\"1\"><stop stop-color=\"#15151b\"/><stop offset=\".28\" stop-color=\"#36363e\"/><stop offset=\".47\" stop-color=\"#1b1b23\"/><stop offset=\".68\" stop-color=\"#121217\"/><stop offset=\".9\" stop-color=\"#313139\"/><stop offset=\"1\" stop-color=\"#1b1b21\"/></linearGradient><g id=\"ds-track-grooves\" fill=\"none\" stroke=\"#aaa9bf\" stroke-opacity=\".17\" stroke-width=\"1.4\"><circle r=\"204\"/><circle r=\"193\"/><circle r=\"168\"/><circle r=\"161\"/><circle r=\"140\"/><circle r=\"117\"/><circle r=\"105\"/><circle r=\"96\"/></g></defs><g transform=\"translate(220 220)\"><circle r=\"217\" fill=\"url(#ds-track-lacquer)\" stroke=\"#484851\" stroke-width=\"3\"/><use href=\"#ds-track-grooves\"/><use href=\"#ds-track-grooves\" transform=\"scale(.979)\" opacity=\".6\"/><circle r=\"76\" fill=\"#646471\"/><circle r=\"63\" fill=\"none\" stroke=\"#8d8d9b\" stroke-width=\"2\"/><circle r=\"12\" fill=\"#1d1d24\"/></g></svg><span class=\"ds-wave\"><svg aria-hidden=\"true\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4\"/></svg></span></span><span class=\"ds-metadata\"><span class=\"ds-name\">Musician</span><span class=\"ds-artist\">Porter Robinson · Nurture</span></span><span class=\"ds-time\">4:18</span></button><button type=\"button\" class=\"ds-button\" aria-label=\"Add Musician to playlist\" title=\"Add to playlist\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2zM12 7v5m-2.5-2.5h5\"/></svg></button></div></div>",
       "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-cover{aspect-ratio:1;display:grid;place-items:center;overflow:hidden;background:#28282f}.ds-name,.ds-artist{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ds-name{font-weight:600}.ds-artist{font-size:13px;line-height:19px;color:#acaeb9}.ds-row{box-sizing:border-box;display:flex;width:100%;max-width:620px;height:62px;align-items:center;gap:4px;padding-right:14px;background:#39242c;color:#acaeb9;border-radius:9px}.ds-row:hover,.ds-row:active{background:#492b34}.ds-song{display:flex;align-items:center;flex:1;gap:12px;height:100%;min-width:0;padding:0 12px 0 8px;text-align:left;color:inherit;font:inherit;border:0;border-radius:8px;background:transparent;cursor:pointer}.ds-song:focus-visible,.ds-song:active{outline:0;background:#34343e}.ds-number,.ds-time{color:#acaeb9;font-size:13px}.ds-number{width:32px;text-align:center}.ds-cover{width:42px;flex-shrink:0;position:relative;border-radius:5px}.ds-wave{position:absolute;inset:0;display:grid;place-items:center;background:#101014b5;color:#ff717e}.ds-metadata{min-width:0;flex:1}.ds-name{color:#ff717e;margin-bottom:2px}.ds-time{width:52px;text-align:right}.ds-button{width:32px;flex-shrink:0;background:transparent;color:inherit;padding:0}.ds-button:hover{background:rgb(52 52 62 / 50%)}.ds-button:active{background:#1d1d23}@container (max-width:340px){.ds-row{padding-right:4px}.ds-song{padding:0 4px;gap:6px}.ds-number{width:14px}.ds-time{width:32px}}"
     },
@@ -514,9 +534,15 @@
       "Do keep the cover’s square footprint while artwork loads.",
       "Do expose the current selection and label icon buttons for assistive technology.",
       "Do preserve the queue and playback position during playlist edits.",
-      "On iPhone, keep Diagnostics reachable before sign-in. Share the Lidarr editor across Settings, Discover and Requests.",
-      "Use a 38pt mini-player cover or 32pt inline. Retain 44pt transport targets. Open speed as a sheet and position the queue at the active occurrence.",
-      "Over translucent material, use the primary foreground for a bold speed value and 80% of it for the medium-weight artist. Omit both when inline.",
+      "Show progress during automatic sign-in and keep Diagnostics in reach. Keep the manual form in place during sign-in. On iPhone, put the title in the navigation bar after a failed restore.",
+      "Use 62% of the system label for iPhone field prompts and supporting text on plain and grouped backgrounds, or 80% with Increase Contrast. Use the full label for input. Check for 4.5:1 contrast in light and dark modes.",
+      "Use higher-contrast system red on iPhone. Keep white button labels on the darker light-appearance red in both modes.",
+      "Keep album and playlist content on screen throughout dismissal. Use cached covers on the first frame back, including smaller previews while a larger image loads.",
+      "Keep playlist progress in the toolbar and errors above the player. Allow cached browsing and enable add targets in place when the read finishes.",
+      "Disable Next when the queue has no following song. Keep Previous available for restarts. At standard text sizes reserve two lines each for the title and artist in Now Playing. Center the pair together so wrapping keeps the controls in place.",
+      "Share the Lidarr editor across Settings, Discover and Requests. Explain search privacy in a scrolling row before the artists in Discover. Name Lidarr only when connected.",
+      "Center a 30pt mini-player cover with 16pt leading, 8pt beside the text and 8pt trailing. Inline, use a 28pt cover and 12pt and 6pt outer insets. Keep 44pt transport targets.",
+      "Reserve the first line for the title. Use 88% of the primary foreground for the artist and full strength for the nonstandard speed beside it. Omit both inline. Open speed as a sheet and position the queue at the active occurrence.",
       "Center album and playlist artwork at up to 236pt or 144pt in compact height. Bring the name into the navigation bar as its heading scrolls away."
     ],
     "donts": [

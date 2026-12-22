@@ -181,6 +181,22 @@ pub struct PlaylistsView {
     pub saved: u64,
 }
 
+// Expose the service-neutral stage separately from its display label so
+// native clients can select icons without matching English strings.
+pub type RequestStage = core::Stage;
+
+#[uniffi::remote(Enum)]
+pub enum RequestStage {
+    Requesting,
+    Searching,
+    Monitoring,
+    Downloading,
+    Importing,
+    Indexing,
+    Ready,
+    Attention,
+}
+
 #[derive(uniffi::Record)]
 pub struct DiscoveryView {
     pub group: String,
@@ -189,6 +205,7 @@ pub struct DiscoveryView {
     pub year: Option<u32>,
     pub album_id: Option<String>,
     pub cover: Option<String>,
+    pub stage: Option<RequestStage>,
     pub status: Option<String>,
     pub detail: Option<String>,
     pub retry: bool,
@@ -224,6 +241,7 @@ impl DiscoveryList {
                 .and_then(|a| a.cover_art.as_deref())
                 .and_then(|id| self.art.get(id))
                 .cloned(),
+            stage: request.map(|r| r.stage),
             status: request.map(|r| r.stage.label().into()),
             detail: request.and_then(|r| r.detail.clone()),
             retry: request.is_some_and(|r| r.stage == core::Stage::Attention),
@@ -271,10 +289,13 @@ pub struct AppSnapshot {
     pub duration_ms: u32,
     pub current_album_id: Option<String>,
     pub current: Option<u32>,
+    pub can_skip_next: bool,
+    pub can_skip_back: bool,
     pub playing: bool,
     pub track_revision: u64,
     pub timeline_revision: u64,
     pub buffering: bool,
+    pub show_buffering: bool,
     pub output_stops: u64,
     pub shuffled: bool,
     pub repeat_mode: RepeatMode,
@@ -523,10 +544,13 @@ impl From<&Snapshot> for AppSnapshot {
             duration_ms: s.duration_ms(),
             current_album_id: s.now_playing().and_then(|t| t.album_id.clone()),
             current: s.current.map(|i| i as u32),
+            can_skip_next: s.can_skip_next,
+            can_skip_back: s.can_skip_back,
             playing: s.playing,
             track_revision: s.track_revision,
             timeline_revision: s.timeline_revision,
             buffering: s.buffering,
+            show_buffering: s.show_buffering,
             output_stops: s.output_stops,
             shuffled: s.shuffled,
             repeat_mode: match s.repeat {
@@ -739,11 +763,14 @@ mod tests {
             ready.requests.rows.at(0).unwrap().request.unwrap(),
             ready.suggestions.rows.at(0).unwrap().request.unwrap(),
         ));
-        assert!(pending.suggestions.at(0).unwrap().album_id.is_none());
+        let original = pending.suggestions.at(0).unwrap();
+        assert!(original.album_id.is_none());
+        assert_eq!(original.stage, Some(core::Stage::Indexing));
         for list in [ready.suggestions, ready.requests] {
             assert_eq!(list.count(), 1);
             assert!(list.at(1).is_none());
             let row = list.at(0).unwrap();
+            assert_eq!(row.stage, Some(core::Stage::Ready));
             assert_eq!(row.cover.as_deref(), Some("preview"));
             assert_eq!(row.album_id.as_deref(), Some("navidrome"));
             assert!(!row.retry);

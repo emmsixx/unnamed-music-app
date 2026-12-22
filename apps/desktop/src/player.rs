@@ -2,6 +2,7 @@ use super::*;
 use gpui_base::{LogicalStyledExt, Slider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_component::button::ButtonCustomVariant;
 use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
+use gpui_component::tooltip::Tooltip;
 use music_core::{DOUBLE, HALF, MAX, MIN, NORMAL, Repeat, Transport};
 
 // Include the ends of the thumb in the hit target. The indicator's measured
@@ -353,7 +354,10 @@ impl Player {
             .rounded(px(30.))
             .accessibility_label(label)
             .tooltip(label)
-            .disabled(self.state.current.is_none())
+            .disabled(
+                self.state.current.is_none()
+                    || (matches!(action, Transport::Next) && !self.state.can_skip_next),
+            )
             .on_click(
                 cx.listener(move |this, _, _, _| this.client.send(Command::Transport(action))),
             )
@@ -550,6 +554,20 @@ impl Render for Player {
         let side = layout.side;
         let track = self.state.now_playing();
         let info = row()
+            .id(("playing-song", self.state.track_revision))
+            .when_some(track, |info, song| {
+                // Capture the shared track, and only format the full title
+                // on hover. The position clock repaints this row regularly.
+                let song = song.clone();
+                info.tooltip(move |window, cx| {
+                    let label = if song.artist.is_empty() {
+                        song.title.clone()
+                    } else {
+                        format!("{} — {}", song.title, song.artist)
+                    };
+                    Tooltip::new(label).build(window, cx)
+                })
+            })
             .w(px(side))
             .flex_shrink_0()
             .min_w_0()
@@ -581,7 +599,7 @@ impl Render for Player {
                     )
                     .when_some(track, |column, t| {
                         column.child(
-                            secondary(if self.state.buffering {
+                            secondary(if self.state.show_buffering {
                                 "Buffering…".into()
                             } else {
                                 t.artist.clone()

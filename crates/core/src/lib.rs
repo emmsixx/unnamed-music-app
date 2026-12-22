@@ -135,6 +135,10 @@ pub struct Snapshot {
     pub art: Artwork,
     pub queue: Arc<[Track]>,
     pub current: Option<usize>,
+    /// Available direct skips. Previous on the transport can still restart
+    /// the current track even when a backward swipe cannot go anywhere.
+    pub can_skip_next: bool,
+    pub can_skip_back: bool,
     pub duration_hint: Option<DurationHint>,
     pub playing: bool,
     /// Identifies the current playback selection, including repeated songs.
@@ -144,6 +148,9 @@ pub struct Snapshot {
     /// again, including seeks within the same song. Never advances per frame.
     pub timeline_revision: u64,
     pub buffering: bool,
+    /// Visual feedback for sustained waits. Device and system clocks must
+    /// always follow the immediate buffering flag above.
+    pub show_buffering: bool,
     /// Count of stop notifications applied by the owner. A device adapter
     /// can reject queued snapshots predating a headphone disconnect.
     pub output_stops: u64,

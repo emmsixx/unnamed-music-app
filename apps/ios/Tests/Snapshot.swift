@@ -17,8 +17,9 @@ extension AppSnapshot {
             playlists: PlaylistsView(
                 items: PlaylistList(noHandle: .init()), selected: nil, tracks: songs, current: nil,
                 loading: false, saving: false, error: nil, saved: 0),
-            queue: songs, nowPlaying: nil, durationMs: 0, currentAlbumId: nil, current: nil, playing: false,
+            queue: songs, nowPlaying: nil, durationMs: 0, currentAlbumId: nil, current: nil,
+            canSkipNext: false, canSkipBack: false, playing: false,
             trackRevision: 0, timelineRevision: 0,
-            buffering: false, outputStops: 0, shuffled: false, repeatMode: .off, speed: 100)
+            buffering: false, showBuffering: false, outputStops: 0, shuffled: false, repeatMode: .off, speed: 100)
     }
 }

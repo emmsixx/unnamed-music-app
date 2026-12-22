@@ -84,15 +84,64 @@ final class NativeMusicChecks: XCTestCase {
         }
     }
 
+    // Sample an empty, unfocused server field. Keep the native rendering
+    // (including any system dimming), but leave out the row separators.
+    private func checkPrompt(_ field: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        hittable(field, file: file, line: line)
+        let shot = field.screenshot().image
+        let bounds = CGRect(origin: .zero, size: shot.size).insetBy(dx: 3, dy: 3)
+            .applying(CGAffineTransform(scaleX: shot.scale, y: shot.scale))
+        guard let image = shot.cgImage?.cropping(to: bounds),
+              let rgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: 4 * image.width, space: rgb,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data else {
+            XCTFail("Missing prompt pixels", file: file, line: line)
+            return
+        }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let linear = (0...255).map { value -> Double in
+            let v = Double(value) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        let luminance = withExtendedLifetime(context) {
+            let pixel = data.assumingMemoryBound(to: UInt8.self)
+            return stride(from: 0, to: 4 * image.width * image.height, by: 4).map { i -> Double in
+                let r = linear[Int(pixel[i])]
+                let g = linear[Int(pixel[i + 1])]
+                let b = linear[Int(pixel[i + 2])]
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b
+            }.sorted()
+        }
+        // A few stray pixels shouldn't decide whether a prompt passes.
+        let trim = luminance.count / 500
+        let ratio = (luminance[luminance.count - 1 - trim] + 0.05) / (luminance[trim] + 0.05)
+        XCTAssertGreaterThanOrEqual(ratio, 4.5, "Low contrast in \(field.label)", file: file, line: line)
+    }
+
     private func drag(_ item: XCUIElement, _ x: CGFloat, _ y: CGFloat = 0) {
         let start = item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = start.withOffset(CGVector(dx: x, dy: y))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
     }
     private func tab(_ label: String) { tap(app.tabBars.buttons[label]) }
+
+    func testRestoring() {
+        launch("-Restoring")
+        ready(app.descendants(matching: .any)["login.restoring"])
+        XCTAssertEqual(app.textFields.count, 0)
+        hittable(button("Diagnostics"))
+        shot("restoring")
+        hittable(button("Retry Saved Sign-In"))
+        XCTAssertTrue(app.textFields["Server address"].exists)
+        XCTAssertTrue(app.segmentedControls.buttons["API Key"].exists)
+        shot("restore-failed")
+    }
+
     func testSignIn() {
         launch("-Login")
-        ready(app.textFields.firstMatch)
+        checkPrompt(app.textFields["Server address"])
         shot("login", dark: false)
         tap(app.segmentedControls.buttons["API Key"])
         ready(app.secureTextFields.firstMatch)
@@ -111,6 +160,7 @@ final class NativeMusicChecks: XCTestCase {
         let server = app.textFields.firstMatch
         tap(server)
         server.typeText("https://music.invalid")
+        shot("login-url-dark")
         let secret = app.secureTextFields.firstMatch
         tap(secret)
         secret.typeText("fixture\n")
@@ -130,6 +180,7 @@ final class NativeMusicChecks: XCTestCase {
         shot("settings", dark: false)
         tap(button("Lidarr"))
         ready(app.navigationBars["Lidarr"])
+        checkPrompt(app.textFields["Lidarr server address"])
         shot("lidarr")
         tab("Library")
         ready(app.navigationBars["Library"])
@@ -147,8 +198,14 @@ final class NativeMusicChecks: XCTestCase {
     func testArtistAndRequest() {
         launch()
         tab("Discover")
+        let note = app.staticTexts["discover.searchPrivacy"]
+        let artist = button("Find more albums by Kites")
+        ready(note)
+        hittable(artist)
+        XCTAssertTrue(note.label.contains("MusicBrainz") && note.label.contains("Lidarr"))
+        XCTAssertLessThanOrEqual(note.frame.maxY, artist.frame.minY)
         shot("discover")
-        tap(button("Find more albums by Kites"))
+        artist.tap()
         ready(button("Request Glass Hours"))
         shot("results")
         tap(button("Request Glass Hours"))
@@ -173,7 +230,27 @@ final class NativeMusicChecks: XCTestCase {
         ready(button("Request Glass Hours"))
         tab("Library")
         ready(button("Play album"))
-        app.swipeRight()
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.38))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.38))
+        edge.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        hittable(button("Glass Hours"))
+    }
+
+    func testCollectionReturn() {
+        launch("-Dark")
+        tab("Playlists")
+        tap(button("Evening Rotation"))
+        hittable(button("Play playlist"))
+        shot("playlist-dark")
+        tap(app.navigationBars.buttons.firstMatch)
+        hittable(button("Evening Rotation"))
+        tab("Discover")
+        tap(button("Find more albums by Kites"))
+        tap(button("Open Northbound"))
+        hittable(button("Play album"))
+        tap(app.buttons["Past Midnight"])
+        hittable(button("Request Glass Hours"))
+        shot("discover-return")
     }
     func testPlaylistAndMenu() {
         launch()
@@ -211,6 +288,66 @@ final class NativeMusicChecks: XCTestCase {
         tap(button("Create"))
         ready(button("A New Mix"))
     }
+
+    func testCachedPlaylistWhileRefreshing() {
+        launch("-HoldPlaylists")
+        tab("Playlists")
+        ready(app.descendants(matching: .any)["playlist.progress"])
+        let entry = button("Evening Rotation")
+        hittable(entry)
+        XCTAssertTrue(entry.isEnabled)
+        XCTAssertTrue(app.descendants(matching: .any)["playlist.progress"].exists)
+        entry.tap()
+        hittable(button("Play playlist"))
+    }
+
+    func testPlaylistChooserRefresh() {
+        launch("-SlowPlaylists")
+        tap(button("Glass Hours"))
+        tap(button("Actions for"))
+        tap(button("Add to Playlist"))
+        let entry = button("Evening Rotation")
+        ready(entry)
+        XCTAssertFalse(entry.isEnabled)
+        let frame = entry.frame
+        shot("picker-refreshing")
+        XCTAssertTrue(entry.wait(for: \.isEnabled, toEqual: true, timeout: 7))
+        XCTAssertEqual(entry.frame.midY, frame.midY, accuracy: 1)
+        XCTAssertFalse(button("Field Tapes").isEnabled)
+        shot("picker-refreshed")
+        // Tap the original location close to the bottom of the row, where
+        // an extra status row used to leave the neighbouring playlist.
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.maxY - 12)).tap()
+        hittable(button("Play album"))
+        tab("Playlists")
+        ready(entry)
+        XCTAssertTrue(entry.label.contains("31 songs"), entry.label)
+    }
+
+    func testScrolledPlaylistError() {
+        launch("-RemovalFails")
+        tab("Playlists")
+        tap(button("Evening Rotation"))
+        hittable(button("Play playlist"))
+        app.swipeUp()
+        app.swipeUp()
+        let actions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Actions for song"))
+        guard let more = actions.allElementsBoundByIndex.first(where: {
+            $0.isHittable && $0.frame.midY > 150 && $0.frame.midY < app.frame.midY
+        }) else { return XCTFail("No visible song actions") }
+        more.tap()
+        tap(button("Remove song"))
+        tap(button("Confirm removal"))
+        let error = app.staticTexts["playlist.error"]
+        hittable(error)
+        hittable(app.buttons["Refresh"])
+        XCTAssertFalse(button("Play playlist").isHittable)
+        shot("playlist-error-scrolled")
+        tap(app.buttons["Refresh"])
+        XCTAssertTrue(error.waitForNonExistence(timeout: 7))
+    }
+
     func testPlayerAndQueue() {
         launch()
         tap(button("Signal"))
@@ -235,6 +372,215 @@ final class NativeMusicChecks: XCTestCase {
         ready(button("Signal"))
         XCTAssertTrue(app.buttons["Pause"].exists)
     }
+
+    func testQueueBoundary() {
+        launch("-LastTrack")
+        let title = button("Track 30")
+        hittable(title)
+        XCTAssertFalse(app.buttons["Next"].isEnabled)
+        drag(title, -65)
+        hittable(title)
+        shot("mini-last-track")
+        tap(app.buttons["Pause"])
+        hittable(app.buttons["Play"])
+        XCTAssertFalse(app.buttons["Next"].isEnabled)
+        tap(app.buttons["Play"])
+        hittable(app.buttons["Pause"])
+        title.tap()
+        let next = app.buttons["nowPlaying.next"]
+        ready(next)
+        XCTAssertFalse(next.isEnabled)
+        shot("player-last-track")
+        let playPause = app.buttons["nowPlaying.playPause"]
+        tap(playPause)
+        XCTAssertTrue(playPause.wait(for: \.label, toEqual: "Play", timeout: 7))
+        XCTAssertFalse(next.isEnabled)
+        tap(playPause)
+        XCTAssertTrue(playPause.wait(for: \.label, toEqual: "Pause", timeout: 7))
+        tap(button("Close Player"))
+        drag(title, 75)
+        hittable(button("Track 29"))
+        XCTAssertTrue(app.buttons["Next"].isEnabled)
+        tap(app.buttons["Next"])
+        hittable(title)
+        XCTAssertFalse(app.buttons["Next"].isEnabled)
+    }
+
+    func testPlayerHeadingSizes() {
+        launch("-WrappedHeading", "-LongArtist")
+        tap(button("Take the long way"))
+        let song = app.descendants(matching: .any)["nowPlaying.song"]
+        let next = app.buttons["nowPlaying.next"]
+        let seek = app.sliders["Playback position"]
+        let speed = button("Playback speed")
+        hittable(next)
+        ready(song)
+        XCTAssertTrue(song.label.contains("city lights disappear"), song.label)
+        XCTAssertTrue(song.label.contains("Orchestra"), song.label)
+        hittable(seek)
+        hittable(speed)
+        let controls = [next, seek, speed]
+        let original = controls.map { $0.frame.midY }
+        shot("player-wrapped-heading")
+        next.tap()
+        ready(song)
+        XCTAssertTrue(song.label.contains("Pacific"), song.label)
+        for (element, expected) in zip(controls, original) {
+            XCTAssertEqual(element.frame.midY, expected, accuracy: 1, element.label)
+        }
+        shot("player-single-heading")
+    }
+
+    func testFastSwipes() {
+        launch("-Dark")
+        let first = button("Signal")
+        hittable(first)
+        let label = first.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.65))
+        label.press(forDuration: 0.02, thenDragTo: label.withOffset(CGVector(dx: -88, dy: 0)),
+                    withVelocity: .fast, thenHoldForDuration: 0)
+        let second = button("Pacific")
+        hittable(second)
+        let art = second.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
+        art.press(forDuration: 0.02, thenDragTo: art.withOffset(CGVector(dx: 88, dy: 0)),
+                  withVelocity: .fast, thenHoldForDuration: 0)
+        hittable(first)
+        XCTAssertFalse(app.navigationBars["Now Playing"].exists)
+        XCTAssertTrue(app.buttons["Pause"].isHittable)
+    }
+
+    func testShortCaptionSwipe() {
+        launch("-ShortCaption", "-Dark")
+        let first = app.buttons["I, X"]
+        let second = button("Pacific")
+        hittable(first)
+        let frame = first.frame
+        shot("mini-player-short-caption")
+        // The held drag and the first frame of the return must retain the
+        // two single letters, even though the rate occupies more space.
+        drag(first, -96)
+        hittable(second)
+        drag(second, 96)
+        hittable(first)
+        XCTAssertEqual(first.frame, frame)
+        XCTAssertTrue(app.buttons["Pause"].isHittable)
+        XCTAssertFalse(app.navigationBars["Now Playing"].exists)
+    }
+
+    func testBufferingNotice() {
+        launch("-SlowStream")
+        tap(button("Signal"))
+        let next = app.buttons["nowPlaying.next"]
+        tap(next)
+        let notice = app.staticTexts["Buffering…"]
+        ready(notice)
+        let song = app.descendants(matching: .any)["nowPlaying.song"]
+        XCTAssertTrue(song.label.contains("Pacific"), song.label)
+        XCTAssertTrue(song.label.contains("Early Shift"), song.label)
+        shot("player-buffering")
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 7))
+        XCTAssertTrue(next.isHittable)
+    }
+
+    func testPlayerTransitionAndReturn() {
+        launch("-LongTitle", "-Dark")
+        let title = button("Take the long way")
+        let pause = app.buttons["Pause"]
+        let next = app.buttons["Next"]
+        hittable(title)
+        for control in [title, pause, next] {
+            hittable(control)
+            XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+        }
+        XCTAssertEqual(pause.frame.midY, title.frame.midY, accuracy: 1)
+        XCTAssertEqual(next.frame.midX - pause.frame.midX, 44, accuracy: 1)
+        XCTAssertFalse(title.frame.intersects(pause.frame))
+        shot("mini-player-dark")
+
+        // No previous occurrence. The caption should settle without
+        // opening the player or hiding its title.
+        drag(title, 70)
+        hittable(title)
+        XCTAssertFalse(app.navigationBars["Now Playing"].exists)
+        shot("mini-player-boundary")
+        title.tap()
+        let bar = app.navigationBars["Now Playing"]
+        hittable(bar)
+        // XCTest can retain the zoom source in its tree behind the sheet.
+        // Only the sheet's transport should accept input.
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", "Next")).allElementsBoundByIndex
+        let active = matches.filter(\.isHittable)
+        XCTAssertEqual(active.map(\.identifier), ["nowPlaying.next"], app.debugDescription)
+        shot("player-open-dark")
+        let sheetNext = app.buttons["nowPlaying.next"]
+        let transportY = sheetNext.frame.midY
+        tap(sheetNext)
+        let song = app.descendants(matching: .any)["nowPlaying.song"]
+        ready(song)
+        XCTAssertTrue(song.label.contains("Pacific"), song.label)
+        XCTAssertEqual(sheetNext.frame.midY, transportY, accuracy: 1)
+        shot("player-short-title")
+        // Pull the sheet through most of the screen, starting on the art.
+        // A swipe confined to the short navigation bar can snap back.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.27))
+        let finish = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.94))
+        start.press(forDuration: 0.08, thenDragTo: finish, withVelocity: .fast, thenHoldForDuration: 0.05)
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 7))
+        hittable(button("Pacific"))
+        shot("mini-player-return")
+
+        let cover = button("Pacific").coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
+        cover.press(forDuration: 0.05, thenDragTo: cover.withOffset(CGVector(dx: 80, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.25)
+        hittable(title)
+        drag(title, -75)
+        hittable(button("Pacific"))
+        XCTAssertTrue(pause.isHittable)
+        shot("mini-player-swiped")
+    }
+
+    func testMiniPlayerRateAndMissingArtwork() {
+        launch("-LongTitle", "-LongArtist")
+        let title = button("Take the long way")
+        let next = app.buttons["Next"]
+        hittable(title)
+        hittable(next)
+        let originalWidth = title.frame.width
+        let nextCenter = next.frame.midX
+        let customRate = title.value as? String
+        XCTAssertTrue(title.label.contains("Orchestra"))
+        XCTAssertNotNil(customRate)
+        shot("mini-player-long-artist")
+
+        // Returning at normal speed should give the artist more room
+        // without moving the title or either playback button.
+        title.tap()
+        tap(button("Playback speed"))
+        let normal = button("Normal speed")
+        tap(normal)
+        XCTAssertTrue(normal.wait(for: \.isSelected, toEqual: true, timeout: 7))
+        tap(app.navigationBars.buttons["Done"])
+        tap(button("Close Player"))
+        hittable(title)
+        XCTAssertNotNil(title.value as? String)
+        XCTAssertNotEqual(title.value as? String, customRate)
+        XCTAssertEqual(title.frame.width, originalWidth, accuracy: 1)
+        XCTAssertEqual(next.frame.midX, nextCenter, accuracy: 1)
+        shot("mini-player-normal-speed")
+
+        // A missing cover between two real ones must never preserve
+        // the previous album, shift the caption or disable the controls.
+        for name in ["Pacific", "Late Train", "On the other side", "Nights", "Radio"] {
+            tap(next)
+            let song = button(name)
+            hittable(song)
+            XCTAssertEqual(song.frame.width, originalWidth, accuracy: 1)
+            XCTAssertEqual(next.frame.midX, nextCenter, accuracy: 1)
+            if name == "Nights" { shot("mini-player-no-cover") }
+        }
+        shot("mini-player-cover-restored")
+    }
+
     func testControlSwipes() {
         launch()
         let pause = app.buttons["Pause"]
@@ -367,8 +713,13 @@ final class NativeMusicChecks: XCTestCase {
     func testOfflineSetupReturnsToDiscover() {
         launch("-NoLidarr", "-Dark")
         tab("Discover")
+        let note = app.staticTexts["discover.searchPrivacy"]
+        ready(note)
+        XCTAssertTrue(note.label.contains("MusicBrainz"))
+        XCTAssertFalse(note.label.contains("Lidarr"))
         tap(button("Set Up Lidarr"))
         ready(app.navigationBars["Lidarr"])
+        checkPrompt(app.textFields["Lidarr server address"])
         shot("lidarr-dark", dark: true)
         app.navigationBars.buttons.firstMatch.tap()
         ready(app.navigationBars["Discover"])
@@ -377,7 +728,15 @@ final class NativeMusicChecks: XCTestCase {
     }
     func testSavedConnection() {
         launch("-Saved", "-Login", "-Dark")
-        ready(button("Retry Saved Sign-In"))
+        hittable(button("Retry Saved Sign-In"))
+        hittable(button("Sign Out of Navidrome"))
+        hittable(button("Diagnostics"))
+        let connect = app.buttons["Connect"]
+        ready(connect)
+        XCTAssertFalse(connect.isEnabled)
+        XCTAssertGreaterThanOrEqual(connect.frame.height, 44)
+        XCTAssertTrue(app.frame.contains(connect.frame), "Connect is outside the form's initial viewport")
+        checkPrompt(app.textFields["Server address"])
         shot("saved", dark: true)
         tap(button("Dismiss"))
         tap(button("Sign Out of Navidrome"))

@@ -273,14 +273,27 @@ impl Shell {
                 "Connect Lidarr"
             })
             .on_click(cx.listener(|this, _, window, cx| this.connect_lidarr(window, cx)));
-        body
-            .child(self.field("Server address", &self.lid_server, false))
-            .child(self.field("Lidarr API key", &self.lid_key, true))
-            .child(
-                self.field("Root folder path on the server", &self.root, false)
-                    .child(secondary("Choose a folder that Navidrome scans. Only the requested album is monitored.")),
-            )
-            .child(row().child(connect))
+        body.child(
+            row()
+                .gap_4()
+                .child(
+                    self.field("Server address", &self.lid_server, false)
+                        .flex_1()
+                        .min_w_0(),
+                )
+                .child(
+                    self.field("Lidarr API key", &self.lid_key, true)
+                        .flex_1()
+                        .min_w_0(),
+                ),
+        )
+        .child(
+            self.field("Root folder path on the server", &self.root, false)
+                .child(secondary(
+                    "Choose a folder that Navidrome scans. Only the requested album is monitored.",
+                )),
+        )
+        .child(row().child(connect))
     }
 }
 

@@ -217,14 +217,18 @@ impl Queue {
         }
     }
 
+    pub fn previous_index(&self) -> Option<usize> {
+        self.current()?;
+        self.cursor
+            .checked_sub(1)
+            .or_else(|| (self.repeat == Repeat::All).then(|| self.order.len() - 1))
+    }
+
     pub fn previous_track(&mut self) -> bool {
-        if self.cursor > 0 {
-            self.cursor -= 1;
-        } else if self.repeat == Repeat::All && !self.order.is_empty() {
-            self.cursor = self.order.len() - 1;
-        } else {
+        let Some(previous) = self.previous_index() else {
             return false;
-        }
+        };
+        self.cursor = previous;
         true
     }
 }

@@ -171,10 +171,16 @@ final class AudioHost: NSObject {
         guard output.apply(view) else { return }
         let next = SystemPlayback(view)
         guard next != playback else { return }
-        if next?.duration != playback?.duration {
-            let seek = MPRemoteCommandCenter.shared().changePlaybackPositionCommand
+        if next?.duration != playback?.duration || next?.canSkipNext != playback?.canSkipNext {
+            let center = MPRemoteCommandCenter.shared()
             for (command, _) in remotes {
-                command.isEnabled = command === seek ? ((next?.duration ?? 0) > 0) : next != nil
+                if command === center.changePlaybackPositionCommand {
+                    command.isEnabled = (next?.duration ?? 0) > 0
+                } else if command === center.nextTrackCommand {
+                    command.isEnabled = next?.canSkipNext == true
+                } else {
+                    command.isEnabled = next != nil
+                }
             }
         }
         playback = next

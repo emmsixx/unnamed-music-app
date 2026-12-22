@@ -551,11 +551,13 @@ async fn previous_track_changes_the_sound_after_the_button_restart_threshold() {
     let (_root, server, client, mut out) = start_track(server).await;
 
     let first = client.snapshot();
+    assert!(first.can_skip_next && !first.can_skip_back);
     client.send(Command::Transport(Transport::Next));
     client.send(first.seek(3500));
     client.checkpoint().await;
     let second = client.snapshot();
     assert_ne!(second.track_revision, first.track_revision);
+    assert!(!second.can_skip_next && second.can_skip_back);
     assert_eq!(client.position_ms(), 0);
     assert!(client.diagnostics().contains("track_changed_ms  3500"));
     client.send(second.seek(4000));
@@ -587,6 +589,12 @@ async fn previous_track_changes_the_sound_after_the_button_restart_threshold() {
     assert_eq!(client.position_ms(), 100);
     assert_tone(&listen(&client, &mut out, 4800).await, 44);
     assert_eq!(client.position_ms(), 200);
+    client.send(Command::Transport(Transport::Repeat));
+    let wrapping = wait(&client, |s| s.repeat == Repeat::All).await;
+    assert!(wrapping.can_skip_back && wrapping.can_skip_next);
+    client.send(Command::Transport(Transport::Repeat));
+    let single = wait(&client, |s| s.repeat == Repeat::One).await;
+    assert!(!single.can_skip_back && single.can_skip_next);
 }
 
 #[tokio::test]

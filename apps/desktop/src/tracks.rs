@@ -322,13 +322,9 @@ impl Shell {
         } else {
             format!("{} — {}", t.title, t.artist)
         };
+        let collection = keyboard::Collection::Tracks(source);
         let play_target = self
-            .list_item(
-                row().id(("track", i)),
-                keyboard::Collection::Tracks(source),
-                i,
-                cx,
-            )
+            .list_target(row().id(("track", i)), collection, i)
             .role(Role::Button)
             .aria_label(format!("Play {label}"))
             .border_1()
@@ -410,7 +406,8 @@ impl Shell {
             );
 
         let list = tracks.clone();
-        row()
+        // Listen on the row so list navigation also works from its buttons.
+        self.list_keys(row(), collection, i, cx)
             .w_full()
             .h(px(if album { 50. } else { SONG_HEIGHT }))
             .pr(px(14.))

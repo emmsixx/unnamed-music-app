@@ -12,6 +12,14 @@ struct MusicApp: App {
                 .environment(model)
                 .tint(.music)
                 .task { await model.observe() }
+                // A notice can appear in both a sheet and its parent. Announce
+                // each new failure once without moving VoiceOver focus.
+                .onChange(of: model.state.error, initial: true) { _, error in
+                    if let error { AccessibilityNotification.Announcement(error).post() }
+                }
+                .onChange(of: model.state.playlists.error) { _, error in
+                    if let error { AccessibilityNotification.Announcement(error).post() }
+                }
                 .onChange(of: phase) { _, next in
                     if next != .inactive { model.send(.foreground(active: next == .active)) }
                 }
@@ -20,7 +28,41 @@ struct MusicApp: App {
 }
 
 extension Color {
-    static let music = Color(uiColor: .systemRed)
+    // Use the more legible system red for small titles and tinted controls.
+    static let music = Color(uiColor: UIColor { traits in
+        UIColor.systemRed.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
+    })
+    // Prominent buttons have white labels in both appearances.
+    static let musicFill = Color(uiColor: UIColor.systemRed.resolvedColor(with: UITraitCollection { traits in
+        traits.userInterfaceStyle = .light
+        traits.accessibilityContrast = .high
+    }))
+
+    // System placeholders can be hard to read on a grouped form. Keep
+    // prompts and small details distinct from both entered text and dimmed
+    // controls, including when Increase Contrast is enabled.
+    static let supportingText = Color(uiColor: UIColor { traits in
+        UIColor.label.resolvedColor(with: traits)
+            .withAlphaComponent(traits.accessibilityContrast == .high ? 0.80 : 0.62)
+    })
+}
+
+extension View {
+    func musicPrimaryButton() -> some View {
+        buttonStyle(.borderedProminent).controlSize(.large).tint(.musicFill)
+    }
+}
+
+extension TextField where Label == Text {
+    init(form title: LocalizedStringKey, text: Binding<String>, example: LocalizedStringKey? = nil) {
+        self.init(title, text: text, prompt: Text(example ?? title).foregroundStyle(Color.supportingText))
+    }
+}
+
+extension SecureField where Label == Text {
+    init(form title: LocalizedStringKey, text: Binding<String>) {
+        self.init(title, text: text, prompt: Text(title).foregroundStyle(Color.supportingText))
+    }
 }
 
 extension MusicModel {
@@ -57,6 +99,8 @@ private struct MusicTabs: View {
     @Environment(MusicModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var playerTransition
+    @State private var artwork = PlayerArtwork()
 
     var body: some View {
         @Bindable var model = model
@@ -68,8 +112,18 @@ private struct MusicTabs: View {
                     model.send(.refreshPlaylists)
                 }
             }
-            .sheet(isPresented: $model.showingPlayer) {
-                PlayerSheet().presentationDragIndicator(.visible)
+            .sheet(item: $model.playerSource) { source in
+                if #available(iOS 18.0, *), !reduceMotion {
+                    PlayerSheet()
+                        .presentationDragIndicator(.visible)
+                        .navigationTransition(.zoom(sourceID: source, in: playerTransition))
+                } else {
+                    PlayerSheet().presentationDragIndicator(.visible)
+                }
+            }
+            .environment(artwork)
+            .task(id: model.state.nowPlaying?.cover) {
+                await artwork.load(model.state.nowPlaying?.cover)
             }
             .safeAreaInset(edge: .top, spacing: 0) { ErrorNotice() }
     }
@@ -82,7 +136,9 @@ private struct MusicTabs: View {
             tabs(legacyPlayer: false)
                 .tabBarMinimizeBehavior(typeSize.isAccessibilitySize || reduceMotion ? .never : .onScrollDown)
                 .tabViewBottomAccessory(isEnabled: model.state.nowPlaying != nil) {
-                    if let track = model.state.nowPlaying { PlayerAccessory(track: track) }
+                    if let track = model.state.nowPlaying {
+                        PlayerAccessory(track: track, namespace: playerTransition)
+                    }
                 }
         } else {
             tabs(legacyPlayer: true)
@@ -110,13 +166,13 @@ private struct MusicTabs: View {
         NavigationStack {
             content()
                 .navigationDestination(isPresented: model.detailBinding(for: tab)) {
-                    AlbumDetail()
+                    AlbumDetail(origin: tab)
                 }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if legacyPlayer, let track = model.state.nowPlaying {
-                MiniPlayer(track: track)
-                    .padding(.horizontal, 16).padding(.vertical, 8)
+                MiniPlayer(track: track, source: .bar(tab), namespace: playerTransition)
+                    .padding(.vertical, 6)
                     .background(.bar)
                     .overlay(alignment: .top) { Divider() }
             }

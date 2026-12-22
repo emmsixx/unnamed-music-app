@@ -16,9 +16,9 @@ Use familiar iPhone navigation, system colors and the listener’s own artwork. 
 ## Listening flow
 
 - Put the two Navidrome sign-in methods together. Keep diagnostics reachable before connecting.
-- Open on Library with Recently Added and search. Preserve each tab’s place when moving through the app.
-- Give an album or playlist one centered Play button. Keep the song menu separate from the play target. Confirm the exact occurrence before removing it.
-- Keep playback within reach of the thumb. Let the system position the mini-player with the tab bar. Open Now Playing as a sheet with the queue and speed controls within reach.
+- Open on Library with Recently Added and search. Preserve each tab’s place when moving through the app. Let the album or playlist stay visible through Back.
+- Give an album or playlist one centered Play button. Keep the song menu separate from the play target. Confirm the exact occurrence before removing it. Keep selection targets still when a refresh finishes.
+- Let the system position the mini-player with the tab bar. Keep artwork still during a swipe. Give the title its own line and show the current speed beside the artist when changed. Expand Now Playing from the tapped bar and return there after a track change.
 - Show server status in Settings. Push the same Lidarr editor from the screen that needs it. A request confirmation names the album and artist.
 
 ## Verification

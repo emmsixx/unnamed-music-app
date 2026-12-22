@@ -27,7 +27,7 @@ mod output;
 #[cfg(test)]
 mod restore;
 mod storage;
-use output::OutputWatch;
+use output::{BufferingNotice, OutputWatch};
 
 const OUTPUT_ERROR: &str =
     "Audio output unavailable. Check the playback device and press Play to retry.";
@@ -83,6 +83,7 @@ pub(super) struct Worker {
     pub output_until: Option<Instant>,
     pub route_delay: Duration,
     output_watch: OutputWatch,
+    buffering_notice: BufferingNotice,
     pub source: PlaybackSource,
     pub pending_seek: Option<PendingSeek>,
     pub pending_start: Option<PendingStart>,
@@ -156,6 +157,7 @@ impl Worker {
             output_until: None,
             route_delay: Duration::ZERO,
             output_watch: OutputWatch::default(),
+            buffering_notice: BufferingNotice::default(),
             source: PlaybackSource::Original,
             pending_seek: None,
             pending_start: None,
@@ -232,6 +234,10 @@ impl Worker {
             self.snapshot.buffering = buffering;
             self.snapshot.timeline_revision += 1;
         }
+        self.buffering_notice
+            .update(&mut self.snapshot, Instant::now());
+        self.snapshot.can_skip_next = self.queue.next_index(false).is_some();
+        self.snapshot.can_skip_back = self.queue.previous_index().is_some();
         self.snapshot.playlists.current = self.playlist_position();
         self.snapshot.revision += 1;
         {
@@ -400,6 +406,7 @@ impl Worker {
                 self.publish();
             } else if interrupted
                 || self.snapshot.buffering != self.engine.buffering()
+                || self.buffering_notice.due(now)
                 || self.covers.publish_in().is_zero()
             {
                 self.publish();

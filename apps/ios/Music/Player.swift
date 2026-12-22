@@ -1,14 +1,50 @@
 import SwiftUI
 import UIKit
 
+extension Animation {
+    // The cover, metadata and current-song indicator change together.
+    static let playbackChange = Animation.easeOut(duration: 0.16)
+}
+
+// The tab bar and its sheet share a single decoded cover. Expanding the
+// player doesn't start a second load or briefly replace the art with a disc.
+@MainActor
+@Observable
+final class PlayerArtwork {
+    private(set) var image: UIImage?
+
+    func load(_ path: String?) async {
+        let next: UIImage?
+        if let path {
+            next = await AlbumImage.load(path)
+        } else {
+            next = nil
+        }
+        guard !Task.isCancelled else { return }
+        image = next
+    }
+}
+
+private struct PlayerCover: View {
+    @Environment(PlayerArtwork.self) private var artwork
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let radius: CGFloat
+
+    var body: some View {
+        CoverTile(image: artwork.image, radius: radius)
+            .animation(reduceMotion ? nil : .playbackChange, value: artwork.image)
+    }
+}
+
 #if compiler(>=6.2.1)
 @available(iOS 26.1, *)
 struct PlayerAccessory: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     let track: TrackView
+    let namespace: Namespace.ID
 
     var body: some View {
-        MiniPlayer(track: track, inline: placement == .inline)
+        MiniPlayer(track: track, source: placement == .inline ? .inline : .expanded, namespace: namespace)
     }
 }
 #endif
@@ -17,78 +53,168 @@ struct MiniPlayer: View {
     @Environment(MusicModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.16)))
-    private var swipeOffset: CGFloat = 0
+    @Environment(\.layoutDirection) private var direction
+    @State private var widths = CaptionWidths()
+    @GestureState private var tracking = false
+    @State private var swipe: PlayerSwipe?
+    @State private var arrival: CGFloat = 0
     let track: TrackView
-    var inline = false
+    let source: PlayerSource
+    let namespace: Namespace.ID
 
     private var changeTrack: some Gesture {
         DragGesture(minimumDistance: 12)
-            .updating($swipeOffset) { drag, offset, _ in
-                offset = reduceMotion ? 0 : PlayerGesture.offset(drag.translation)
+            .updating($tracking) { drag, tracking, transaction in
+                transaction.animation = nil
+                if !tracking {
+                    tracking = true
+                    arrival = 0
+                    swipe = PlayerSwipe(revision: model.state.trackRevision, translation: drag.translation)
+                } else {
+                    swipe = swipe?.moved(to: drag.translation)
+                }
             }
             .onEnded { drag in
-                if let action = PlayerGesture.changeTrack(
-                    drag.translation, projected: drag.predictedEndTranslation.width
-                ) {
-                    model.send(action)
+                // Keep the last drawn position until the selection changes.
+                // Animating a GestureState reset while handing that position
+                // to a second offset can double the travel for a frame.
+                let view = model.state
+                guard let action = swipe?.moved(to: drag.translation).action(
+                    for: view.trackRevision, projected: drag.predictedEndTranslation.width
+                ) else { settle(); return }
+                let available = drag.translation.width < 0 ? view.canSkipNext : view.canSkipBack
+                if !reduceMotion && available {
+                    // A new title can be a single letter. Its first frame
+                    // still has the outgoing song's text measurements.
+                    let fromLeft = drag.translation.width > 0
+                    let distance: CGFloat = fromLeft != (direction == .rightToLeft) ? CaptionWidths.inset : 24
+                    arrival = fromLeft ? -distance : distance
+                } else {
+                    settle()
                 }
+                model.send(action)
             }
     }
 
-    var body: some View {
+    private func settle() {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.20)) {
+            swipe = nil
+            arrival = 0
+        }
+    }
+
+    @ViewBuilder var body: some View {
+        if #available(iOS 18.0, *), !reduceMotion {
+            bar.matchedTransitionSource(id: source, in: namespace) { source in
+                source.clipShape(.rect(cornerRadius: 24))
+            }
+        } else {
+            bar
+        }
+    }
+
+    private var bar: some View {
         let view = model.state
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             Button {
-                model.showingPlayer = true
+                model.playerSource = source
             } label: {
-                HStack(spacing: 8) {
-                    HStack(spacing: 10) {
-                        AlbumImage(path: track.cover, maxPixelSize: 144, radius: 6)
-                            .frame(width: inline ? 32 : 38, height: inline ? 32 : 38)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(track.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                                .lineLimit(1)
-                            if !inline && !typeSize.isAccessibilitySize {
-                                if view.buffering || !track.artist.isEmpty {
-                                    // The tab accessory floats over artwork. Keep the
-                                    // smaller line legible on a translucent background.
-                                    Text(view.buffering ? "Buffering…" : track.artist)
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.primary.opacity(0.8))
-                                }
-                            }
-                        }
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .offset(x: reduceMotion ? 0 : swipeOffset)
-                    .clipped()
-                    if view.speed != model.limits.normal && !inline && typeSize <= .large {
-                        Text("\(view.multiplier, specifier: "%.2f")×")
-                            .font(.caption.monospacedDigit().bold()).foregroundStyle(.primary)
-                            .fixedSize()
-                    }
+                HStack(spacing: 0) {
+                    PlayerCover(radius: 5)
+                        .frame(width: source.cover, height: source.cover)
+                    songText(view)
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(.leading, source.leading)
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("\(track.title), \(track.artist)")
             .accessibilityValue("Speed \(view.multiplier, specifier: "%.2f") times")
             .accessibilityHint("Show player, speed and queue")
-            .accessibilityAction(named: "Previous track") { model.send(.previousTrack) }
-            .accessibilityAction(named: "Next track") { model.send(.next) }
+            .accessibilityActions {
+                if view.canSkipBack { Button("Previous track") { model.send(.previousTrack) } }
+                if view.canSkipNext { Button("Next track") { model.send(.next) } }
+            }
             TransportButton(view.playing ? "Pause" : "Play", view.playing ? "pause.fill" : "play.fill", .toggle)
+                .font(.title3.weight(.semibold))
             TransportButton("Next", "forward.fill", .next)
+                .font(.body.weight(.semibold))
+                .disabled(!view.canSkipNext)
         }
-        .font(.title3)
+        .padding(.trailing, source.trailing)
         .buttonStyle(.plain)
         .contentShape(Rectangle())
+        // The zoom source stays mounted under the sheet. Expose just one
+        // set of transport controls to VoiceOver while the player is open.
+        .accessibilityElement(children: .contain)
+        .accessibilityHidden(model.playerSource != nil)
+        .allowsHitTesting(model.playerSource == nil)
         .highPriorityGesture(changeTrack)
+        .task(id: tracking ? nil : swipe) {
+            // Recover from system cancellation or a concurrent queue edit
+            // that invalidated the skip. A new drag cancels this task.
+            guard !tracking, swipe != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(220)) } catch { return }
+            settle()
+        }
+    }
+
+    @ViewBuilder private func songText(_ view: AppSnapshot) -> some View {
+        let twoLines = source != .inline && typeSize <= .xxLarge
+        let showSpeed = view.speed != model.limits.normal
+        let artist = view.showBuffering ? "Buffering…" : track.artist
+        let showsArtist = twoLines && !artist.isEmpty
+        let caption = VStack(alignment: .leading, spacing: 0) {
+            Text(track.title)
+                .font(twoLines ? .caption.bold() : .subheadline.weight(.semibold))
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.title = $0 }
+            if showsArtist || (twoLines && showSpeed) {
+                HStack(spacing: 4) {
+                    if showsArtist {
+                        Text(artist).foregroundStyle(.primary.opacity(0.88))
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.artist = $0 }
+                    }
+                    if showSpeed {
+                        if showsArtist { Text("·") }
+                        Text("\(view.multiplier, specifier: "%.2f")×")
+                            .monospacedDigit().fixedSize()
+                    }
+                }
+                .font(.caption.weight(.medium))
+            }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, CaptionWidths.inset)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.bar = $0 }
+        .contentTransition(.identity)
+
+        if reduceMotion {
+            caption
+        } else {
+            // There is exactly one caption. Replacing it with a pair of
+            // simultaneous transitions superimposes two songs mid-swipe.
+            let rtl = direction == .rightToLeft
+            let offset: CGFloat = swipe.map { drag in
+                let limit = widths.travel(for: drag.translation.width, showsArtist: showsArtist, rightToLeft: rtl)
+                return drag.offset(for: view.trackRevision, reduceMotion: reduceMotion, limit: limit)
+            } ?? 0
+            caption
+                .offset(x: offset)
+                .keyframeAnimator(initialValue: 1.0, trigger: track.id) { [arrival] text, progress in
+                    text.offset(x: arrival * CGFloat(1 - progress))
+                        .opacity(PlayerGesture.opacity(offset: offset, arrival: progress))
+                } keyframes: { _ in
+                    MoveKeyframe(0.0)
+                    LinearKeyframe(1.0, duration: 0.22, timingCurve: .easeOut)
+                }
+                .clipped()
+        }
     }
 }
 
 private struct TransportButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(MusicModel.self) private var model
     let label: String
     let symbol: String
@@ -109,6 +235,7 @@ private struct TransportButton: View {
             model.send(action)
         } label: {
             Image(systemName: symbol)
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .foregroundStyle(selected ? Color.music : .primary)
                 .frame(width: size, height: size)
@@ -117,6 +244,7 @@ private struct TransportButton: View {
                         Circle().fill(Color.music.opacity(0.14)).padding(3)
                     }
                 }
+                .animation(reduceMotion ? nil : .playbackChange, value: selected)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -137,13 +265,14 @@ struct PlayerSheet: View {
         NavigationStack {
             GeometryReader { proxy in
                 let layout = PlayerLayout(size: proxy.size, accessibility: typeSize.isAccessibilitySize)
+                let inset: CGFloat = layout.sideBySide ? 8 : 16
                 ScrollView {
                     if let track = model.state.nowPlaying {
                         player(track, layout: layout)
                             .frame(maxWidth: layout.sideBySide ? 840 : 460)
-                            .frame(maxWidth: .infinity, minHeight: max(0, proxy.size.height - 32))
+                            .frame(maxWidth: .infinity, minHeight: max(0, proxy.size.height - 2 * inset))
                             .padding(.horizontal, 20)
-                            .padding(.vertical, 16)
+                            .padding(.vertical, inset)
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -167,33 +296,53 @@ struct PlayerSheet: View {
         let view = model.state
         let stack = layout.sideBySide
             ? AnyLayout(HStackLayout(spacing: 28))
-            : AnyLayout(VStackLayout(spacing: 28))
+            : AnyLayout(VStackLayout(spacing: 16))
         return stack {
-            AlbumImage(path: track.cover, radius: 12)
+            PlayerCover(radius: 12)
                 .frame(width: layout.cover, height: layout.cover)
                 .shadow(color: .black.opacity(view.playing ? 0.20 : 0.10), radius: 14, y: 8)
                 .scaleEffect(view.playing || reduceMotion ? 1 : 0.90)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: view.playing)
-            VStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(track.title).font(.title2.bold())
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    let artist = track.artist.isEmpty ? track.album : track.artist
-                    if !artist.isEmpty {
-                        Text(artist).font(.title3).foregroundStyle(.secondary)
-                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    }
+            VStack(spacing: layout.sideBySide ? 8 : 16) {
+                VStack(spacing: layout.sideBySide ? 0 : 4) {
+                    heading(track)
+                    PlaybackPosition(durationMs: view.durationMs, revision: view.trackRevision)
+                        .id(view.trackRevision)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                PlaybackPosition(durationMs: view.durationMs, revision: view.trackRevision)
-                    .id(view.trackRevision)
                 transport(view)
                 playerActions(view)
             }
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private func heading(_ track: TrackView) -> some View {
+        let artist = track.artist.isEmpty ? track.album : track.artist
+        return ZStack(alignment: .leading) {
+            // Size the block using the native fonts, keeping the actual title
+            // and artist together when either needs only one line.
+            if !typeSize.isAccessibilitySize {
+                VStack(spacing: 3) {
+                    Text(" ").font(.title2.bold())
+                    Text(" ").font(.title3)
+                }
+                .lineLimit(2, reservesSpace: true)
+                .hidden().accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(track.title).font(.title2.bold())
+                if !artist.isEmpty {
+                    Text(artist).font(.title3).foregroundStyle(Color.supportingText)
+                }
+            }
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentTransition(.opacity)
+        .animation(reduceMotion ? nil : .playbackChange, value: track.id)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("nowPlaying.song")
     }
 
     private func transport(_ view: AppSnapshot) -> some View {
@@ -209,6 +358,8 @@ struct PlayerSheet: View {
                 .accessibilityIdentifier("nowPlaying.playPause")
             Spacer(minLength: 0)
             TransportButton("Next", "forward.fill", .next)
+                .disabled(!view.canSkipNext)
+                .accessibilityIdentifier("nowPlaying.next")
             Spacer(minLength: 0)
             TransportButton(
                 "Repeat", view.repeatMode == .one ? "repeat.1" : "repeat", .repeat,
@@ -298,14 +449,14 @@ private struct PlaybackPosition: View {
                 HStack {
                     Text(timeLabel(time.elapsed))
                     Spacer()
-                    if model.state.buffering { Text("Buffering…") }
+                    if model.state.showBuffering { Text("Buffering…") }
                     Spacer()
                     if let remaining = time.remaining {
                         Text("−\(timeLabel(remaining))")
                             .accessibilityLabel("\(timeLabel(remaining)) remaining")
                     }
                 }
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .font(.caption.monospacedDigit()).foregroundStyle(Color.supportingText)
             }
         }
         .onDisappear { preview = nil }
@@ -437,7 +588,7 @@ private struct SpeedControl: View {
                 preset("1×", "Normal speed", limits.normal)
                 preset("DT", "Double Time", limits.double)
             }
-            Text("Pitch follows speed.").font(.footnote).foregroundStyle(.secondary)
+            Text("Pitch follows speed.").font(.footnote).foregroundStyle(Color.supportingText)
         }
     }
 

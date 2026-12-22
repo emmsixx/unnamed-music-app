@@ -9,7 +9,7 @@ private struct LidarrConnectionButton: View {
             if model.state.lidarrConnecting {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
-                    Text("Connecting to Lidarr…").foregroundStyle(.secondary)
+                    Text("Connecting to Lidarr…").foregroundStyle(Color.supportingText)
                 }
             } else if model.state.canRetryLidarr {
                 Button { model.send(.retryLidarr) } label: {
@@ -68,7 +68,7 @@ struct DiscoverView: View {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
                         Text(view.discoveryError == nil ? "Checking for more albums…" : "Checking your library…")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(Color.supportingText)
                     }
                     .listRowSeparator(.hidden)
                 }
@@ -103,6 +103,14 @@ struct DiscoverView: View {
     @ViewBuilder private func artists(_ view: AppSnapshot) -> some View {
         let count = Int(view.artistSeeds.count())
         Section {
+            // Explain the lookup before a listener chooses an artist. A
+            // normal row scrolls out of the way even at large text sizes.
+            Text(view.lidarrConnected
+                 ? "MusicBrainz and your Lidarr server receive only searches you submit and artists you choose."
+                 : "MusicBrainz receives only searches you submit and artists you choose.")
+                .font(.footnote).foregroundStyle(Color.supportingText)
+                .listRowSeparator(.hidden)
+                .accessibilityIdentifier("discover.searchPrivacy")
             if count > 0 {
                 ForEach(0..<count, id: \.self) { index in
                     IndexedAlbum(albums: view.artistSeeds, index: index) { album in
@@ -114,7 +122,7 @@ struct DiscoverView: View {
                                     .frame(width: 56, height: 56)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(album.artist).font(.body.weight(.medium))
-                                    Text(album.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                    Text(album.title).font(.subheadline).foregroundStyle(Color.supportingText).lineLimit(2)
                                 }
                                 Spacer(minLength: 4)
                                 Image(systemName: "magnifyingglass")
@@ -136,8 +144,6 @@ struct DiscoverView: View {
             if count > 0 {
                 Text("Artists in Your Library").font(.title2.bold()).textCase(nil).foregroundStyle(.primary)
             }
-        } footer: {
-            Text("Only searches you submit and artists you choose are sent to MusicBrainz and your connected Lidarr server.")
         }
     }
 }
@@ -170,7 +176,7 @@ struct RequestsView: View {
                              : "Connect Lidarr to request albums and follow imports.")
                     } actions: {
                         LidarrConnectionButton(setupTitle: "Set Up Lidarr")
-                            .buttonStyle(.borderedProminent).controlSize(.large)
+                            .musicPrimaryButton()
                     }
                 }
             } else if view.requestsUnavailable {
@@ -180,7 +186,7 @@ struct RequestsView: View {
                     Text("Reload your saved requests before adding an album.")
                 } actions: {
                     Button("Retry") { model.send(.refreshRequests) }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .musicPrimaryButton()
                         .disabled(view.refreshingRequests)
                 }
             } else if count == 0 {
@@ -190,7 +196,7 @@ struct RequestsView: View {
                     Text("Choose an album in Discover to add it to your library.")
                 } actions: {
                     Button("Discover Music") { model.tab = .discover }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .musicPrimaryButton()
                 }
             }
         }
@@ -228,6 +234,21 @@ private struct IndexedDiscoveryRow: View {
     }
 }
 
+private extension RequestStage {
+    var symbol: String {
+        switch self {
+        case .requesting: "arrow.up.circle"
+        case .searching: "magnifyingglass"
+        case .monitoring: "clock"
+        case .downloading: "arrow.down.circle"
+        case .importing: "folder"
+        case .indexing: "music.note.house"
+        case .ready: "checkmark.circle"
+        case .attention: "exclamationmark.circle"
+        }
+    }
+}
+
 private struct DiscoveryRow: View {
     private struct Selection {
         let title: String
@@ -248,14 +269,14 @@ private struct DiscoveryRow: View {
             Text(item.title).font(.body.weight(.medium))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             Text(item.year.map { "\(item.artist) · \($0)" } ?? item.artist)
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(Color.supportingText)
             if item.albumId != nil {
                 Label("In library", systemImage: "checkmark.circle")
-                    .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-            } else if let status = item.status {
-                Label(status, systemImage: item.retry ? "exclamationmark.circle" : "clock")
+                    .font(.footnote.weight(.medium)).foregroundStyle(Color.supportingText)
+            } else if let status = item.status, let stage = item.stage {
+                Label(status, systemImage: stage.symbol)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(item.retry ? Color.music : Color.secondary)
+                    .foregroundStyle(item.retry ? Color.music : Color.supportingText)
                     .padding(.top, 2)
             }
         }
@@ -310,7 +331,7 @@ private struct DiscoveryRow: View {
                 }
             }
             if let detail = item.detail {
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
+                Text(detail).font(.footnote).foregroundStyle(Color.supportingText)
             }
         }
         .padding(.vertical, 6)

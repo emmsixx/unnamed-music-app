@@ -51,8 +51,10 @@ struct DiagnosticsView: View {
                         }
                     }
                     .textCase(nil)
+                    .foregroundStyle(Color.supportingText)
                 } footer: {
                     Text("Unnamed Music \(model.version)\nExports include the full log. Server addresses, credentials and track names are excluded.")
+                        .foregroundStyle(Color.supportingText)
                 }
             }
         }
@@ -114,7 +116,7 @@ private struct DiagnosticRow: View {
                     Text(event.service).font(.caption),
                     Text(event.utc).font(.system(.caption, design: .monospaced))
                 )
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.supportingText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 4)

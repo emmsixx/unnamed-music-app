@@ -140,7 +140,18 @@ async fn library_matches(nav: &Navidrome, query: &str) -> Result<Vec<Album>, mus
 
 fn catalog_failure(error: music_http::Error, delay: u64) -> String {
     if delay == 0 {
-        return format!("MusicBrainz search failed. {error} Try again shortly.");
+        // MusicBrainz has a fixed endpoint. The listener's server address
+        // and saved Navidrome credentials are unrelated to this lookup.
+        return match error {
+            music_http::Error::Connection => {
+                "Couldn’t reach MusicBrainz. Check your connection and try again.".into()
+            }
+            music_http::Error::Timeout => "MusicBrainz timed out. Try again shortly.".into(),
+            music_http::Error::Status(code) => {
+                format!("MusicBrainz returned HTTP {code}. Try again shortly.")
+            }
+            _ => "MusicBrainz search failed. Try again shortly.".into(),
+        };
     }
     let (count, unit) = match delay {
         1..=59 => (delay, "second"),
@@ -628,6 +639,16 @@ mod tests {
             assert!(catalog_failure(busy, delay).ends_with(message));
         }
         assert!(catalog_failure(busy, 0).contains("503"));
+        for error in [
+            music_http::Error::Connection,
+            music_http::Error::Timeout,
+            music_http::Error::Response,
+            music_http::Error::Unauthorized,
+        ] {
+            let message = catalog_failure(error, 0);
+            assert!(message.contains("MusicBrainz"));
+            assert!(!message.contains("address") && !message.contains("credentials"));
+        }
     }
 
     fn albums(range: std::ops::Range<i32>) -> Vec<Album> {

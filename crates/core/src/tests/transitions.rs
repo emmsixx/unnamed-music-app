@@ -22,6 +22,36 @@ async fn streams(server: &MockServer) -> Vec<String> {
         .collect()
 }
 
+#[tokio::test]
+async fn delayed_buffering_notice_leaves_the_clock_and_transport_immediate() {
+    let server = fixture(3).await;
+    Mock::given(path("/rest/stream"))
+        .and(query_param("id", "2"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(900))
+                .set_body_raw(wave(660, 3), "audio/wav"),
+        )
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let (_root, server, client, mut out) = start_track(server).await;
+    client.send(Command::Transport(Transport::Next));
+    let opened = wait(&client, |s| s.current == Some(1) && s.buffering).await;
+    assert!(!opened.show_buffering && !opened.can_skip_next && opened.can_skip_back);
+    let visible = wait(&client, |s| s.show_buffering).await;
+    assert!(visible.playing && visible.buffering);
+    assert_eq!(visible.timeline_revision, opened.timeline_revision);
+    assert_eq!(client.position_ms(), 0);
+    assert_tone(&listen(&client, &mut out, 4800).await, 66);
+    let audible = wait(&client, |s| !s.buffering).await;
+    assert!(!audible.show_buffering);
+    // Resuming the raw clock is the only timeline change during the wait.
+    assert_eq!(audible.timeline_revision, opened.timeline_revision + 1);
+    assert_eq!(client.position_ms(), 100);
+    assert_eq!(streams(&server).await, ["1", "2"]);
+}
+
 // Stop pulling with 50 ms left in the PCM ring. The decoder has room to
 // finish, but the next track cannot own the clock or device yet.
 async fn leave_tail(server: &MockServer, client: &Client, out: &mut Output) {

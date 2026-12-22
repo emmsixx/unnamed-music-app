@@ -118,6 +118,54 @@ async fn visible_rows_share_artwork_and_ignore_stale_playlists() {
 }
 
 #[tokio::test]
+async fn cached_playlist_opens_during_index_refresh_without_accepting_an_edit() {
+    let root = tempfile::tempdir().unwrap();
+    let server = fixture(3).await;
+    let (client, _out) = Client::start(root.path().into(), 48000, false);
+    connect(&client, &server).await;
+    client.send(Command::Album("album".into()));
+    let cached = wait(&client, |s| s.tracks.len() == 2).await;
+    let refresh = Mock::given(path("/rest/getPlaylists"))
+        .respond_with(reply(json!({"playlists": {}})).set_delay(Duration::from_secs(15)))
+        .with_priority(1)
+        .expect(1)
+        .mount_as_scoped(&server)
+        .await;
+    Mock::given(path("/rest/getPlaylist"))
+        .and(query_param("id", "mix"))
+        .respond_with(songs(&["1", "2", "1"]))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/rest/updatePlaylist"))
+        .respond_with(reply(json!({})))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    client.send(Command::RefreshPlaylists);
+    tokio::time::timeout(Duration::from_secs(5), refresh.wait_until_satisfied())
+        .await
+        .expect("index refresh never reached the fixture");
+    let loading = wait(&client, |s| s.playlists.loading).await;
+    assert!(Arc::ptr_eq(
+        &cached.playlists.items,
+        &loading.playlists.items
+    ));
+    client.send(Command::EditPlaylist(PlaylistAction::Add {
+        id: "mix".into(),
+        track: "1".into(),
+    }));
+    client.send(Command::OpenPlaylist("mix".into()));
+    let opened = wait(&client, |s| s.playlists.tracks.len() == 3).await;
+    assert_eq!(opened.playlists.selected.as_ref().unwrap().id, "mix");
+    assert!(!opened.playlists.loading && !opened.playlists.saving);
+    assert_eq!(opened.playlists.saved, 0);
+    assert!(opened.playlists.error.is_none());
+    assert!(Arc::ptr_eq(&cached.tracks, &opened.tracks));
+}
+
+#[tokio::test]
 async fn playlist_playback_uses_occurrences_and_an_independent_queue() {
     let root = tempfile::tempdir().unwrap();
     let server = fixture(3).await;
