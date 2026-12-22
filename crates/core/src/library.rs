@@ -248,9 +248,6 @@ impl Worker {
         if append && !query.is_empty() && next.is_none() {
             return;
         }
-        if !imported {
-            self.close_album();
-        }
         if !append {
             self.import_refresh_pending = false;
         }
@@ -263,9 +260,6 @@ impl Worker {
         let recent = query.is_empty();
         let returning = recent && !self.snapshot.query.is_empty();
         let refreshing_search = !recent && query == self.snapshot.query;
-        if self.snapshot.detail.is_none() {
-            self.snapshot.busy = true;
-        }
         self.snapshot.library_error = None;
         if mode != Browse::MoreSongs {
             self.snapshot.more_error = None;
@@ -317,9 +311,6 @@ impl Worker {
                     return;
                 }
                 this.browse_task = None;
-                if this.snapshot.detail.is_none() {
-                    this.snapshot.busy = false;
-                }
                 match result {
                     Ok(page) => {
                         if mode != Browse::MoreSongs {
@@ -366,9 +357,6 @@ impl Worker {
         if let Some(task) = self.detail_task.take() {
             task.abort();
         }
-        if self.snapshot.detail.is_some() {
-            self.snapshot.busy = self.browse_task.is_some();
-        }
         self.snapshot.detail = None;
         self.snapshot.album_error = None;
         self.snapshot.album_duration = None;
@@ -412,7 +400,6 @@ impl Worker {
         self.close_album();
         // A cached album can be opened before its parent search or refresh
         // returns. Let that request finish behind the independent detail view.
-        self.snapshot.busy = true;
         let epoch = self.album_epoch;
         self.snapshot.detail = Some(album.clone());
         if let Some(art) = album.cover_art.clone() {
@@ -429,7 +416,6 @@ impl Worker {
                 return;
             }
             this.detail_task = None;
-            this.snapshot.busy = false;
             match result {
                 Ok((replacement, contents)) => {
                     if let Some(album) = replacement {
@@ -520,7 +506,6 @@ impl Worker {
         let Some(nav) = self.nav.clone() else {
             return;
         };
-        self.close_album();
         self.discovery_epoch += 1;
         let epoch = self.discovery_epoch;
         if let Some(task) = self.discover_task.take() {

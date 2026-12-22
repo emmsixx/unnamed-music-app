@@ -52,7 +52,11 @@ impl Playlists {
         let info = contents.info;
         if self.showing(&info.id) {
             self.selected = Some(info.clone());
-            self.tracks = contents.tracks.into();
+            // Row taps and in-flight covers are tied to this allocation.
+            // Preserve it only when every occurrence and its metadata match.
+            if self.tracks.as_ref() != contents.tracks {
+                self.tracks = contents.tracks.into();
+            }
         }
         let index = self.items.iter().position(|p| p.id == info.id);
         if let Some(i) = index

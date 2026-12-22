@@ -46,6 +46,101 @@ async fn setup(client: &Client) -> (MockServer, Arc<Snapshot>) {
 }
 
 #[tokio::test]
+async fn browsing_another_tab_keeps_the_album_and_allows_both_kinds_of_pages() {
+    let root = tempfile::tempdir().unwrap();
+    let (client, _out) = Client::start(root.path().into(), 48_000, false);
+    let (server, _) = setup(&client).await;
+    client.send(Command::Album("album-5".into()));
+    let open = wait(&client, |s| s.tracks.len() == 2).await;
+
+    // Clearing Discover while Library owns the detail must not pop it.
+    client.send(Command::Discover {
+        query: String::new(),
+        by_artist: false,
+    });
+    client.checkpoint().await;
+    assert_eq!(client.snapshot().detail, open.detail);
+
+    for (offset, reply, command) in [
+        ("songOffset", page(0..0, 60..62), Command::MoreSongs),
+        ("albumOffset", page(60..62, 0..0), Command::More),
+    ] {
+        Mock::given(path("/rest/search3"))
+            .and(query_param(offset, "60"))
+            .respond_with(reply.set_delay(Duration::from_millis(120)))
+            .expect(1)
+            .mount(&server)
+            .await;
+        client.send(command);
+        let loading = wait(&client, |s| s.library_busy).await;
+        assert!(!loading.busy && Arc::ptr_eq(&loading.tracks, &open.tracks));
+        let loaded = wait(&client, |s| {
+            if offset == "songOffset" {
+                s.results.len() == 62
+            } else {
+                s.albums.len() == 62
+            }
+        })
+        .await;
+        assert!(!loaded.library_busy);
+        assert_eq!(loaded.detail, open.detail);
+        assert!(Arc::ptr_eq(&loaded.tracks, &open.tracks));
+    }
+    client.send(Command::Library(String::new()));
+    let recent = wait(&client, |s| s.query.is_empty() && !s.library_busy).await;
+    assert_eq!(recent.detail, open.detail);
+    assert!(Arc::ptr_eq(&recent.tracks, &open.tracks));
+    client.send(Command::CloseAlbum);
+    let back = wait(&client, |s| s.detail.is_none() && !s.busy).await;
+    assert!(back.tracks.is_empty());
+    assert_eq!(back.albums[0].id, "album");
+}
+
+#[tokio::test]
+async fn playback_uses_the_tapped_list_when_search_and_album_are_both_open() {
+    let root = tempfile::tempdir().unwrap();
+    let (client, mut out) = Client::start(root.path().into(), 48_000, false);
+    let (_server, _) = setup(&client).await;
+    client.send(Command::Album("album-5".into()));
+    let open = wait(&client, |s| s.tracks.len() == 2).await;
+    // Both lists have an index 1. The album belongs to a different tab.
+    let search = TrackRow::new(&open.results, 1);
+    let album = TrackRow::new(&open.tracks, 1);
+    client.send(Command::PlayTrack(search.clone()));
+    client.send(Command::Enqueue(TrackRow::new(&open.results, 59)));
+    client.send(Command::Enqueue(album.clone()));
+    client.checkpoint().await;
+    let playing = client.snapshot();
+    assert_eq!(playing.current, Some(1));
+    assert_eq!(playing.queue.len(), 62);
+    assert_eq!(playing.queue[1].id, "song-1");
+    assert_eq!(playing.queue[60].id, "song-59");
+    assert_eq!(playing.queue[61].id, "2");
+    assert_eq!(playing.detail, open.detail);
+    listen(&client, &mut out, 480).await;
+
+    // An old search result must not be redirected to the album or the
+    // playback queue after its originating list has gone away.
+    client.send(Command::Library(String::new()));
+    wait(&client, |s| s.results.is_empty() && !s.library_busy).await;
+    client.send(Command::PlayTrack(album.clone()));
+    client.send(Command::PlayTrack(search.clone()));
+    client.send(Command::Enqueue(search));
+    client.checkpoint().await;
+    let from_album = client.snapshot();
+    assert_eq!(from_album.queue.len(), 2);
+    assert_eq!(from_album.current, Some(1));
+    assert_eq!(from_album.queue[1].id, "2");
+    client.send(Command::CloseAlbum);
+    client.send(Command::PlayTrack(album.clone()));
+    client.send(Command::Enqueue(album));
+    client.checkpoint().await;
+    let closed = client.snapshot();
+    assert_eq!(closed.track_revision, from_album.track_revision);
+    assert!(Arc::ptr_eq(&closed.queue, &from_album.queue));
+}
+
+#[tokio::test]
 async fn independent_pages_preserve_playback_retry_and_server_offsets() {
     let root = tempfile::tempdir().unwrap();
     let (client, mut out) = Client::start(root.path().into(), 48_000, false);

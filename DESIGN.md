@@ -77,7 +77,7 @@ components:
 
 A red sleeve and a grooved record welcome the listener at sign-in. Inside the library, the listener’s own covers supply the color. Two short lines below each square keep the album and artist legible even against busy artwork.
 
-Follow a song from the shelf to a playlist and the player by its cover and waveform. The desktop player stays below the scrolling library. On iPhone, the mini-player sits above the tabs and opens the full player in a sheet.
+Follow a song from the shelf to a playlist and the player by its cover and waveform. The desktop player stays below the scrolling library. On iPhone, the mini-player follows the system tab bar and opens Now Playing in a sheet.
 
 **Key characteristics**
 
@@ -85,6 +85,7 @@ Follow a song from the shelf to a playlist and the player by its cover and wavef
 - A waveform and a highlighted title for the current song.
 - Equal room for Password and API key.
 - A visible selection for each active mode and exact speed preset.
+- Native iPhone forms, independent tab navigation and a player that follows the system tab bar.
 
 ## Colors
 
@@ -112,7 +113,7 @@ Use the GPUI system family with Inter preferred when installed on Linux. Keep th
 - **Headings** use 27px bold on 36px lines for pages and collections. Use 20px semibold for sections and 16px regular for the album artist.
 - **Titles** use 14px semibold above 13px supporting text. The player title grows to 15px in wider windows. Body text is 14px regular.
 - **Numbers** use 13px semibold for speed and 12px clocks in fixed 43px columns. Use the platform monospace face for diagnostic timestamps.
-- **iPhone** uses Dynamic Type. Pair a bold title2 with headline and subheadline in the library. Use medium body for song titles, allowing two lines and removing the limit at accessibility sizes. Move duration below the subtitle at those sizes. Use monospaced digits for time and speed.
+- **iPhone** uses Dynamic Type. Pair a bold title2 with medium body and secondary subheadline in the library. Allow two lines for song titles and remove the limit at accessibility sizes. Move duration below the subtitle at those sizes. Use monospaced digits for time and speed.
 
 ## Layout
 
@@ -129,11 +130,11 @@ The **album grid** fills the width left after the rail and both insets. Fit as m
 
 Use **content width** for three other layout decisions. At 720px, the playlist creation form fits beside the heading. Keep it below when adding a song. At 760px, move album names from the artist line into a separate column. Below 780px, split diagnostic dates and times onto two lines.
 
-On **iPhone**, order tabs Library, Playlists, Discover, Requests, Settings. Keep search in the navigation bar. Fit 144–280pt covers in an adaptive grid with 16pt column gaps and 20pt row gaps. Raise the minimum to 264pt at accessibility sizes.
+On **iPhone**, order tabs Library, Playlists, Discover, Requests, Settings. Use a navigation stack per tab with a large title at the root and inline titles on details. Keep search in the navigation bar. Fit 144–280pt covers in an adaptive grid with 16pt column gaps and 20pt row gaps. Raise the minimum to 264pt at accessibility sizes. Show song results in a plain system list.
 
 ## Elevation & Depth
 
-Grid covers and song rows sit directly on the desktop surface. In album detail, a soft shadow separates the sleeve from the record behind it. Show 39% of the sleeve width as exposed vinyl. Hold the sleeve and record in place while the image loads. A 1px line marks the player’s top edge. Leave dialogs and popovers to platform controls. SwiftUI uses regular material behind the mini-player and error notice.
+Grid covers and song rows sit directly on the desktop surface. In album detail, a soft shadow separates the sleeve from the record behind it. Show 39% of the sleeve width as exposed vinyl. Hold the sleeve and record in place while the image loads. A 1px line marks the player’s top edge. Leave dialogs and popovers to platform controls. SwiftUI supplies the tab accessory background. Use system bar material for the fallback player and error notice.
 
 ## Shapes
 
@@ -150,6 +151,8 @@ The original app icon pairs an ivory waveform with a charcoal record in a coral 
 ### Sign-in and navigation
 
 **Sign-in** gives the red sleeve 46% of the window and centers a scrollable form up to 384px wide in the rest. Lead with Server address on first use. After a failed restore, put Retry saved sign-in and Sign out above the empty fields. Keep saved credentials out of the form. Check the selected desktop method and use a segmented picker on iPhone. Mask the secret and clear it on method changes. Focus the first missing field on submit. Disable Connect while connecting. Disabled desktop primary actions use muted text, a line border and the hover surface.
+
+**iPhone sign-in and Settings** use grouped forms. Center the sleeve and app name above the Navidrome address. Leave the sleeve out in compact height. Show both sign-in methods inline at accessibility sizes. Keep Diagnostics in the sign-in toolbar and Settings. Show server status before account actions. Settings, Discover and Requests push the same Lidarr form. Use the system back gesture to return to the starting screen.
 
 **Request history** shows a Retry notice on both Discover and Requests when local records are unavailable. Keep the search results and links to albums in the library. Hide submission actions and the empty history message until the history loads.
 
@@ -169,9 +172,9 @@ Use arrow keys to browse album covers, songs, playlists, Discover results and Re
 
 **Desktop songs** use 50px rows on albums, replacing the track number with a waveform for the current song. Reserve 52px for the disc and track on multi-disc albums (1–01). In search, playlists and the queue, use 62px rows and overlay the waveform on a darkened 42px cover. Give the duration 52px and each action 32px, separate from the title. Playlist summaries use 56px covers in 78px rows.
 
-**iPhone collections** center the cover, title and metadata above a compact red Play capsule. Keep the symbol and label centered together. Allow up to 262pt for album art and 186pt for playlist art. Show the playlist song count. Give song play targets at least 44pt of height. Keep album track numbers and use 48pt covers in search, playlists and the queue. Overlay the current waveform to preserve title alignment.
+**iPhone collections** center the cover, title and metadata above a compact red Play capsule. Keep the symbol and label centered together. Limit collection art to 236pt in portrait and 144pt in compact height. Move the title into the navigation bar when it scrolls out of view. Show the playlist song count. Give song play targets at least 44pt of height. Keep album track numbers and use 48pt covers in search, playlists and the queue. Overlay the current waveform to preserve title alignment.
 
-**Song actions** sit outside the play target, in a separate menu on iPhone. Omit Add to queue inside the queue. Keep read-only playlists playable. Confirm removal by position and title so repeated songs remain distinguishable.
+**Song actions** sit outside the play target, in a separate menu on iPhone. Offer the same menu on long press. Swipe actions reveal shortcuts and never execute on a full swipe. Omit Add to queue inside the queue. Keep read-only playlists playable. Confirm removal by position and title so repeated songs remain distinguishable. Keep New Playlist in the toolbar and name it in a focused form.
 
 ### Playback
 
@@ -179,9 +182,11 @@ Use arrow keys to browse album covers, songs, playlists, Discover results and Re
 
 **Sliders** use 4px rails inside 24px targets, with a 10px white thumb and a coral keyboard focus ring. Extend each hit target 6px beyond both ends of the rail so the full thumb accepts clicks at the limits. Stack presets, speed and app volume at right. Give each value 51px. Pair the 0–100% volume slider with a speaker that changes to Unmute at zero.
 
-The **iPhone mini-player** shows the current song with a 44pt cover. Tap the artwork or song text to open the player. Swipe left for the next track or right for the previous track, even midway through a song. Change at most one track on release. Let the artwork and text follow the drag unless Reduce Motion is on. Keep Play or Pause and Next stationary and separately tappable. Offer Previous track and Next track as VoiceOver actions.
+The **iPhone mini-player** uses the system tab accessory on iOS 26.1 and later. Use a 38pt cover when expanded and a 32pt cover inline. Show only the cover, title and transport inline. On older systems, inset the player above the tab bar. Over translucent material use a medium-weight artist line at 80% of the primary foreground and a bold speed value in the primary foreground.
 
-**iPhone player sheet** shows artwork up to 300pt wide, seek, transport, speed and queue. In landscape at 520pt wide or more, position the artwork beside the controls. Stack them at accessibility text sizes and in portrait. Give transport buttons at least 44 × 44pt and tint active modes. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release. Discard the preview if the track changes.
+Tap the artwork or song text to open the player. Swipe left for the next track or right for the previous track, even midway through a song. Change at most one track on release. Let the artwork and text follow the drag unless Reduce Motion is on. Keep Play or Pause and Next stationary and separately tappable. Offer Previous track and Next track as VoiceOver actions.
+
+**iPhone player sheet** shows artwork up to 360pt wide, a leading title and artist, elapsed and remaining time and centered transport. In landscape at 520pt wide or more, position the artwork beside the controls. Stack them at accessibility text sizes and in portrait. Give transport buttons at least 44 × 44pt and tint active modes. Open speed in an adjustable sheet. Push the queue as a list positioned at the current occurrence, then let the listener scroll freely. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release. Discard the preview if the track changes.
 
 **Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. Select HT at 0.75×, 1× at 1.00× and DT at 1.50×. Show two decimals in the full player. The mini-player shows speed only away from 1.00×.
 

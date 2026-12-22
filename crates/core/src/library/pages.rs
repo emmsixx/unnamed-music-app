@@ -91,13 +91,13 @@ fn append<T: Clone>(list: &mut Arc<[T]>, rows: &[T], id: impl Fn(&T) -> &str) ->
 
 impl Worker {
     pub fn more_albums(&mut self) {
-        if self.snapshot.more && !self.snapshot.busy && self.snapshot.detail.is_none() {
+        if self.snapshot.more && self.browse_task.is_none() {
             self.browse(self.snapshot.query.clone(), Browse::MoreAlbums);
         }
     }
 
     pub fn more_songs(&mut self) {
-        if self.snapshot.more_songs && !self.snapshot.busy && self.snapshot.detail.is_none() {
+        if self.snapshot.more_songs && self.browse_task.is_none() {
             self.browse(self.snapshot.query.clone(), Browse::MoreSongs);
         }
     }

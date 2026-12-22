@@ -35,6 +35,11 @@ class MusicHandler(BaseHTTPRequestHandler):
         "0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082"
     )
     album = dict(id="collection", name="Tone studies", artist="Oscillator", songCount=180)
+    navigation_albums = [
+        dict(id=key, name=key.title(), artist="Fixture", songCount=1)
+        for key in ("first", "second")
+    ]
+    playlist = dict(id="mix", name="Mix", songCount=2)
 
     def log_message(self, *args):
         pass  # Never print authenticated URLs.
@@ -62,6 +67,8 @@ class MusicHandler(BaseHTTPRequestHandler):
             self.write_body("application/json", json.dumps(roots).encode())
         elif url.path == "/music/rest/getOpenSubsonicExtensions":
             self.reply(openSubsonicExtensions=[{"name": "apiKeyAuthentication"}])
+        elif query.get("apiKey") == ["navigation-fixture"]:
+            self.navigation(url.path, query)
         elif query.get("apiKey") != ["fixture-key"]:
             self.send_error(401)
         elif url.path == "/music/rest/ping":
@@ -93,6 +100,31 @@ class MusicHandler(BaseHTTPRequestHandler):
         elif url.path == "/music/rest/stream" and query.get("id") == ["tone-180"]:
             self.server.playing.set()
             self.write_body("audio/wav", self.audio)
+        else:
+            self.send_error(404)
+
+    def navigation(self, path, query):
+        if path == "/music/rest/ping":
+            self.reply()
+        elif path == "/music/rest/getAlbumList2":
+            self.reply(albumList2={"album": self.navigation_albums})
+        elif path == "/music/rest/search3" and query.get("query") == ["First"]:
+            hit = dict(id="first-song", albumId="first", title="Study", duration=6, suffix="wav")
+            self.reply(searchResult3={"album": [self.navigation_albums[0]], "song": [hit]})
+        elif path == "/music/rest/stream" and query.get("id") == ["first-song"]:
+            self.write_body("audio/wav", self.audio)
+        elif path == "/music/rest/getAlbum":
+            for album in self.navigation_albums:
+                if query.get("id") == [album["id"]]:
+                    song = dict(id=album["id"] + "-song", albumId=album["id"], title="Study")
+                    self.reply(album={**album, "song": [song]})
+                    return
+            self.send_error(404)
+        elif path == "/music/rest/getPlaylists":
+            self.reply(playlists={"playlist": [self.playlist]})
+        elif path == "/music/rest/getPlaylist" and query.get("id") == ["mix"]:
+            entry = dict(id="first-song", albumId="first", title="Study")
+            self.reply(playlist={**self.playlist, "entry": [entry, entry]})
         else:
             self.send_error(404)
 

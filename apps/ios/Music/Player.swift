@@ -1,6 +1,18 @@
 import SwiftUI
 import UIKit
 
+#if compiler(>=6.2.1)
+@available(iOS 26.1, *)
+struct PlayerAccessory: View {
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    let track: TrackView
+
+    var body: some View {
+        MiniPlayer(track: track, inline: placement == .inline)
+    }
+}
+#endif
+
 struct MiniPlayer: View {
     @Environment(MusicModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -8,6 +20,7 @@ struct MiniPlayer: View {
     @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.16)))
     private var swipeOffset: CGFloat = 0
     let track: TrackView
+    var inline = false
 
     private var changeTrack: some Gesture {
         DragGesture(minimumDistance: 12)
@@ -24,50 +37,54 @@ struct MiniPlayer: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        let view = model.state
+        HStack(spacing: 0) {
             Button {
                 model.showingPlayer = true
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     HStack(spacing: 10) {
-                        AlbumImage(path: track.cover, maxPixelSize: 144).frame(width: 44, height: 44)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(track.title).font(.subheadline.weight(.semibold))
-                                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                            if model.state.buffering {
-                                Text("Buffering…").font(.caption).lineLimit(1).foregroundStyle(.secondary)
-                            } else if !track.artist.isEmpty {
-                                Text(track.artist).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                        AlbumImage(path: track.cover, maxPixelSize: 144, radius: 6)
+                            .frame(width: inline ? 32 : 38, height: inline ? 32 : 38)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(track.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if !inline && !typeSize.isAccessibilitySize {
+                                if view.buffering || !track.artist.isEmpty {
+                                    // The tab accessory floats over artwork. Keep the
+                                    // smaller line legible on a translucent background.
+                                    Text(view.buffering ? "Buffering…" : track.artist)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.primary.opacity(0.8))
+                                }
                             }
                         }
-                        Spacer(minLength: 0)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .offset(x: reduceMotion ? 0 : swipeOffset)
                     .clipped()
-                    if model.state.speed != model.limits.normal && !typeSize.isAccessibilitySize {
-                        Text("\(model.state.multiplier, specifier: "%.2f")×")
-                            .font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.tint)
+                    if view.speed != model.limits.normal && !inline && typeSize <= .large {
+                        Text("\(view.multiplier, specifier: "%.2f")×")
+                            .font(.caption.monospacedDigit().bold()).foregroundStyle(.primary)
                             .fixedSize()
                     }
-                }.contentShape(Rectangle())
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("\(track.title), \(track.artist)")
-            .accessibilityValue("Speed \(model.state.multiplier, specifier: "%.2f") times")
+            .accessibilityValue("Speed \(view.multiplier, specifier: "%.2f") times")
             .accessibilityHint("Show player, speed and queue")
             .accessibilityAction(named: "Previous track") { model.send(.previousTrack) }
             .accessibilityAction(named: "Next track") { model.send(.next) }
-            TransportButton(
-                model.state.playing ? "Pause" : "Play",
-                model.state.playing ? "pause.fill" : "play.fill", .toggle)
+            TransportButton(view.playing ? "Pause" : "Play", view.playing ? "pause.fill" : "play.fill", .toggle)
             TransportButton("Next", "forward.fill", .next)
         }
+        .font(.title3)
         .buttonStyle(.plain)
-        .padding(.vertical, 8)
         .contentShape(Rectangle())
         .highPriorityGesture(changeTrack)
-        .padding(.horizontal, 16)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
     }
 }
 
@@ -77,12 +94,14 @@ private struct TransportButton: View {
     let symbol: String
     let action: Action
     let selected: Bool
+    let size: CGFloat
 
-    init(_ label: String, _ symbol: String, _ action: Action, selected: Bool = false) {
+    init(_ label: String, _ symbol: String, _ action: Action, selected: Bool = false, size: CGFloat = 44) {
         self.label = label
         self.symbol = symbol
         self.action = action
         self.selected = selected
+        self.size = size
     }
 
     var body: some View {
@@ -90,11 +109,17 @@ private struct TransportButton: View {
             model.send(action)
         } label: {
             Image(systemName: symbol)
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .foregroundStyle(selected ? Color.music : .primary)
+                .frame(width: size, height: size)
+                .background {
+                    if selected {
+                        Circle().fill(Color.music.opacity(0.14)).padding(3)
+                    }
+                }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundColor(selected ? .accentColor : .primary)
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -104,6 +129,9 @@ struct PlayerSheet: View {
     @Environment(MusicModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingSpeed = false
+    @ScaledMetric(relativeTo: .largeTitle) private var playSize: CGFloat = 46
 
     var body: some View {
         NavigationStack {
@@ -111,122 +139,148 @@ struct PlayerSheet: View {
                 let layout = PlayerLayout(size: proxy.size, accessibility: typeSize.isAccessibilitySize)
                 ScrollView {
                     if let track = model.state.nowPlaying {
-                        let view = model.state
-                        VStack(spacing: 24) {
-                            header(track, view, layout)
-                            SpeedControl()
-                            queue(view)
-                        }
-                        .frame(maxWidth: 610)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 20)
-                        .padding(.top, 8).padding(.bottom, 20)
+                        player(track, layout: layout)
+                            .frame(maxWidth: layout.sideBySide ? 840 : 460)
+                            .frame(maxWidth: .infinity, minHeight: max(0, proxy.size.height - 32))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
                     }
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ErrorNotice() }
-            .navigationTitle("Now playing").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Now Playing").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close Player", systemImage: "chevron.down") { dismiss() }
+                }
             }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { ErrorNotice() }
+        .sheet(isPresented: $showingSpeed) {
+            SpeedControl()
+                .presentationDetents(typeSize >= .xxLarge ? [.large] : [.height(348), .large])
+                .presentationDragIndicator(.visible)
         }
     }
 
-    private func header(_ track: TrackView, _ view: AppSnapshot, _ layout: PlayerLayout) -> some View {
+    private func player(_ track: TrackView, layout: PlayerLayout) -> some View {
+        let view = model.state
         let stack = layout.sideBySide
             ? AnyLayout(HStackLayout(spacing: 28))
-            : AnyLayout(VStackLayout(spacing: 20))
+            : AnyLayout(VStackLayout(spacing: 28))
         return stack {
-            AlbumImage(path: track.cover, radius: 14)
+            AlbumImage(path: track.cover, radius: 12)
                 .frame(width: layout.cover, height: layout.cover)
-                .shadow(color: .black.opacity(0.16), radius: 12, y: 6)
-            VStack(spacing: 12) {
-                VStack(spacing: 4) {
+                .shadow(color: .black.opacity(view.playing ? 0.20 : 0.10), radius: 14, y: 8)
+                .scaleEffect(view.playing || reduceMotion ? 1 : 0.90)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: view.playing)
+            VStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(track.title).font(.title2.bold())
-                    Text(track.artist.isEmpty ? track.album : track.artist)
-                        .font(.headline).foregroundStyle(.secondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    let artist = track.artist.isEmpty ? track.album : track.artist
+                    if !artist.isEmpty {
+                        Text(artist).font(.title3).foregroundStyle(.secondary)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    }
                 }
-                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                PlaybackPosition(track: track, durationMs: view.durationMs, revision: view.trackRevision)
+                PlaybackPosition(durationMs: view.durationMs, revision: view.trackRevision)
                     .id(view.trackRevision)
-                FullTransport()
+                transport(view)
+                playerActions(view)
             }
             .frame(maxWidth: .infinity)
         }
     }
 
-    private func queue(_ view: AppSnapshot) -> some View {
-        let count = Int(view.queue.count())
-        return LazyVStack(alignment: .leading, spacing: 0) {
-            Divider().padding(.bottom, 18)
-            HStack(alignment: .firstTextBaseline) {
-                Text("Queue").font(.title2.bold())
-                Spacer()
-                if let current = view.current {
-                    Text("\(Int(current) + 1) of \(count)")
-                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.bottom, 6)
-            ForEach(0..<count, id: \.self) { index in
-                IndexedSongRow(songs: view.queue, index: index, source: .queue)
-                    .padding(.vertical, 10)
-                    .overlay(alignment: .bottom) {
-                        if index + 1 < count {
-                            Divider().padding(.leading, SongRow.coverSize + SongRow.textSpacing)
-                        }
-                    }
-            }
-        }
-    }
-}
-
-private struct FullTransport: View {
-    @Environment(MusicModel.self) private var model
-
-    var body: some View {
-        let view = model.state
+    private func transport(_ view: AppSnapshot) -> some View {
         HStack(spacing: 0) {
             TransportButton("Shuffle", "shuffle", .shuffle, selected: view.shuffled)
                 .font(.body.weight(.semibold))
             Spacer(minLength: 0)
             TransportButton("Previous", "backward.fill", .previous)
             Spacer(minLength: 0)
-            Button {
-                model.send(.toggle)
-            } label: {
-                Image(systemName: view.playing ? "pause.fill" : "play.fill")
-                    .font(.system(size: 25, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 60, height: 60)
-                    .background(.tint, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(view.playing ? "Pause" : "Play")
+            TransportButton(view.playing ? "Pause" : "Play",
+                            view.playing ? "pause.fill" : "play.fill", .toggle, size: 68)
+                .font(.system(size: min(playSize, 54), weight: .semibold))
+                .accessibilityIdentifier("nowPlaying.playPause")
             Spacer(minLength: 0)
             TransportButton("Next", "forward.fill", .next)
             Spacer(minLength: 0)
             TransportButton(
-                view.repeatMode == .one ? "Repeat one" : "Repeat",
-                view.repeatMode == .one ? "repeat.1" : "repeat", .repeat,
+                "Repeat", view.repeatMode == .one ? "repeat.1" : "repeat", .repeat,
                 selected: view.repeatMode != .off)
                 .font(.body.weight(.semibold))
                 .accessibilityValue(view.repeatMode == .off ? "Off" : view.repeatMode == .one ? "One" : "All")
         }
-        .font(.title2)
-        .frame(maxWidth: 440)
+        .font(.title)
+        .frame(maxWidth: 420)
+    }
+
+    private func playerActions(_ view: AppSnapshot) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Button {
+                showingSpeed = true
+            } label: {
+                Label("\(view.multiplier, specifier: "%.2f")×", systemImage: "speedometer")
+                    .monospacedDigit().frame(maxWidth: .infinity, minHeight: 26)
+            }
+            .accessibilityLabel("Playback speed")
+            .accessibilityValue("\(view.multiplier, specifier: "%.2f") times")
+            .tint(view.speed == model.limits.normal ? Color.primary : .music)
+            NavigationLink {
+                QueueView()
+            } label: {
+                Label("Queue", systemImage: "list.bullet")
+                    .frame(maxWidth: .infinity, minHeight: 26)
+            }
+            .tint(.primary)
+        }
+        .font(.subheadline.weight(.semibold))
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+    }
+}
+
+private struct QueueView: View {
+    @Environment(MusicModel.self) private var model
+
+    var body: some View {
+        let view = model.state
+        let count = Int(view.queue.count())
+        ScrollViewReader { reader in
+            List {
+                Section {
+                    ForEach(0..<count, id: \.self) { index in
+                        IndexedSongRow(songs: view.queue, index: index, source: .queue)
+                    }
+                } header: {
+                    if let current = view.current {
+                        Text("\(Int(current) + 1) of \(count)").monospacedDigit()
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .onAppear {
+                // Identify the occurrence, including duplicates. Don't pull
+                // the list away from the user when playback advances.
+                if let current = view.current {
+                    reader.scrollTo(Int(current), anchor: .center)
+                }
+            }
+        }
+        .navigationTitle("Queue").navigationBarTitleDisplayMode(.inline)
     }
 }
 
 private struct PlaybackPosition: View {
     @Environment(MusicModel.self) private var model
     @State private var preview: UInt32?
-    let track: TrackView
     let durationMs: UInt32
     let revision: UInt64
 
@@ -235,17 +289,21 @@ private struct PlaybackPosition: View {
             minimumInterval: 0.25, paused: !model.state.playing || model.state.buffering
         )) { _ in
             let position = model.session.positionMs()
-            VStack(spacing: 2) {
+            let time = PlayerTime(position: preview ?? position, duration: durationMs)
+            VStack(spacing: 0) {
                 SeekBar(position: position, durationMs: durationMs, preview: $preview) { target in
                     model.send(.seek(ms: target, trackRevision: revision))
                 }
                 .frame(height: 44)
                 HStack {
-                    Text(timeLabel(min(track.duration, (preview ?? position) / 1000)))
+                    Text(timeLabel(time.elapsed))
                     Spacer()
                     if model.state.buffering { Text("Buffering…") }
                     Spacer()
-                    Text(timeLabel(track.duration))
+                    if let remaining = time.remaining {
+                        Text("−\(timeLabel(remaining))")
+                            .accessibilityLabel("\(timeLabel(remaining)) remaining")
+                    }
                 }
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -327,22 +385,35 @@ private struct SeekBar: UIViewRepresentable {
 
 private struct SpeedControl: View {
     @Environment(MusicModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var drag: Double?
 
     var body: some View {
+        NavigationStack {
+            ScrollView {
+                controls.padding(.horizontal, 20).padding(.vertical)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .navigationTitle("Playback Speed").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .onAppear(perform: prepareAdjustment)
+        .onDisappear { drag = nil }
+    }
+
+    private var controls: some View {
         let limits = model.limits
         let value = drag ?? Double(model.state.speed)
-        VStack(spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Speed").font(.headline)
-                    Text("Pitch follows speed.").font(.footnote).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("\(value / 100, specifier: "%.2f")×")
-                    .font(.title3.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(.tint).fixedSize()
-            }
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(spacing: 16) {
+            Text("\(value / 100, specifier: "%.2f")×")
+                .font(.largeTitle.monospacedDigit().bold())
+                .accessibilityHidden(true)
             Slider(
                 value: Binding(
                     get: { drag ?? Double(model.state.speed) },
@@ -361,14 +432,13 @@ private struct SpeedControl: View {
             .accessibilityLabel("Playback speed")
             .accessibilityValue("\(value / 100, specifier: "%.2f") times")
             .frame(minHeight: 44)
-            HStack {
+            layout {
                 preset("HT", "Half Time", limits.half)
                 preset("1×", "Normal speed", limits.normal)
                 preset("DT", "Double Time", limits.double)
             }
+            Text("Pitch follows speed.").font(.footnote).foregroundStyle(.secondary)
         }
-        .onAppear(perform: prepareAdjustment)
-        .onDisappear { drag = nil }
     }
 
     private func prepareAdjustment() {
@@ -381,10 +451,14 @@ private struct SpeedControl: View {
             drag = nil
             if !selected { model.send(.speed(rate: speed)) }
         } label: {
-            Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 32)
+            HStack(spacing: 5) {
+                if selected { Image(systemName: "checkmark").imageScale(.small) }
+                Text(title)
+            }
+            .font(.headline).frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.bordered)
-        .tint(selected ? Color(uiColor: .systemRed) : Color.secondary)
+        .tint(selected ? Color.music : Color.primary)
         .accessibilityLabel(label)
         .accessibilityValue("\(Double(speed) / 100, specifier: "%.2f") times")
         .accessibilityAddTraits(selected ? .isSelected : [])

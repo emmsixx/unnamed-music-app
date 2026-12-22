@@ -38,14 +38,21 @@ struct DiagnosticsView: View {
                         DiagnosticRow(log: page.log, index: index)
                     }
                 } header: {
-                    HStack {
-                        Text(page.indices.count == 1 ? "1 event" : "\(page.indices.count) events")
-                        Spacer()
-                        Text("Newest first · UTC")
+                    let count = page.indices.count
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            Text(count == 1 ? "1 event" : "\(count) events").fixedSize()
+                            Spacer(minLength: 12)
+                            Text("Newest first · UTC").fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(count == 1 ? "1 event" : "\(count) events")
+                            Text("Newest first · UTC")
+                        }
                     }
                     .textCase(nil)
                 } footer: {
-                    Text("The export includes the complete log. Server addresses, credentials and track names are excluded.")
+                    Text("Unnamed Music \(model.version)\nExports include the full log. Server addresses, credentials and track names are excluded.")
                 }
             }
         }
@@ -61,6 +68,7 @@ struct DiagnosticsView: View {
         }
         .navigationTitle("Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
+        .scrollDismissesKeyboard(.interactively)
         .searchable(text: $filter, prompt: "Filter events")
         .onChange(of: filter) { _, query in
             if let log = page?.log {

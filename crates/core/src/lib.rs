@@ -108,7 +108,10 @@ pub struct Snapshot {
     pub more_error: Option<String>,
     pub more_songs_error: Option<String>,
     pub album_error: Option<String>,
+    /// Loading state of the album when open, otherwise the library.
     pub busy: bool,
+    /// A different navigation stack can show the library behind an album.
+    pub library_busy: bool,
     pub more: bool,
     pub more_songs: bool,
     pub query: String,

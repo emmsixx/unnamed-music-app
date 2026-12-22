@@ -1,0 +1,20 @@
+<?xml version="1.0" ?>
+<Scheme version="1.7">
+  <BuildAction buildImplicitDependencies="YES">
+    <BuildActionEntries>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000000000000000000002" BuildableName="MusicHost.app" BlueprintName="MusicHost" ReferencedContainer="container:MusicChecks.xcodeproj"/>
+      </BuildActionEntry>
+      <BuildActionEntry buildForTesting="YES" buildForRunning="YES">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000000000000000000003" BuildableName="MusicUITests.xctest" BlueprintName="MusicUITests" ReferencedContainer="container:MusicChecks.xcodeproj"/>
+      </BuildActionEntry>
+    </BuildActionEntries>
+  </BuildAction>
+  <TestAction buildConfiguration="Debug">
+    <Testables>
+      <TestableReference skipped="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000000000000000000003" BuildableName="MusicUITests.xctest" BlueprintName="MusicUITests" ReferencedContainer="container:MusicChecks.xcodeproj"/>
+      </TestableReference>
+    </Testables>
+  </TestAction>
+</Scheme>

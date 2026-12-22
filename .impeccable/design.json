@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-22T04:40:06Z",
+  "generatedAt": "2026-12-22T08:44:20Z",
   "title": "Design System: Unnamed Music App",
   "extensions": {
     "colorMeta": {
@@ -380,6 +380,11 @@
         "name": "mini-player-return",
         "value": "160ms ease-out",
         "purpose": "Return the cover and song text after a horizontal drag. Limit their offset to 32pt. Reduce Motion keeps both still."
+      },
+      {
+        "name": "now-playing-cover",
+        "value": "350ms smooth",
+        "purpose": "Reduce the cover to 90% when paused in Now Playing. Reduce Motion keeps it at full size."
       }
     ],
     "breakpoints": [
@@ -489,12 +494,13 @@
   ],
   "narrative": {
     "northStar": "Jewel case and red spine",
-    "overview": "A red sleeve and a grooved record welcome the listener at sign-in. Inside the library, the listener’s own covers supply the color. Two short lines below each square keep the album and artist legible even against busy artwork.\n\nFollow a song from the shelf to a playlist and the player by its cover and waveform. The desktop player stays below the scrolling library. On iPhone, the mini-player sits above the tabs and opens the full player in a sheet.",
+    "overview": "A red sleeve and a grooved record welcome the listener at sign-in. Inside the library, the listener’s own covers supply the color. Two short lines below each square keep the album and artist legible even against busy artwork.\n\nFollow a song from the shelf to a playlist and the player by its cover and waveform. The desktop player stays below the scrolling library. On iPhone, the mini-player follows the system tab bar and opens Now Playing in a sheet.",
     "keyCharacteristics": [
       "A square space for every cover, including missing artwork.",
       "A waveform and a highlighted title for the current song.",
       "Equal room for Password and API key.",
-      "A visible selection for each active mode and exact speed preset."
+      "A visible selection for each active mode and exact speed preset.",
+      "Native iPhone forms, independent tab navigation and a player that follows the system tab bar."
     ],
     "rules": [
       {
@@ -507,7 +513,11 @@
       "Do keep event values legible with units and monospaced UTC timestamps. At 780px of content width, give the service its own column. On iPhone, stack each pair of labels when space runs out.",
       "Do keep the cover’s square footprint while artwork loads.",
       "Do expose the current selection and label icon buttons for assistive technology.",
-      "Do preserve the queue and playback position during playlist edits."
+      "Do preserve the queue and playback position during playlist edits.",
+      "On iPhone, keep Diagnostics reachable before sign-in. Share the Lidarr editor across Settings, Discover and Requests.",
+      "Use a 38pt mini-player cover or 32pt inline. Retain 44pt transport targets. Open speed as a sheet and position the queue at the active occurrence.",
+      "Over translucent material, use the primary foreground for a bold speed value and 80% of it for the medium-weight artist. Omit both when inline.",
+      "Center album and playlist artwork at up to 236pt or 144pt in compact height. Bring the name into the navigation bar as its heading scrolls away."
     ],
     "donts": [
       "Don't highlight a preset when speed falls between presets.",

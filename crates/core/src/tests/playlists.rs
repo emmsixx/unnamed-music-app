@@ -73,13 +73,20 @@ async fn visible_rows_share_artwork_and_ignore_stale_playlists() {
     client.checkpoint().await;
     assert_eq!(client.snapshot().revision, ready.revision);
 
+    // A pull-to-refresh returning the same 170 songs must not invalidate
+    // taps in progress or make every visible row request its cover again.
+    client.send(Command::OpenPlaylist("mix".into()));
+    let refreshed = wait(&client, |s| {
+        s.revision > ready.revision && !s.playlists.loading
+    })
+    .await;
+    assert!(Arc::ptr_eq(rows, &refreshed.playlists.tracks));
+    assert_eq!(refreshed.artwork_revision, ready.artwork_revision);
+
     // An already cached file makes a stale request observable synchronously.
     let store = music_storage::Store::open(root.path(), &server.uri(), "key:fixture").unwrap();
     let cached = store.covers().save("cover:2", PNG).unwrap();
-    client.send(Command::PlayPlaylist(TrackRow::new(
-        &client.snapshot().playlists.tracks,
-        0,
-    )));
+    client.send(Command::PlayPlaylist(TrackRow::new(rows, 0)));
     client.send(Command::ClosePlaylist);
     let playing = wait(&client, |s| {
         s.playlists.selected.is_none() && s.queue.len() == 170

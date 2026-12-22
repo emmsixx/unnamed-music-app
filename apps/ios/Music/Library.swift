@@ -140,17 +140,14 @@ struct LoadFailure: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Retry", action: retry)
                 .buttonStyle(.borderless)
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
         }
-        .padding(.horizontal, 12).padding(.vertical, 4)
-        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
 struct LibraryView: View {
     @Environment(MusicModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
-
     @State private var showSongs = false
     @State private var recentlyAdded = LibraryPosition()
     @State private var submittedSearch = false
@@ -160,59 +157,47 @@ struct LibraryView: View {
         let view = model.state
         let albumCount = Int(view.albums.count())
         let songCount = Int(view.results.count())
-        let mixed = albumCount > 0 && songCount > 0
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Text(view.query.isEmpty ? "Recently added" : "Search results")
-                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    if view.busy && view.detail == nil { ProgressView() }
-                }
-                if mixed {
-                    Picker("Search results", selection: $showSongs) {
-                        Text("Albums  \(albumCount)\(view.more ? "+" : "")").tag(false)
-                        Text("Songs  \(songCount)\(view.moreSongs ? "+" : "")").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                if !view.query.isEmpty {
-                    Button {
-                        model.explore(view.query, byArtist: false)
-                    } label: {
-                        Label("Search outside my library", systemImage: "safari")
-                            .font(.subheadline.weight(.medium))
-                            .frame(minHeight: 44)
-                    }
-                }
-                if let message = view.libraryError {
-                    LoadFailure(message: message) { model.send(.library(query: view.query)) }
-                } else if !view.busy && albumCount == 0 && songCount == 0 {
-                    if view.query.isEmpty {
-                        ContentUnavailableView(
-                            "No albums found", systemImage: "music.note.list",
-                            description: Text("Pull down to refresh your Navidrome library."))
-                    } else {
-                        ContentUnavailableView.search(text: view.query)
-                    }
-                }
-                if songCount > 0 && (showSongs || albumCount == 0) {
+        let songsVisible = songCount > 0 && (showSongs || albumCount == 0)
+        VStack(spacing: 0) {
+            if songsVisible {
+                List {
+                    searchHeader(view, albums: albumCount, songs: songCount)
+                        .listRowSeparator(.hidden)
                     ForEach(0..<songCount, id: \.self) { index in
                         IndexedSongRow(songs: view.results, index: index, source: .search)
                     }
                     if view.moreSongs {
-                        nextPage("Load more songs", error: view.moreSongsError, action: .moreSongs)
-                    }
-                } else if albumCount > 0 {
-                    albumGrid(view.albums, count: albumCount)
-                    if view.more {
-                        nextPage("Load more albums", error: view.moreError, action: .more)
+                        nextPage("Load More Songs", error: view.moreSongsError, action: .moreSongs)
                     }
                 }
+                .listStyle(.plain)
+                .id(view.query)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        searchHeader(view, albums: albumCount, songs: songCount)
+                        if albumCount > 0 {
+                            albumGrid(view.albums, count: albumCount)
+                            if view.more {
+                                nextPage("Load More Albums", error: view.moreError, action: .more)
+                            }
+                        } else if !view.libraryBusy && view.libraryError == nil {
+                            if view.query.isEmpty {
+                                ContentUnavailableView(
+                                    "No Albums", systemImage: "square.stack",
+                                    description: Text("Pull down to refresh your Navidrome library."))
+                            } else {
+                                ContentUnavailableView.search(text: view.query)
+                            }
+                        }
+                    }
+                    .padding(.horizontal).padding(.vertical, 12)
+                }
+                .scrollPosition(id: libraryPosition(count: albumCount), anchor: .top)
+                .id(view.query)
             }
-            .padding(.horizontal).padding(.vertical, 12)
         }
-        .scrollPosition(id: libraryPosition(count: albumCount), anchor: .top)
-        .id(view.query)
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Library")
         .searchable(
             text: $model.term, placement: .navigationBarDrawer(displayMode: .always),
@@ -234,17 +219,56 @@ struct LibraryView: View {
                 model.send(.library(query: ""))
             }
         }
-        .refreshable { model.send(.library(query: view.query)) }
+        .refreshable {
+            await model.refresh(.library(query: view.query)) { $0.libraryBusy }
+        }
+    }
+
+    private func searchHeader(_ view: AppSnapshot, albums: Int, songs: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if view.query.isEmpty {
+                HStack(spacing: 10) {
+                    Text("Recently Added").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    if view.libraryBusy { ProgressView().accessibilityLabel("Updating library") }
+                }
+            } else {
+                if albums > 0 && songs > 0 {
+                    Picker("Search results", selection: $showSongs) {
+                        Text(typeSize.isAccessibilitySize ? "Albums" : "Albums  \(albums)\(view.more ? "+" : "")")
+                            .tag(false)
+                        Text(typeSize.isAccessibilitySize ? "Songs" : "Songs  \(songs)\(view.moreSongs ? "+" : "")")
+                            .tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                HStack {
+                    Button {
+                        model.explore(view.query, byArtist: false)
+                    } label: {
+                        Label("Search in Discover", systemImage: "safari")
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer()
+                    if view.libraryBusy { ProgressView().accessibilityLabel("Searching library") }
+                }
+            }
+            if let message = view.libraryError {
+                LoadFailure(message: message) { model.send(.library(query: view.query)) }
+            }
+        }
     }
 
     @ViewBuilder
     private func nextPage(_ title: String, error: String?, action: Action) -> some View {
         if let error {
-            LoadFailure(message: error) { model.send(action) }.disabled(model.state.busy)
+            LoadFailure(message: error) { model.send(action) }.disabled(model.state.libraryBusy)
         } else {
-            Button(model.state.busy ? "Loading…" : title) { model.send(action) }
+            Button(model.state.libraryBusy ? "Loading…" : title) { model.send(action) }
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .disabled(model.state.busy)
+                .buttonStyle(.borderless)
+                .disabled(model.state.libraryBusy)
         }
     }
 
@@ -262,7 +286,7 @@ struct LibraryView: View {
                 GridItem(
                     .adaptive(minimum: typeSize.isAccessibilitySize ? 264 : 144, maximum: 280),
                     spacing: 16)
-            ], alignment: .leading, spacing: 20
+            ], alignment: .center, spacing: 20
         ) {
             ForEach(0..<count, id: \.self) { index in
                 IndexedAlbum(albums: albums, index: index) { album in
@@ -275,7 +299,7 @@ struct LibraryView: View {
                                 .overlay(alignment: .bottomLeading) {
                                     if current {
                                         Image(systemName: "waveform")
-                                            .font(.system(size: 16, weight: .semibold))
+                                            .font(.subheadline.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.large)
                                             .foregroundStyle(.white)
                                             .frame(width: 30, height: 30)
                                             .background(.black.opacity(0.78), in: Circle())
@@ -283,7 +307,7 @@ struct LibraryView: View {
                                     }
                                 }
                                 .padding(.bottom, 5)
-                            Text(album.title).font(.headline)
+                            Text(album.title).font(.body.weight(.medium))
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                             Text(album.artist).font(.subheadline).foregroundStyle(.secondary)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
@@ -329,8 +353,76 @@ func collectionDuration(_ seconds: UInt64) -> String {
     return minutes == 0 ? "\(hours) hr" : "\(hours) hr \(minutes) min"
 }
 
+// Let the system animate the inline title into the navigation bar once
+// the title below the cover has scrolled out of view.
+private struct CollectionTitle: View {
+    let title: String
+    @Binding var collapsed: Bool
+
+    var body: some View {
+        let heading = Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        if #available(iOS 18.0, *) {
+            heading.onScrollVisibilityChange(threshold: 0.5) { visible in
+                collapsed = !visible
+            }
+        } else {
+            heading.onAppear { collapsed = false }.onDisappear { collapsed = true }
+        }
+    }
+}
+
+struct CollectionHeader<Controls: View>: View {
+    @Environment(MusicModel.self) private var model
+    @Environment(\.verticalSizeClass) private var verticalSize
+    let title: String
+    let cover: String?
+    let summary: String
+    var artist: String?
+    var readOnly = false
+    @Binding var collapsed: Bool
+    @ViewBuilder let controls: () -> Controls
+
+    var body: some View {
+        VStack(spacing: 16) {
+            AlbumImage(path: cover, radius: 10)
+                .frame(maxWidth: verticalSize == .compact ? 144 : 236)
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 5)
+            VStack(spacing: 5) {
+                CollectionTitle(title: title, collapsed: $collapsed)
+                if let artist, !artist.isEmpty {
+                    Button {
+                        model.explore(artist)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(artist).font(.headline)
+                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(artist)
+                    .accessibilityHint("Find more releases by this artist")
+                }
+                if !summary.isEmpty {
+                    Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if readOnly {
+                    Label("Read-Only", systemImage: "lock").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            controls()
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .listRowSeparator(.hidden)
+    }
+}
+
 struct AlbumDetail: View {
     @Environment(MusicModel.self) private var model
+    @State private var collapsed = false
 
     private func summary(_ album: ReleaseView, _ view: AppSnapshot) -> String {
         var parts: [String] = []
@@ -347,44 +439,30 @@ struct AlbumDetail: View {
         let view = model.state
         List {
             if let album = view.detail {
-                VStack(spacing: 10) {
-                    AlbumImage(path: album.cover).frame(maxWidth: 262)
-                    Text(album.title).font(.title2.bold()).multilineTextAlignment(.center)
-                    if !album.artist.isEmpty {
-                        Button {
-                            model.explore(album.artist)
-                        } label: {
-                            Label(album.artist, systemImage: "chevron.forward")
-                                .labelStyle(.titleOnly).font(.headline).frame(minHeight: 44)
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityHint("Find more releases by this artist")
-                    }
-                    let metadata = summary(album, view)
-                    if !metadata.isEmpty {
-                        Text(metadata).font(.subheadline).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
+                CollectionHeader(
+                    title: album.title, cover: album.cover, summary: summary(album, view),
+                    artist: album.artist, collapsed: $collapsed
+                ) {
                     if view.tracks.count() > 0 {
                         CollectionPlayButton(label: "Play album") {
                             model.send(.playTrack(visible: view.tracks, index: 0))
                         }
-                    } else if view.busy {
-                        ProgressView()
+                    } else if view.albumBusy {
+                        ProgressView().accessibilityLabel("Loading songs")
                     } else if let message = view.albumError {
                         LoadFailure(message: message) { model.send(.album(id: album.id)) }
                     } else {
                         Text("No tracks available").foregroundStyle(.secondary)
                     }
                 }
-                .frame(maxWidth: .infinity).listRowSeparator(.hidden)
                 ForEach(0..<Int(view.tracks.count()), id: \.self) { index in
                     IndexedSongRow(songs: view.tracks, index: index, source: .album)
                 }
             }
         }
         .listStyle(.plain)
-        .navigationTitle("Album").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(collapsed ? view.detail?.title ?? "" : "")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -414,6 +492,7 @@ struct IndexedSongRow: View {
                     }
             }
         }
+        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 8))
         .alignmentGuide(.listRowSeparatorLeading) { dimensions in
             if case .album = source { return dimensions[.leading] }
             return SongRow.coverSize + SongRow.textSpacing
@@ -512,7 +591,7 @@ struct SongRow: View {
                     leadingContent
                     VStack(alignment: .leading, spacing: 3) {
                         Text(track.title).font(.body.weight(.medium))
-                            .foregroundColor(current ? .accentColor : .primary)
+                            .foregroundStyle(current ? Color.music : .primary)
                             .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         if !subtitle.isEmpty {
                             Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
@@ -527,37 +606,29 @@ struct SongRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(current ? .isSelected : [])
+            .contextMenu { songActions }
             Menu {
-                switch source {
-                case .queue: EmptyView()
-                default:
-                    Button("Add to Queue", systemImage: "text.append") {
-                        model.send(.enqueue(visible: songs, index: index))
-                    }
-                }
-                Button("Add to Playlist", systemImage: "text.badge.plus") {
-                    adding = true
-                }
-                .disabled(model.state.playlists.saving)
-                if case .playlist(let playlist) = source, !playlist.readOnly {
-                    Button(role: .destructive) {
-                        removal = Removal(
-                            label: songLabel,
-                            action: .removeFromPlaylist(
-                                id: playlist.id, index: index, track: track.id, visible: songs
-                            )
-                        )
-                    } label: {
-                        Label("Remove from Playlist", systemImage: "minus.circle")
-                    }
-                    .accessibilityLabel("Remove \(songLabel) from playlist")
-                    .disabled(model.state.playlists.saving || model.state.playlists.loading)
-                }
+                songActions
             } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: "ellipsis").font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Actions for \(songLabel)")
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if case .playlist(let playlist) = source, !playlist.readOnly {
+                // Never let List infer a deletion. Only the confirmed server
+                // response can replace the row or its position.
+                Button("Remove", systemImage: "minus.circle") { confirmRemoval(from: playlist) }
+                    .tint(.red)
+                    .disabled(model.state.playlists.saving || model.state.playlists.loading)
+            }
+            if case .queue = source {
+                addToPlaylist
+            } else {
+                addToQueue
+            }
         }
         .sheet(isPresented: $adding) {
             PlaylistPicker(track: track)
@@ -575,6 +646,41 @@ struct SongRow: View {
         } message: { _ in
             Text("The song stays in your library and queue.")
         }
+    }
+
+    private var addToQueue: some View {
+        Button("Add to Queue", systemImage: "text.append") {
+            model.send(.enqueue(visible: songs, index: index))
+        }
+    }
+
+    private var addToPlaylist: some View {
+        Button("Add to Playlist", systemImage: "text.badge.plus") { adding = true }
+            .disabled(model.state.playlists.saving)
+    }
+
+    @ViewBuilder private var songActions: some View {
+        switch source {
+        case .queue: EmptyView()
+        default: addToQueue
+        }
+        addToPlaylist
+        if case .playlist(let playlist) = source, !playlist.readOnly {
+            Button(role: .destructive) {
+                confirmRemoval(from: playlist)
+            } label: {
+                Label("Remove from Playlist", systemImage: "minus.circle")
+            }
+            .accessibilityLabel("Remove \(songLabel) from playlist")
+            .disabled(model.state.playlists.saving || model.state.playlists.loading)
+        }
+    }
+
+    private func confirmRemoval(from playlist: PlaylistView) {
+        removal = Removal(
+            label: songLabel,
+            action: .removeFromPlaylist(id: playlist.id, index: index, track: track.id, visible: songs)
+        )
     }
 }
 

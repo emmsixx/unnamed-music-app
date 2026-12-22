@@ -249,16 +249,13 @@ impl Worker {
     }
 
     pub fn play_track(&mut self, row: &crate::TrackRow, enqueue: bool) {
-        let tracks = if self.snapshot.detail.is_some() {
-            &self.snapshot.tracks
-        } else {
-            &self.snapshot.results
-        };
+        // A different tab may have an album open while Library shows songs.
+        // Validate the exact source list before using its occurrence.
+        let song = row
+            .get(&self.snapshot.tracks)
+            .or_else(|| row.get(&self.snapshot.results));
         if enqueue {
-            let Some(track) = row
-                .get(tracks)
-                .or_else(|| row.get(&self.snapshot.playlists.tracks))
-            else {
+            let Some(track) = song.or_else(|| row.get(&self.snapshot.playlists.tracks)) else {
                 return;
             };
             if self.queue.current().is_none() {
@@ -267,8 +264,8 @@ impl Worker {
             self.queue.append(track.clone());
             self.sync_queue();
             self.save_playback();
-        } else if row.get(tracks).is_some() {
-            let replaced = self.queue.replace(tracks, row.index, None);
+        } else if song.is_some() {
+            let replaced = self.queue.replace(&row.visible, row.index, None);
             self.play_selection(replaced);
         }
     }

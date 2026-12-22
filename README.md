@@ -43,7 +43,7 @@ If a saved connection fails when the app opens, choose **Retry saved sign-in** o
 
 On iPhone, **swipe left** on the mini-player above the tabs for the next song or **swipe right** for the previous one. A right swipe goes back one song even after three seconds, when the **Previous** button would restart the current song. Swipes wrap around the queue only with Repeat All.
 
-Tap the artwork or title to open Now Playing. VoiceOver offers **Previous track** and **Next track** on the same control.
+Tap the artwork or title to open **Now Playing**. Tap the speed value for the slider and HT, 1× and DT presets, or choose **Queue** to jump to the current song in the list. VoiceOver offers **Previous track** and **Next track** on the mini-player. Switch tabs to check a request or change a setting without leaving the collection you were browsing.
 
 Search the library by album, artist or song. When you find both **Albums** and **Songs**, switch between them above the results. A **+** after the count means there may be more. Use **Load more albums** or **Load more songs** at the end of each list. A failed page can be retried in place. Loading more leaves the playing queue alone. Cached matches can appear while Navidrome responds. Clear your search to return to **Recently added**. A waveform marks the current album and song.
 
@@ -92,7 +92,7 @@ When a range retry is available, the player can retry after five seconds waiting
 
 Open **Playlists** beside **Library**. Playlists are listed alphabetically. Songs follow the order saved on Navidrome. Choose a playlist to play it from the beginning or select any song to start there. The player takes a copy of that order. Later playlist edits leave your current queue alone.
 
-- Create an empty playlist from **Playlists**, or start one with a song from an album, search results, another playlist or the queue. Use the bookmark with a plus on desktop or the song’s **…** menu on iPhone and choose **Add to Playlist**.
+- Create an empty playlist from **Playlists** with **New Playlist** or the **+** button. To start one with a song, use the bookmark with a plus on desktop. On iPhone, touch and hold the song or tap **…**, then choose **Add to Playlist**.
 - To remove a song, choose the minus button on desktop or **Remove from Playlist** on iPhone, then confirm. Only the selected occurrence is removed. Read-only playlists can be played.
 - Refresh the list or an open playlist to see changes from other clients. Pull down to refresh on iPhone. Edits require a connection to Navidrome. If another client changed the order, check the refreshed songs before removing one. If a save cannot be confirmed, refresh before trying again.
 
@@ -105,7 +105,7 @@ The app checks the song order before removal and reads the result back after an 
 If MusicBrainz is busy, cached searches and Lidarr results stay available. When neither has results, Discover shows how long to wait before another search. In exported logs, `retry_after_seconds` follows an HTTP error and `deferred_seconds` means the app skipped a request during that wait.
 
 1. Configure Lidarr's indexers, download client, root folder and default quality and metadata profiles. Navidrome must scan the music that Lidarr imports. Each server can use a different path to the same storage.
-2. In **Settings**, enter the Lidarr base address and API key. With more than one root, enter its exact path as Lidarr sees it. With one root, leave the field blank.
+2. In **Settings**, open **Lidarr** on iPhone or use the Lidarr fields on desktop. Enter the base address and API key. With more than one root, enter its exact path as Lidarr sees it. With one root, leave the field blank.
 3. Search in **Discover**, request the album and confirm the artist and title. The app checks Navidrome and Lidarr first. For a new album it verifies the saved artist and album, then asks Lidarr to search for just that album. Existing artist settings stay intact.
 4. Follow **Requests** through search, download, import and indexing. **Waiting for release** means Lidarr is monitoring the album with no active search or download. **Waiting for Navidrome** means Lidarr reports an import. **Ready** requires a matching album with tracks in Navidrome.
 5. Active requests refresh about every 20 seconds while the app is in the foreground. Idle monitored albums refresh about every two minutes. Open **Requests** or refresh it for an immediate check.
@@ -213,7 +213,13 @@ With FFmpeg on your path and its libmp3lame, libopus and libvorbis encoders enab
 
 On an otherwise idle machine, run `cargo test --release --locked -p music-core max_speed_stays_audible -- --ignored` to check playback at 2× while a local server stalls.
 
-With Swift and Python 3 installed on Linux or macOS, run `./scripts/test-swift.sh` to check layout, gestures and playback through the generated Swift bindings. It opens a temporary loopback library, plays the last of 180 songs and measures the rendered audio and source clock after a remote seek and a paused backward seek. A test device simulates a delayed start, headphone disconnection, route changes and failed activation. The test needs no credentials, sound device, simulator or signing identity.
+With Swift and Python 3 installed on Linux or macOS, run `./scripts/test-swift.sh` to check navigation, layout, gestures and playback through the generated Swift bindings. The iPhone model switches tabs, refreshes a playlist, replaces an open album and signs out against a temporary loopback library. Playback checks play the last of 180 songs and measure rendered audio and the source clock after a remote seek and a paused backward seek. A test device simulates a delayed start, headphone disconnection, route changes and failed activation. The test needs no credentials, sound device, simulator or signing identity.
+
+For iPhone UI checks, select the current stable iOS Simulator runtime in Xcode. Verify installed runtimes with `xcrun simctl list runtimes`. Skip betas, previews and release candidates. Keep the iOS 17 deployment target independent of the runtime used for testing.
+
+Run `./scripts/generate-swift.sh` and `python3 scripts/package-ui-checks.py` from the repository root on Linux or macOS. Open `apps/ios/Tests/Simulator/MusicChecks.xcodeproj` in Xcode, choose **MusicChecks** and an iPhone simulator, then use **Product → Test**. The report navigator includes screenshots. To use a Mac with only Xcode installed, transfer and unpack `dist/UnnamedMusic-iPhone-UI-Checks.zip` and open `Tests/Simulator/MusicChecks.xcodeproj` inside it.
+
+The UI tests compile the SwiftUI screens with a sample session and cover artwork. They run without a network, keychain access or audio hardware. They cannot change your server data. The test app checks light and dark appearances without changing the simulator’s settings. Check real audio, Bluetooth and lock-screen behavior separately on an iPhone.
 
 The desktop and iPhone packages use checked-in icons. After editing `assets/icon.svg`, run `./scripts/render-icons.sh` with librsvg and icoutils installed, then include the updated Windows and iPhone assets with the source.
 

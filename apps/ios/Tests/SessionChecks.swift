@@ -1,6 +1,90 @@
 import Foundation
 
 extension PlaybackChecks {
+    // Exercise the same observable model the SwiftUI navigation stacks use.
+    // Only the audio sink is replaced. All state changes come from Rust.
+    @MainActor
+    static func checkNavigation() async {
+        let arguments = CommandLine.arguments
+        let session = isolatedTestSession(dataDir: arguments[2] + "-navigation")
+        let updates = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let model = MusicModel(session: session) { _ in updates.continuation.yield(()) }
+        let observer = Task { await model.observe() }
+        var iterator = updates.stream.makeAsyncIterator()
+        func waitFor(_ ready: (AppSnapshot) -> Bool) async {
+            while !ready(model.state) {
+                guard await iterator.next() != nil else { fatalError("Lost navigation observer") }
+                let view = model.state
+                if let error = view.error ?? view.libraryError ?? view.albumError ?? view.playlists.error {
+                    fatalError(error)
+                }
+            }
+        }
+
+        session.login(server: arguments[1], username: nil, secret: "navigation-fixture")
+        await waitFor { $0.albums.count() == 2 && !$0.libraryBusy }
+        model.open("first")
+        await waitFor { $0.tracks.count() == 1 }
+        // An empty query exercises Discover without contacting a catalog.
+        model.explore("")
+        precondition(model.tab == .discover && model.showsAlbum(in: .library))
+        model.tab = .settings
+        precondition(model.showsAlbum(in: .library) && !model.showsAlbum(in: .settings))
+
+        model.tab = .playlists
+        // Cancel one waiting view without losing the next view's refresh
+        // or the audio observer, even if the first read already finished.
+        let revision = model.state.revision
+        let cancelled = Task { await model.refresh(.refreshPlaylists) { _ in true } }
+        await waitFor { $0.revision != revision && !$0.playlists.loading && $0.playlists.items.count() == 1 }
+        cancelled.cancel()
+        await cancelled.value
+        await model.refresh(.refreshPlaylists) { $0.playlists.loading }
+        precondition(!model.state.playlists.loading && model.state.playlists.items.count() == 1)
+        await model.refresh(.openPlaylist(id: "mix")) { $0.playlists.loading }
+        precondition(!model.state.playlists.loading && model.state.playlists.tracks.count() == 2)
+        precondition(model.showsAlbum(in: .library))
+        let covers = model.state.artworkRevision
+        await model.refresh(.openPlaylist(id: "mix")) { $0.playlists.loading }
+        precondition(model.state.artworkRevision == covers)
+
+        // The old tab may deliver its dismissal after another tab opens an
+        // album. It must neither display old songs nor pop the new screen.
+        model.tab = .discover
+        model.open("second")
+        precondition(!model.showsAlbum(in: .discover) && !model.showsAlbum(in: .library))
+        model.closeAlbum(from: .library)
+        await waitFor { $0.tracks.at(index: 0)?.id == "second-song" }
+        precondition(model.showsAlbum(in: .discover) && model.state.playlists.selected?.id == "mix")
+        model.tab = .library
+        model.send(.library(query: "First"))
+        await waitFor { $0.results.count() == 1 && !$0.libraryBusy }
+        model.send(.playTrack(visible: model.state.results, index: 0))
+        await waitFor { $0.playing && $0.nowPlaying?.id == "first-song" }
+        model.send(.enqueue(visible: model.state.results, index: 0))
+        await waitFor { $0.queue.count() == 2 }
+        precondition(model.state.queue.at(index: 1)?.id == "first-song")
+        model.send(.pause)
+        await waitFor { !$0.playing }
+        await model.refresh(.library(query: "")) { $0.libraryBusy }
+        precondition(model.showsAlbum(in: .discover) && !model.state.albumBusy)
+        precondition(model.state.tracks.at(index: 0)?.id == "second-song")
+        model.explore("")
+        await waitFor { $0.detail == nil }
+        precondition(model.state.playlists.tracks.count() == 2)
+
+        model.showingPlayer = true
+        model.term = "Search"
+        model.discoveryTerm = "Artist"
+        model.send(.signOut)
+        await waitFor { !$0.connected }
+        precondition(model.tab == .library && !model.showingPlayer)
+        precondition(model.term.isEmpty && model.discoveryTerm.isEmpty)
+        observer.cancel()
+        model.send(.dismissError) // wake the suspended observer
+        await observer.value
+    }
+
     // Drive the exported control and render APIs together. The factory exists
     // only in test bindings and the Python host supplies an isolated directory.
     @MainActor
@@ -47,18 +131,18 @@ extension PlaybackChecks {
         }
 
         session.login(server: arguments[1], username: nil, secret: "fixture-key")
-        await waitFor { $0.albums.count() == 1 && !$0.busy }
+        await waitFor { $0.albums.count() == 1 && !$0.libraryBusy }
         session.send(action: .library(query: "Study"))
-        await waitFor { $0.query == "Study" && !$0.busy }
+        await waitFor { $0.query == "Study" && !$0.libraryBusy }
         let first = view.results
         precondition(first.count() == 60 && view.moreSongs && !view.more)
         session.send(action: .moreSongs)
-        await waitFor { !$0.moreSongs && !$0.busy }
+        await waitFor { !$0.moreSongs && !$0.libraryBusy }
         precondition(view.moreSongsError == nil && view.results.count() == 63)
         precondition(view.results.at(index: 62)?.id == "tone-63" && first.at(index: 60) == nil)
         precondition(view.albums.count() == 1 && view.queue.count() == 0)
         session.send(action: .library(query: ""))
-        await waitFor { $0.query.isEmpty && !$0.busy && $0.results.count() == 0 }
+        await waitFor { $0.query.isEmpty && !$0.libraryBusy && $0.results.count() == 0 }
         let album = view.albums.at(index: 0)!
         session.send(action: .album(id: album.id))
         await waitFor { $0.tracks.count() == 180 }

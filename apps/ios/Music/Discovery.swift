@@ -17,7 +17,11 @@ private struct LidarrConnectionButton: View {
                 }
                 .accessibilityLabel("Retry saved Lidarr connection")
             } else {
-                Button(setupTitle) { model.tab = .settings }
+                NavigationLink {
+                    LidarrSettings()
+                } label: {
+                    Label(setupTitle, systemImage: "arrow.down.circle")
+                }
             }
         }
         .frame(minHeight: 44)
@@ -45,7 +49,7 @@ struct DiscoverView: View {
         let resultCount = Int(view.suggestions.count())
         List {
             if !view.lidarrConnected {
-                LidarrConnectionButton(setupTitle: "Connect Lidarr to request albums")
+                LidarrConnectionButton(setupTitle: "Set Up Lidarr")
             } else if view.requestsUnavailable {
                 RequestHistoryFailure()
             }
@@ -54,63 +58,39 @@ struct DiscoverView: View {
                     .disabled(view.discovering)
                     .listRowSeparator(.hidden)
             }
-            if view.discovering && resultCount == 0 {
-                HStack {
-                    ProgressView()
-                    Text("Looking for albums…")
+            if view.discoveryQuery.isEmpty {
+                artists(view)
+            } else if resultCount > 0 {
+                ForEach(0..<resultCount, id: \.self) { index in
+                    IndexedDiscoveryRow(items: view.suggestions, index: index)
                 }
-            } else if !view.discoveryQuery.isEmpty {
-                if resultCount == 0 {
-                    if view.discoveryError == nil {
-                        ContentUnavailableView.search(text: view.discoveryQuery)
+                if view.discovering {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(view.discoveryError == nil ? "Checking for more albums…" : "Checking your library…")
+                            .font(.subheadline).foregroundStyle(.secondary)
                     }
-                } else {
-                    ForEach(0..<resultCount, id: \.self) { index in
-                        IndexedDiscoveryRow(items: view.suggestions, index: index)
-                    }
-                    if view.discovering {
-                        HStack(spacing: 10) {
-                            ProgressView().controlSize(.small)
-                            Text(view.discoveryError == nil ? "Checking for more albums…" : "Checking your library…")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        .listRowSeparator(.hidden)
-                    }
-                }
-            } else {
-                Section {
-                    Text(
-                        "Search MusicBrainz and your connected Lidarr server. Only searches and artists you choose are sent to the catalog."
-                    )
-                    .font(.subheadline).foregroundStyle(.secondary)
-                }
-                if view.artistSeeds.count() > 0 {
-                    Section("More from artists in your library") {
-                        ForEach(0..<Int(view.artistSeeds.count()), id: \.self) { index in
-                            IndexedAlbum(albums: view.artistSeeds, index: index) { album in
-                                Button {
-                                    model.explore(album.artist)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        AlbumImage(path: album.cover, maxPixelSize: 144).frame(width: 48)
-                                        Text(album.artist).font(.headline)
-                                        Spacer()
-                                        Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
+                    .listRowSeparator(.hidden)
                 }
             }
         }
         .listStyle(.plain)
+        .id(view.discoveryQuery)
+        .overlay {
+            if resultCount == 0 && !view.discoveryQuery.isEmpty && view.discoveryError == nil {
+                if view.discovering {
+                    ProgressView("Looking for albums…")
+                } else {
+                    ContentUnavailableView.search(text: view.discoveryQuery)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Discover")
         .searchable(
             text: $model.discoveryTerm, placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Find an album or artist"
+            prompt: "Albums and artists"
         )
         .onSubmit(of: .search) {
             model.send(.discover(query: model.discoveryTerm, byArtist: false))
@@ -119,55 +99,114 @@ struct DiscoverView: View {
             if value.isEmpty { model.send(.discover(query: "", byArtist: false)) }
         }
     }
+
+    @ViewBuilder private func artists(_ view: AppSnapshot) -> some View {
+        let count = Int(view.artistSeeds.count())
+        Section {
+            if count > 0 {
+                ForEach(0..<count, id: \.self) { index in
+                    IndexedAlbum(albums: view.artistSeeds, index: index) { album in
+                        Button {
+                            model.explore(album.artist)
+                        } label: {
+                            HStack(spacing: 12) {
+                                AlbumImage(path: album.cover, maxPixelSize: 168)
+                                    .frame(width: 56, height: 56)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(album.artist).font(.body.weight(.medium))
+                                    Text(album.title).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "magnifyingglass")
+                                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Find more albums by \(album.artist)")
+                    }
+                }
+            } else {
+                ContentUnavailableView(
+                    "Discover Music", systemImage: "safari",
+                    description: Text("Search for an album or artist to find releases outside your library."))
+                    .listRowSeparator(.hidden)
+            }
+        } header: {
+            if count > 0 {
+                Text("Artists in Your Library").font(.title2.bold()).textCase(nil).foregroundStyle(.primary)
+            }
+        } footer: {
+            Text("Only searches you submit and artists you choose are sent to MusicBrainz and your connected Lidarr server.")
+        }
+    }
 }
 
 struct RequestsView: View {
     @Environment(MusicModel.self) private var model
 
     var body: some View {
+        let view = model.state
+        let count = Int(view.requests.count())
         List {
-            if !model.state.lidarrConnected {
-                if model.state.lidarrConnecting {
-                    LidarrConnectionButton(setupTitle: "Open Settings")
-                } else {
-                    ContentUnavailableView {
-                        Label(model.state.canRetryLidarr ? "Lidarr unavailable" : "Connect Lidarr",
-                              systemImage: "arrow.down.circle")
-                    } description: {
-                        Text(model.state.canRetryLidarr
-                             ? "Reconnect to check your album requests."
-                             : "Link your server to request albums and follow imports.")
-                    } actions: {
-                        LidarrConnectionButton(setupTitle: "Open Settings")
-                    }
-                }
-            } else if model.state.requestsUnavailable {
-                RequestHistoryFailure()
-            } else if model.state.requests.count() == 0 {
-                ContentUnavailableView {
-                    Label("No requests yet", systemImage: "arrow.down.circle")
-                } description: {
-                    Text("Find an album in Discover to add it to your library.")
-                } actions: {
-                    Button("Discover music") { model.tab = .discover }.frame(minHeight: 44)
-                }
-            } else {
-                ForEach(0..<Int(model.state.requests.count()), id: \.self) { index in
-                    IndexedDiscoveryRow(items: model.state.requests, index: index)
+            if view.lidarrConnected && !view.requestsUnavailable {
+                ForEach(0..<count, id: \.self) { index in
+                    IndexedDiscoveryRow(items: view.requests, index: index)
                 }
             }
         }
         .listStyle(.plain)
+        .overlay {
+            if !view.lidarrConnected {
+                if view.lidarrConnecting {
+                    ProgressView("Connecting to Lidarr…")
+                } else {
+                    ContentUnavailableView {
+                        Label(view.canRetryLidarr ? "Lidarr Unavailable" : "Album Requests",
+                              systemImage: "arrow.down.circle")
+                    } description: {
+                        Text(view.canRetryLidarr
+                             ? "Reconnect to check your album requests."
+                             : "Connect Lidarr to request albums and follow imports.")
+                    } actions: {
+                        LidarrConnectionButton(setupTitle: "Set Up Lidarr")
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                    }
+                }
+            } else if view.requestsUnavailable {
+                ContentUnavailableView {
+                    Label("Requests Unavailable", systemImage: "exclamationmark.circle")
+                } description: {
+                    Text("Reload your saved requests before adding an album.")
+                } actions: {
+                    Button("Retry") { model.send(.refreshRequests) }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                        .disabled(view.refreshingRequests)
+                }
+            } else if count == 0 {
+                ContentUnavailableView {
+                    Label("No Requests", systemImage: "arrow.down.circle")
+                } description: {
+                    Text("Choose an album in Discover to add it to your library.")
+                } actions: {
+                    Button("Discover Music") { model.tab = .discover }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                }
+            }
+        }
         .navigationTitle("Requests")
         .toolbar {
-            if model.state.refreshingRequests {
+            if view.refreshingRequests {
                 ToolbarItem(placement: .topBarTrailing) {
                     ProgressView().accessibilityLabel("Checking requests")
                 }
             }
         }
         .onAppear { model.send(.refreshRequests) }
-        .refreshable { model.send(.refreshRequests) }
+        .refreshable {
+            guard view.lidarrConnected else { return }
+            await model.refresh(.refreshRequests) { $0.refreshingRequests }
+        }
     }
 }
 
@@ -206,7 +245,7 @@ private struct DiscoveryRow: View {
 
     private var description: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(item.title).font(.headline)
+            Text(item.title).font(.body.weight(.medium))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             Text(item.year.map { "\(item.artist) · \($0)" } ?? item.artist)
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -216,7 +255,7 @@ private struct DiscoveryRow: View {
             } else if let status = item.status {
                 Label(status, systemImage: item.retry ? "exclamationmark.circle" : "clock")
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(item.retry ? Color(uiColor: .systemRed) : Color.secondary)
+                    .foregroundStyle(item.retry ? Color.music : Color.secondary)
                     .padding(.top, 2)
             }
         }
@@ -229,7 +268,7 @@ private struct DiscoveryRow: View {
             Button(item.retry ? "Retry" : "Request") {
                 confirmation = Selection(title: item.title, artist: item.artist, visible: visible, index: index)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
             .accessibilityLabel("\(item.retry ? "Retry" : "Request") \(item.title) by \(item.artist)")
         }
     }
@@ -237,7 +276,7 @@ private struct DiscoveryRow: View {
     @ViewBuilder private var cover: some View {
         if !typeSize.isAccessibilitySize {
             AlbumImage(path: item.cover, maxPixelSize: 168)
-                .frame(width: 52, height: 52)
+                .frame(width: 56, height: 56)
         }
     }
 
@@ -250,7 +289,7 @@ private struct DiscoveryRow: View {
                     HStack(spacing: 12) {
                         cover
                         description
-                        Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.forward").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
                             .accessibilityHidden(true)
                     }
                     .frame(minHeight: 44)

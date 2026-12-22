@@ -75,7 +75,7 @@ extension PlaybackChecks {
             preconditionFailure("Device state did not settle")
         }
 
-        var view = fixture()
+        var view = AppSnapshot.fixture()
         view.nowPlaying = TrackView(
             id: "id", title: "Song", artist: "Artist", album: "Album",
             duration: 90, number: 1, disc: nil, cover: nil)

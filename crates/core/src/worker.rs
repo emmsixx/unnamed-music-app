@@ -219,6 +219,14 @@ impl Worker {
 
     pub fn publish(&mut self) {
         self.covers.published();
+        // A search or page and an album read can finish in either order.
+        // The single-pane view follows the detail until explicitly closed.
+        self.snapshot.library_busy = self.browse_task.is_some();
+        self.snapshot.busy = if self.snapshot.detail.is_some() {
+            self.detail_task.is_some()
+        } else {
+            self.snapshot.library_busy
+        };
         let buffering = self.engine.buffering();
         if self.snapshot.buffering != buffering {
             self.snapshot.buffering = buffering;

@@ -28,9 +28,24 @@ struct PlayerLayout {
     init(size: CGSize, accessibility: Bool) {
         sideBySide = !accessibility && size.width >= 520 && size.width > size.height
         let available = max(0, size.width - 40)
-        let height = max(160, size.height * (sideBySide ? 0.7 : 0.4))
-        // In landscape leave room for five transport controls plus the gap.
-        cover = min(sideBySide ? available - 304 : available, height, 300).rounded(.down)
+        // Reserve a full transport row and the gap in landscape. In portrait
+        // let artwork take up the space left after the labels and controls.
+        let width = sideBySide ? available - 304 : available
+        let height = max(160, size.height - (sideBySide ? 40 : 340))
+        cover = min(width, height, accessibility ? 220 : 360).rounded(.down)
+    }
+}
+
+// A validated duration can differ from the library's whole-second estimate.
+// Round the remaining time up so it reaches zero only at the end of the song.
+struct PlayerTime: Equatable {
+    let elapsed: UInt32
+    let remaining: UInt32?
+
+    init(position: UInt32, duration: UInt32) {
+        let shown = duration == 0 ? position : min(position, duration)
+        elapsed = shown / 1000
+        remaining = duration == 0 ? nil : UInt32((UInt64(duration - shown) + 999) / 1000)
     }
 }
 

@@ -8,13 +8,15 @@ struct PlaybackChecks {
         uniffiEnsureMusicFfiInitialized()
         checkGestures()
         checkLayout()
+        checkPlayerTime()
         checkLibraryPosition()
         checkTimeline()
         checkDeviceStops()
         checkPausedOutput()
         try await checkOutputControl()
         try await checkSession()
-        print("Swift playback, gesture and binding checks passed.")
+        await checkNavigation()
+        print("Swift playback, gesture, navigation and binding checks passed.")
     }
 
     static func checkLibraryPosition() {
@@ -33,20 +35,34 @@ struct PlaybackChecks {
     }
 
     static func checkLayout() {
-        for width in [320, 375, 390, 430, 520, 568, 844] {
-            for height in [244, 360, 480, 740, 910] {
+        let transport: CGFloat = 4 * 44 + 68
+        for width: CGFloat in [320, 375, 390, 430, 520, 568, 844] {
+            for height: CGFloat in [244, 360, 480, 740, 910] {
                 let size = CGSize(width: width, height: height)
                 for large in [true, false] {
                     let layout = PlayerLayout(size: size, accessibility: large)
-                    precondition(layout.cover <= min(300, size.width - 40))
+                    precondition(layout.cover <= min(large ? 220 : 360, size.width - 40))
                     precondition(layout.cover >= 160)
                     if layout.sideBySide {
                         precondition(!large && size.width > size.height)
-                        precondition(size.width - 40 - layout.cover - 28 >= 4 * 44 + 60)
+                        let remaining = width - 40 - layout.cover - 28
+                        precondition(remaining >= transport)
                     }
                 }
             }
         }
+        precondition(PlayerLayout(size: CGSize(width: 390, height: 736), accessibility: false).cover == 350)
+        precondition(PlayerLayout(size: CGSize(width: 375, height: 570), accessibility: false).cover == 230)
+    }
+
+    static func checkPlayerTime() {
+        let unknown = PlayerTime(position: 5_500, duration: 0)
+        precondition(unknown.elapsed == 5 && unknown.remaining == nil)
+        let audible = PlayerTime(position: 180_000, duration: 180_001)
+        precondition(audible.elapsed == 180 && audible.remaining == 1)
+        let corrected = PlayerTime(position: 180_002, duration: 179_500)
+        precondition(corrected.elapsed == 179 && corrected.remaining == 0)
+        precondition(PlayerTime(position: 0, duration: .max).remaining == 4_294_968)
     }
 
     static func checkGestures() {
@@ -81,7 +97,7 @@ struct PlaybackChecks {
     }
 
     static func checkTimeline() {
-        var view = fixture()
+        var view = AppSnapshot.fixture()
         precondition(SystemPlayback(view) == nil)
         view.nowPlaying = TrackView(
             id: "id", title: "Song", artist: "Artist", album: "Album",
@@ -98,7 +114,7 @@ struct PlaybackChecks {
         // Browsing and background artwork updates must not replace the clock.
         for revision in 1...100 {
             view.revision = UInt64(revision)
-            view.busy.toggle()
+            view.libraryBusy.toggle()
             view.playlists.saved += 1
             precondition(initial == SystemPlayback(view))
         }
@@ -120,7 +136,7 @@ struct PlaybackChecks {
 
     static func checkDeviceStops() {
         var gate = OutputGate()
-        var view = fixture()
+        var view = AppSnapshot.fixture()
         precondition(gate.accepts(view))
         view.playing = true
         gate.stopping()
@@ -147,7 +163,7 @@ struct PlaybackChecks {
 
     static func checkPausedOutput() {
         var gate = OutputGate()
-        var view = fixture()
+        var view = AppSnapshot.fixture()
         view.nowPlaying = TrackView(
             id: "id", title: "Song", artist: "Artist", album: "Album",
             duration: 90, number: 1, disc: nil, cover: nil)
@@ -173,26 +189,5 @@ struct PlaybackChecks {
         precondition(latency.change(route: .nan, graph: 0.0625) == 63)
         precondition(latency.change(route: -1, graph: .infinity) == 0)
         precondition(latency.change(route: 0, graph: .greatestFiniteMagnitude) == .max)
-    }
-
-    static func fixture() -> AppSnapshot {
-        let songs = TrackList(noHandle: .init())
-        let albums = AlbumList(noHandle: .init())
-        let releases = DiscoveryList(noHandle: .init())
-        return AppSnapshot(
-            revision: 0, artworkRevision: 0, connected: true, connecting: false,
-            canRetryLogin: false, lidarrConnected: false, lidarrConnecting: false, canRetryLidarr: false,
-            error: nil, libraryError: nil, moreError: nil, moreSongsError: nil, albumError: nil,
-            busy: false, more: false, moreSongs: false, query: "", albums: albums, results: songs,
-            artistSeeds: albums, detail: nil, tracks: songs, albumDuration: nil,
-            multipleDiscs: false, discovering: false, discoveryError: nil,
-            discoveryQuery: "", suggestions: releases, requests: releases, refreshingRequests: false,
-            requestsUnavailable: false,
-            playlists: PlaylistsView(
-                items: PlaylistList(noHandle: .init()), selected: nil, tracks: songs, current: nil,
-                loading: false, saving: false, error: nil, saved: 0),
-            queue: songs, nowPlaying: nil, durationMs: 0, currentAlbumId: nil, current: nil, playing: false,
-            trackRevision: 0, timelineRevision: 0,
-            buffering: false, outputStops: 0, shuffled: false, repeatMode: .off, speed: 100)
     }
 }
