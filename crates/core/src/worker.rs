@@ -1,70 +1,108 @@
 use crate::{
-    Command, Credentials, DeviceEvent, Journal, Queue, SharedView, Snapshot, Track,
-    playback::{PendingSeek, PlaybackEvent},
-    session::{Login, SavedSession, Vault},
+    Command, DeviceEvent, Journal, Queue, SharedView, Snapshot,
+    artwork::{Cover, Covers},
+    library::{Recent, SearchPages},
+    playback::{
+        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Upcoming,
+    },
+    requests::RequestTasks,
+    session::{Login, LoginSource, Vault},
 };
-use music_audio::{Engine, NORMAL};
+use music_audio::{Engine, NORMAL, Output, OutputChange};
 use music_discovery::Catalog;
 use music_lidarr::Lidarr;
 use music_navidrome::Navidrome;
-use music_storage::Store;
 use std::{
-    collections::{HashMap, HashSet},
     future::Future,
     path::PathBuf,
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
-use tokio::{runtime::Runtime, sync::Semaphore, task::JoinHandle};
+use storage::Storage;
+use tokio::{runtime::Runtime, task::JoinHandle};
+
+mod credentials;
+mod login;
+mod output;
+#[cfg(test)]
+mod restore;
+mod storage;
+use output::OutputWatch;
 
 const OUTPUT_ERROR: &str =
     "Audio output unavailable. Check the playback device and press Play to retry.";
 
+// Recovery of one service must not dismiss an unrelated error.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Notice {
+    #[default]
+    General,
+    Playback,
+    Output,
+    Credentials,
+    LidarrConnection,
+    RequestHistory,
+}
+
 pub(super) enum Event {
     Command(Command),
-    TrackArtwork(Arc<[Track]>, usize),
+    Artwork(std::sync::Weak<Cover>),
+    CoverReady(u64, tokio::task::Id, String, Option<String>),
     Apply(u64, Box<dyn FnOnce(&mut Worker) + Send>),
-    Playback(u64, PlaybackEvent),
+    Playback(u64, PlaybackEvent, Option<PlaybackTiming>),
+    ConfigureOutput(Box<Output>, u32, mpsc::Sender<Output>),
     Checkpoint(tokio::sync::oneshot::Sender<()>),
     Shutdown,
 }
 
 pub(super) struct Worker {
     root: PathBuf,
-    vault: Vault,
-    remember: bool,
+    vault: Option<Arc<Vault>>,
+    credential_write: Option<credentials::Pending>,
+    login_task: Option<JoinHandle<()>>,
     pub login: Option<Login>,
     pub nav: Option<Navidrome>,
     pub lid: Option<Lidarr>,
-    pub store: Option<Store>,
+    pub store: Storage,
     pub catalog: Option<Catalog>,
     pub queue: Queue,
     pub engine: Engine,
     pub journal: Journal,
     pub snapshot: Snapshot,
-    pub art_gate: Arc<Semaphore>,
-    pub fetching: HashMap<String, JoinHandle<()>>,
+    pub covers: Covers,
+    pub recent: Recent,
+    pub search_pages: SearchPages,
+    pub import_refresh_pending: bool,
+    pub search_slot: Arc<tokio::sync::Semaphore>,
     pub browse_task: Option<JoinHandle<()>>,
     pub detail_task: Option<JoinHandle<()>>,
     pub discover_task: Option<JoinHandle<()>>,
     pub play_task: Option<JoinHandle<()>>,
+    pub upcoming: Option<Upcoming>,
+    pub draining_since: Option<Instant>,
+    pub output_until: Option<Instant>,
+    pub route_delay: Duration,
+    output_watch: OutputWatch,
+    pub source: PlaybackSource,
     pub pending_seek: Option<PendingSeek>,
+    pub pending_start: Option<PendingStart>,
     pub playlist_read: Option<JoinHandle<()>>,
     pub playlist_write: Option<JoinHandle<()>>,
     pub playlist_epoch: u64,
     pub lid_generation: u64,
-    pub polling: HashSet<String>,
+    pub request_tasks: RequestTasks,
     pub foreground: bool,
     pub ready: bool,
-    pub error_from_playback: bool,
+    notice: Notice,
     pub library_epoch: u64,
     pub album_epoch: u64,
     pub discovery_epoch: u64,
+    pub discovery_by_artist: bool,
     pub playback_epoch: u64,
     controls_changed: Option<Instant>,
     speed_changed: bool,
     epoch: u64,
-    rt: Runtime,
+    pub(super) rt: Runtime,
     tx: mpsc::Sender<Event>,
     view: SharedView,
 }
@@ -85,42 +123,54 @@ impl Worker {
             .build()
             .expect("start network runtime");
         Self {
+            vault: remember.then(|| Arc::new(Vault::new(&root))),
+            credential_write: None,
+            login_task: None,
             root,
             engine,
             journal,
             rt,
             tx,
             view,
-            remember,
-            vault: Vault::new(remember),
             login: None,
             nav: None,
             lid: None,
-            store: None,
+            store: Storage::default(),
             catalog: None,
             queue: Queue::default(),
             snapshot: Snapshot {
                 speed: NORMAL,
                 ..Default::default()
             },
-            art_gate: Arc::new(Semaphore::new(4)),
-            fetching: HashMap::new(),
+            covers: Covers::default(),
+            recent: Recent::default(),
+            search_pages: SearchPages::default(),
+            import_refresh_pending: false,
+            search_slot: Arc::new(tokio::sync::Semaphore::new(1)),
             browse_task: None,
             detail_task: None,
             discover_task: None,
             play_task: None,
+            upcoming: None,
+            draining_since: None,
+            output_until: None,
+            route_delay: Duration::ZERO,
+            output_watch: OutputWatch::default(),
+            source: PlaybackSource::Original,
             pending_seek: None,
+            pending_start: None,
             playlist_read: None,
             playlist_write: None,
             playlist_epoch: 0,
             lid_generation: 0,
-            polling: HashSet::new(),
+            request_tasks: RequestTasks::default(),
             foreground: true,
             ready: false,
-            error_from_playback: false,
+            notice: Notice::General,
             library_epoch: 0,
             album_epoch: 0,
             discovery_epoch: 0,
+            discovery_by_artist: false,
             playback_epoch: 0,
             controls_changed: None,
             speed_changed: false,
@@ -130,6 +180,19 @@ impl Worker {
 
     /// Complete all mutations on one owner thread. Tag each asynchronous
     /// response so a sign-out can never attach it to another account.
+    pub fn reply<T: Send + 'static>(
+        &self,
+        apply: impl FnOnce(&mut Self, T) + Send + 'static,
+    ) -> impl FnOnce(T) + Send + 'static {
+        let (tx, epoch) = (self.tx.clone(), self.epoch);
+        move |value| {
+            let _ = tx.send(Event::Apply(
+                epoch,
+                Box::new(move |worker| apply(worker, value)),
+            ));
+        }
+    }
+
     pub fn start<F, T>(
         &self,
         future: F,
@@ -139,115 +202,206 @@ impl Worker {
         F: Future<Output = T> + Send + 'static,
         T: Send + 'static,
     {
+        let reply = self.reply(apply);
+        self.rt.spawn(async move { reply(future.await) })
+    }
+
+    pub fn start_cover(
+        &self,
+        id: String,
+        load: impl Future<Output = Option<String>> + Send + 'static,
+    ) -> JoinHandle<()> {
         let (tx, epoch) = (self.tx.clone(), self.epoch);
         self.rt.spawn(async move {
-            let value = future.await;
-            let _ = tx.send(Event::Apply(
-                epoch,
-                Box::new(move |worker| apply(worker, value)),
-            ));
+            let _ = tx.send(Event::CoverReady(epoch, tokio::task::id(), id, load.await));
         })
     }
 
     pub fn publish(&mut self) {
+        self.covers.published();
+        let buffering = self.engine.buffering();
+        if self.snapshot.buffering != buffering {
+            self.snapshot.buffering = buffering;
+            self.snapshot.timeline_revision += 1;
+        }
         self.snapshot.playlists.current = self.playlist_position();
         self.snapshot.revision += 1;
+        {
+            let previous = self.view.borrow();
+            if !self.snapshot.same_artwork_sources(&previous) {
+                self.snapshot.artwork_revision = self.snapshot.revision;
+            }
+            let changed = !Arc::ptr_eq(&self.snapshot.requests, &previous.requests);
+            if changed || !Arc::ptr_eq(&self.snapshot.suggestions, &previous.suggestions) {
+                self.snapshot.index_suggestions();
+            }
+            if changed {
+                self.request_tasks.rows_changed(&self.snapshot.requests);
+            }
+        }
         self.view.send_replace(Arc::new(self.snapshot.clone()));
     }
 
-    pub fn playback_reporter(&self) -> impl Fn(PlaybackEvent) + Clone + Send + Sync + 'static {
+    pub fn playback_reporter(
+        &self,
+    ) -> impl Fn(PlaybackEvent) + Clone + Send + Sync + 'static + use<> {
         let tx = self.tx.clone();
         let generation = self.playback_epoch;
+        let clock = self.engine.clone();
+        let seek = self.pending_seek.as_ref().map(|s| s.started);
+        let start = self.pending_start.as_ref().map(|s| s.started);
         move |event| {
-            let _ = tx.send(Event::Playback(generation, event));
+            // Stamp at the source. The first render can reach the worker
+            // before it processes a message describing the stream opening.
+            let timing = if clock.rendered_position_ms().is_some() {
+                None
+            } else if let Some(when) = seek {
+                Some(PlaybackTiming::Seek(when.elapsed().as_millis() as u64))
+            } else {
+                start.map(|when| PlaybackTiming::Start(when.elapsed().as_millis() as u64))
+            };
+            let _ = tx.send(Event::Playback(generation, event, timing));
         }
     }
     pub fn error(&mut self, message: impl ToString) {
-        self.error_from_playback = false;
+        self.report(Notice::General, message);
+    }
+
+    pub fn report(&mut self, source: Notice, message: impl ToString) {
+        self.notice = source;
         self.snapshot.error = Some(message.to_string());
     }
-    pub fn save_login(&mut self) {
-        if self.remember
-            && let Some(login) = &self.login
-            && !self.vault.save(login)
-        {
-            self.journal.record("session", "keychain_unavailable", 0);
-            self.error("Connected for this session. Unlock your system credential store to remember this login.");
+
+    pub fn resolve(&mut self, source: Notice) {
+        if self.notice == source {
+            self.snapshot.error = None;
         }
+    }
+
+    fn next_wakeup(&self) -> Duration {
+        let mut delay = if let Some(until) = self.output_until {
+            until.saturating_duration_since(Instant::now())
+        } else if !self.snapshot.playing {
+            Duration::MAX
+        } else if self
+            .draining_since
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(600))
+        {
+            // Only the short PCM tail needs closer observation. An audio
+            // callback must never signal the worker to start the next song.
+            Duration::from_millis(3)
+        } else {
+            Duration::from_millis(40)
+        };
+        if let Some(at) = self.controls_changed {
+            delay = delay.min(Duration::from_millis(300).saturating_sub(at.elapsed()));
+        }
+        delay
+            .min(self.covers.publish_in())
+            .min(self.covers.settle_in())
+            .min(self.request_delay())
     }
 
     pub fn run(mut self, rx: mpsc::Receiver<Event>) {
         self.journal.load();
         self.journal.app_started();
-        if let Some(login) = self.vault.load() {
-            self.connect(login);
-        } else {
-            self.publish();
-        }
-        let mut last_check = Instant::now();
+        self.restore_login();
         let mut last_save = Instant::now();
         let mut underruns = 0;
         loop {
-            let timeout = if self.snapshot.playing {
-                Duration::from_millis(40)
+            // With nothing to play, save, publish or check, sleep until a
+            // command or asynchronous result arrives, including shutdown.
+            let delay = self.next_wakeup();
+            let event = if delay == Duration::MAX {
+                rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
             } else {
-                Duration::from_secs(2)
+                rx.recv_timeout(delay)
             };
-            let timeout = self.controls_changed.map_or(timeout, |at| {
-                timeout.min(Duration::from_millis(300).saturating_sub(at.elapsed()))
-            });
-            match rx.recv_timeout(timeout) {
-                Ok(Event::Command(command)) => {
-                    self.handle(command);
-                    self.publish();
-                }
-                Ok(Event::TrackArtwork(tracks, index)) => {
-                    if (Arc::ptr_eq(&tracks, &self.snapshot.playlists.tracks)
-                        || Arc::ptr_eq(&tracks, &self.snapshot.results)
-                        || Arc::ptr_eq(&tracks, &self.snapshot.queue))
-                        && let Some(id) = tracks.get(index).and_then(|t| t.cover_art.as_ref())
-                        && !id.is_empty()
-                        && self.artwork(id.clone())
-                    {
+            match event {
+                Ok(Event::Command(command)) => self.handle(command),
+                Ok(Event::Artwork(cover)) => self.queue_cover(cover),
+                Ok(Event::ConfigureOutput(mut output, rate, reply)) => {
+                    self.observe_playback();
+                    let change = self.engine.configure_output(&mut output, rate);
+                    if change != OutputChange::Unchanged {
+                        self.journal.record("audio", "output_rate_hz", rate.into());
+                    }
+                    if change == OutputChange::RestartVoice {
+                        self.resume_after_output_change();
                         self.publish();
                     }
+                    let _ = reply.send(*output);
+                }
+                Ok(Event::CoverReady(epoch, task, id, path)) if epoch == self.epoch => {
+                    self.cover_finished(task, id, path);
                 }
                 Ok(Event::Apply(epoch, apply)) if epoch == self.epoch => {
                     apply(&mut self);
                     self.publish();
                 }
-                Ok(Event::Playback(generation, event)) if generation == self.playback_epoch => {
-                    self.playback_event(event);
+                Ok(Event::Playback(generation, event, timing))
+                    if generation == self.playback_epoch =>
+                {
+                    let before = self.snapshot.duration_hint;
+                    self.playback_event(event, timing);
+                    if self.snapshot.duration_hint != before {
+                        self.publish();
+                    }
                 }
                 Ok(Event::Checkpoint(ack)) => {
-                    self.observe_seek();
+                    self.observe_playback();
                     self.save_playback();
-                    let _ = ack.send(());
+                    let ack = self.after_credentials(ack);
+                    self.store.checkpoint(&self.rt, ack);
                 }
                 Ok(Event::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 _ => {}
             }
-            self.observe_seek();
-            if self.snapshot.playing && self.engine.finished() {
+            self.observe_playback();
+            if self.covers.settle_in().is_zero() {
+                self.settle_covers();
+            }
+            let now = Instant::now();
+            if self.output_watch.stalled(
+                now,
+                &self.snapshot,
+                &self.engine,
+                self.draining_since.is_some(),
+            ) {
+                self.journal.record(
+                    "audio",
+                    self.output_watch.failure(),
+                    self.engine.position_ms().into(),
+                );
+                self.handle(Command::Device(DeviceEvent::OutputError));
+            }
+            let current = self.engine.underruns();
+            let interrupted = underruns != current;
+            if interrupted {
+                underruns = current;
+                self.journal
+                    .record("audio", "underruns", u64::from(current));
+                // A brief stall can start and finish between worker checks.
+                self.snapshot.timeline_revision += 1;
+            }
+            if self.snapshot.playing
+                && self.engine.finished()
+                && self.output_until.is_none_or(|until| now >= until)
+            {
                 self.advance(true);
                 self.publish();
+            } else if interrupted
+                || self.snapshot.buffering != self.engine.buffering()
+                || self.covers.publish_in().is_zero()
+            {
+                self.publish();
             }
+            self.load_covers();
             if self
                 .controls_changed
                 .is_some_and(|at| at.elapsed() >= Duration::from_millis(300))
             {
-                self.controls_changed = None;
-                if std::mem::take(&mut self.speed_changed) {
-                    self.journal
-                        .record("audio", "speed_percent", u64::from(self.snapshot.speed));
-                }
                 self.save_playback();
-            }
-            let current = self.engine.underruns();
-            if underruns != current {
-                underruns = current;
-                self.journal
-                    .record("audio", "underruns", u64::from(current));
             }
             if last_save.elapsed() >= Duration::from_secs(5) {
                 if self.snapshot.playing {
@@ -255,9 +409,8 @@ impl Worker {
                 }
                 last_save = Instant::now();
             }
-            if self.foreground && last_check.elapsed() >= Duration::from_secs(20) {
-                self.refresh_requests();
-                last_check = Instant::now();
+            if self.request_delay().is_zero() {
+                self.refresh_requests(false);
             }
         }
         self.save_playback();
@@ -268,176 +421,158 @@ impl Worker {
     fn handle(&mut self, command: Command) {
         match command {
             Command::Connect(nav) if !self.snapshot.connected && !self.snapshot.connecting => self
-                .connect(Login {
-                    navidrome: nav,
-                    lidarr: None,
-                }),
+                .connect(
+                    Login {
+                        navidrome: nav,
+                        lidarr: None,
+                    },
+                    LoginSource::User,
+                ),
+            Command::RetryLogin if self.snapshot.can_retry_login && !self.snapshot.connecting => {
+                self.journal.record("navidrome", "retry_login", 0);
+                self.restore_login();
+            }
             Command::SignOut => self.sign_out(),
+            Command::WindowUnavailable => self.journal.record("app", "window_unavailable", 0),
             Command::DismissError => self.snapshot.error = None,
             Command::Foreground(active) => {
                 self.foreground = active;
                 if active {
-                    self.refresh_requests();
+                    self.flush_import_refresh();
+                    self.refresh_requests(true);
                 } else {
                     self.save_playback();
                 }
             }
             Command::Device(event) => {
-                self.journal.record("audio", event.name(), 0);
+                let value = match event {
+                    DeviceEvent::OutputUnderruns(count) => count,
+                    DeviceEvent::OutputLatency(ms) => u64::from(ms),
+                    _ => 0,
+                };
+                self.journal.record("audio", event.name(), value);
                 match event {
-                    DeviceEvent::OutputError => {
+                    DeviceEvent::OutputLatency(ms) => {
+                        // Only hosts without a callback timestamp provide a
+                        // route estimate. Bound bad reports from the driver.
+                        self.route_delay = Duration::from_millis(u64::from(ms.min(2_000)));
+                    }
+                    DeviceEvent::OutputError
+                    | DeviceEvent::Interrupted
+                    | DeviceEvent::HeadphonesDisconnected => {
+                        self.output_watch = OutputWatch::default();
+                        self.snapshot.output_stops += 1;
                         self.pause();
-                        self.error(OUTPUT_ERROR);
+                        if matches!(event, DeviceEvent::OutputError) {
+                            self.report(Notice::Output, OUTPUT_ERROR);
+                        }
                     }
-                    DeviceEvent::OutputReady
-                        if self.snapshot.error.as_deref() == Some(OUTPUT_ERROR) =>
-                    {
-                        self.snapshot.error = None;
+                    DeviceEvent::OutputOpening if self.snapshot.playing => {
+                        self.output_watch.start(true);
                     }
-                    DeviceEvent::Interrupted | DeviceEvent::HeadphonesDisconnected => self.pause(),
+                    DeviceEvent::OutputReady if self.snapshot.playing => {
+                        self.output_watch.start(false);
+                        self.resolve(Notice::Output);
+                    }
+                    DeviceEvent::RouteChanged => self.snapshot.timeline_revision += 1,
                     _ => {}
                 }
             }
             _ if !self.snapshot.connected => {}
-            Command::ConnectLidarr(config) => self.connect_lidarr(config),
-            Command::DisconnectLidarr => self.disconnect_lidarr(),
-            Command::Library(query) => self.library(query, false),
-            Command::More if self.snapshot.more && !self.snapshot.busy => {
-                self.library(String::new(), true)
+            Command::ConnectLidarr(config) => self.connect_lidarr(config, LoginSource::User),
+            Command::RetryLidarr
+                if self.snapshot.can_retry_lidarr && !self.snapshot.lidarr_connecting =>
+            {
+                if let Some(config) = self.login.as_ref().and_then(|login| login.lidarr.clone()) {
+                    self.journal.record("lidarr", "retry_login", 0);
+                    self.connect_lidarr(config, LoginSource::Restore);
+                }
             }
+            Command::DisconnectLidarr => self.disconnect_lidarr(),
+            Command::Library(query) => self.library(query),
+            Command::More => self.more_albums(),
+            Command::MoreSongs => self.more_songs(),
             Command::Album(id) => self.open_album(&id),
             Command::CloseAlbum => self.close_album(),
             Command::RefreshPlaylists => self.refresh_playlists(),
             Command::OpenPlaylist(id) => self.open_playlist(&id),
             Command::ClosePlaylist => self.close_playlist(),
-            Command::PlayPlaylist { id, index } => self.play_playlist(&id, index),
+            Command::PlayPlaylist(row) => self.play_playlist(&row),
             Command::EditPlaylist(change) => self.edit_playlist(change),
             Command::Discover { query, by_artist } => self.discover(query, by_artist),
-            Command::Request(group) => self.request(group),
-            Command::RefreshRequests => self.refresh_requests(),
-            Command::PlayTrack(id) => self.play_track(&id, false),
-            Command::Enqueue(id) => self.play_track(&id, true),
-            Command::PlayQueue(index) => {
-                if self.queue.select(index) {
-                    self.play_from(0);
+            Command::RetryDiscovery => self.retry_discovery(),
+            Command::Request(target) => self.request(target),
+            Command::RefreshRequests => self.refresh_requests(true),
+            Command::PlayTrack(row) => self.play_track(&row, false),
+            Command::Enqueue(row) => self.play_track(&row, true),
+            Command::PlayQueue(row) => {
+                if row.get(&self.snapshot.queue).is_some() && self.queue.select(row.index) {
+                    self.play_selection(false);
                 }
             }
             Command::Transport(action) => self.transport(action),
-            Command::Seek(position) => self.seek(position, false),
+            Command::Seek { ms, track_revision } => {
+                if self.snapshot.track_revision == track_revision {
+                    self.seek(ms, false);
+                } else {
+                    self.journal
+                        .record("audio.seek", "track_changed_ms", ms.into());
+                }
+            }
             Command::RemoteSeek(position) => self.seek(position, true),
             Command::Volume(_) | Command::ToggleMute => {
+                let before = self.snapshot.volume;
                 if let Command::Volume(level) = command {
                     self.snapshot.volume.set(level);
                 } else {
                     self.snapshot.volume.toggle_mute();
+                }
+                // Pointer motion can report the same step many times. Don't
+                // redraw both views or keep postponing the pending save.
+                if self.snapshot.volume == before {
+                    return;
                 }
                 self.engine.set_volume(self.snapshot.volume.percent());
                 self.controls_changed = Some(Instant::now());
             }
             Command::Speed(rate) => {
                 self.engine.set_speed(rate);
-                self.snapshot.speed = self.engine.speed();
+                let speed = self.engine.speed();
+                if self.snapshot.speed == speed {
+                    return;
+                }
+                self.snapshot.speed = speed;
                 self.speed_changed = true;
                 self.controls_changed = Some(Instant::now());
             }
             _ => {}
         }
+        self.publish();
     }
 
-    fn connect(&mut self, mut login: Login) {
-        let connection = &mut login.navidrome;
-        connection.server = connection.server.trim().to_owned();
-        let invalid = match &mut connection.credentials {
-            Credentials::ApiKey(key) => {
-                *key = key.trim().to_owned();
-                key.is_empty()
-            }
-            Credentials::Password { username, password } => {
-                *username = username.trim().to_owned();
-                username.is_empty() || password.is_empty()
-            }
-        };
-        if invalid || connection.server.is_empty() {
-            self.error("Enter a server address and your credentials.");
-            self.publish();
-            return;
+    // A seek, pause, checkpoint or sign-out can precede the slider's
+    // quiet period. Record its last value whenever that state is saved.
+    pub(super) fn record_controls(&mut self) {
+        self.controls_changed = None;
+        if std::mem::take(&mut self.speed_changed) {
+            self.journal
+                .record("audio", "speed_percent", u64::from(self.snapshot.speed));
         }
-        self.snapshot.connecting = true;
-        self.snapshot.error = None;
-        self.publish();
-        self.epoch += 1;
-        self.start(
-            async move {
-                let result = Navidrome::connect(
-                    &login.navidrome.server,
-                    login.navidrome.credentials.clone(),
-                )
-                .await;
-                (result, login)
-            },
-            |this, (result, login)| {
-                this.snapshot.connecting = false;
-                match result {
-                    Err(e) => {
-                        this.journal.network("navidrome", e);
-                        this.error(e);
-                    }
-                    Ok(nav) => {
-                        let account = match &login.navidrome.credentials {
-                            Credentials::ApiKey(k) => format!("key:{k}"),
-                            Credentials::Password { username, .. } => format!("user:{username}"),
-                        };
-                        this.store = match Store::open(
-                            &this.root,
-                            login.navidrome.server.trim().trim_end_matches('/'),
-                            &account,
-                        ) {
-                            Ok(store) => Some(store),
-                            Err(e) => {
-                                this.error(e);
-                                None
-                            }
-                        };
-                        this.nav = Some(nav);
-                        this.snapshot.connected = true;
-                        this.journal.record("navidrome", "connected", 0);
-                        let lid = login.lidarr.clone();
-                        this.login = Some(login);
-                        this.save_login();
-                        if let Some(db) = &this.store {
-                            let _ = db.trim_art(128 * 1024 * 1024);
-                            if let Ok(Some(saved)) = db.get::<SavedSession>("session")
-                                && saved.queue.valid()
-                            {
-                                this.queue = saved.queue;
-                                this.engine.set_speed(saved.speed);
-                                this.snapshot.speed = this.engine.speed();
-                                this.snapshot.volume = saved.volume;
-                                this.engine.set_volume(saved.volume.percent());
-                                this.engine.begin(saved.position, false);
-                                this.sync_queue();
-                            }
-                        }
-                        this.library(String::new(), false);
-                        if let Some(config) = lid {
-                            this.connect_lidarr(config);
-                        }
-                    }
-                }
-            },
-        );
     }
 
     fn sign_out(&mut self) {
-        self.supersede_seek();
+        if let Some(task) = self.login_task.take() {
+            task.abort();
+        }
         self.save_playback();
+        self.output_watch = OutputWatch::default();
+        self.supersede_seek();
         self.epoch += 1;
         self.playback_epoch += 1;
+        self.pending_start = None;
         self.engine.stop();
         self.engine.set_speed(NORMAL);
         self.engine.set_volume(100);
-        self.controls_changed = None;
-        self.speed_changed = false;
         for task in [
             &mut self.browse_task,
             &mut self.detail_task,
@@ -451,25 +586,31 @@ impl Worker {
             }
         }
         self.ready = false;
-        self.error_from_playback = false;
+        self.upcoming = None;
+        self.draining_since = None;
+        self.output_until = None;
+        self.source = PlaybackSource::Original;
+        self.notice = Notice::General;
         self.nav = None;
         self.lid = None;
-        self.store = None;
+        self.store.close();
         self.login = None;
         self.catalog = None;
-        for (_, task) in self.fetching.drain() {
-            task.abort();
-        }
-        self.polling.clear();
+        self.covers.reset();
+        self.recent = Recent::default();
+        self.search_pages = SearchPages::default();
+        self.import_refresh_pending = false;
+        self.request_tasks = RequestTasks::default();
         self.queue = Queue::default();
         self.snapshot = Snapshot {
             revision: self.snapshot.revision,
+            track_revision: self.snapshot.track_revision + 1,
+            timeline_revision: self.snapshot.timeline_revision + 1,
+            output_stops: self.snapshot.output_stops,
             speed: NORMAL,
             ..Default::default()
         };
-        if !self.vault.clear() {
-            self.error("Could not remove the saved login. Check the system credential store.");
-        }
+        self.clear_login();
         self.journal.record("session", "signed_out", 0);
     }
 }

@@ -1,20 +1,29 @@
 //! Only fixed event identifiers, numeric counters and the app build are logged.
 //! Inputs, artist names, URLs, network errors and headers never reach disk.
+mod history;
+mod output;
+mod schema;
+mod view;
 use std::{
+    cell::RefCell,
     collections::VecDeque,
-    fs::{self, OpenOptions},
-    io::Write,
+    fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+pub use view::{DiagnosticEvent, DiagnosticLog};
 
 const LIMIT: u64 = 128 * 1024;
 const LINES: usize = 600;
 
 #[derive(Clone, Copy, Debug)]
 pub enum DeviceEvent {
+    OutputOpening,
     OutputReady,
     OutputError,
+    /// Route delay in milliseconds for hosts without per-buffer timestamps.
+    OutputLatency(u32),
+    OutputUnderruns(u64),
     Interrupted,
     InterruptionEnded,
     HeadphonesDisconnected,
@@ -23,8 +32,11 @@ pub enum DeviceEvent {
 impl DeviceEvent {
     pub(super) fn name(self) -> &'static str {
         match self {
+            Self::OutputOpening => "output_opening",
             Self::OutputReady => "output_ready",
             Self::OutputError => "output_unavailable",
+            Self::OutputLatency(_) => "output_latency_ms",
+            Self::OutputUnderruns(_) => "output_underruns",
             Self::Interrupted => "interruption",
             Self::InterruptionEnded => "interruption_ended",
             Self::HeadphonesDisconnected => "headphones_disconnected",
@@ -33,10 +45,21 @@ impl DeviceEvent {
     }
 }
 
-#[derive(Clone)]
 pub(crate) struct Journal {
     file: PathBuf,
-    lines: Arc<Mutex<VecDeque<String>>>,
+    // Only the control thread handles the file. A UI reading this log
+    // does not hold the file handle or wait on a disk operation.
+    output: RefCell<output::LogFile>,
+    pub view: LogView,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct LogView(Arc<Mutex<History>>);
+
+#[derive(Default)]
+struct History {
+    lines: VecDeque<String>,
+    export: Option<Arc<DiagnosticLog>>,
 }
 
 impl Journal {
@@ -45,6 +68,7 @@ impl Journal {
         let event = match error {
             Error::Address => "invalid_address",
             Error::Unauthorized => "access_denied",
+            Error::NotFound => "not_found",
             Error::Timeout => "timeout",
             Error::Connection => "connection_error",
             Error::Interrupted => "body_interrupted",
@@ -64,6 +88,7 @@ impl Journal {
             Error::Profiles => "profiles_unavailable",
             Error::Lookup => "release_unresolved",
             Error::Unconfirmed => "write_unconfirmed",
+            Error::ArtistScan => "artist_scan_pending",
         };
         self.record("lidarr", event, 0);
     }
@@ -71,7 +96,8 @@ impl Journal {
     pub fn new(root: &Path) -> Self {
         Self {
             file: root.join("diagnostics.log"),
-            lines: Default::default(),
+            output: RefCell::default(),
+            view: LogView::default(),
         }
     }
 
@@ -80,22 +106,17 @@ impl Journal {
             let _ = fs::create_dir_all(dir);
         }
         for path in [self.file.with_extension("previous"), self.file.clone()] {
-            if fs::metadata(&path).is_ok_and(|m| m.len() <= LIMIT + 256)
-                && let Ok(contents) = fs::read_to_string(path)
-            {
-                for line in contents.lines() {
-                    self.remember(line.to_owned());
-                }
-            }
+            history::read(&path, |line| self.remember(line));
         }
     }
 
     fn remember(&self, line: String) {
-        if let Ok(mut lines) = self.lines.lock() {
-            if lines.len() >= LINES {
-                lines.pop_front();
+        if let Ok(mut history) = self.view.0.lock() {
+            if history.lines.len() >= LINES {
+                history.lines.pop_front();
             }
-            lines.push_back(line);
+            history.lines.push_back(line);
+            history.export = None;
         }
     }
 
@@ -109,44 +130,46 @@ impl Journal {
     }
 
     fn write(&self, area: &'static str, event: &'static str, value: impl std::fmt::Display) {
+        if schema::field(area, event).is_none() {
+            debug_assert!(false, "unregistered diagnostic identifier");
+            return;
+        }
         tracing::info!(area, event, %value);
         let now = time::OffsetDateTime::now_utc();
         let line = format!(
-            "{}T{:02}:{:02}:{:02}.{:03}Z  {area}  {event}  {value}",
+            "{}T{:02}:{:02}:{:02}.{:03}Z  {area}  {event}  {value}\n",
             now.date(),
             now.hour(),
             now.minute(),
             now.second(),
             now.millisecond()
         );
-        self.remember(line.clone());
-        if fs::metadata(&self.file).is_ok_and(|meta| meta.len() >= LIMIT) {
-            let old = self.file.with_extension("previous");
-            let _ = fs::remove_file(&old);
-            let _ = fs::rename(&self.file, old);
-        }
-        if let Ok(mut file) = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.file)
-        {
-            let _ = writeln!(file, "{line}");
-        }
+        self.output.borrow_mut().append(&self.file, line.as_bytes());
+        self.remember(line);
     }
+}
 
-    pub fn export(&self) -> String {
+impl LogView {
+    pub fn snapshot(&self) -> Arc<DiagnosticLog> {
+        let mut history = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(cached) = &history.export {
+            return cached.clone();
+        }
         let mut text = format!(
             "Unnamed Music {} • {} {}\nUTC  component  event  value\n",
             crate::version(),
             std::env::consts::OS,
             std::env::consts::ARCH
         );
-        if let Ok(lines) = self.lines.lock() {
-            for line in lines.iter() {
-                text.push_str(line);
-                text.push('\n');
-            }
+        text.reserve(history.lines.iter().map(String::len).sum());
+        for line in &history.lines {
+            text.push_str(line);
         }
-        text
+        let export = Arc::new(DiagnosticLog::new(text));
+        history.export = Some(export.clone());
+        export
     }
 }
+
+#[cfg(test)]
+mod tests;

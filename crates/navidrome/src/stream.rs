@@ -5,15 +5,20 @@ use std::{
     io::{self, Read, Seek, SeekFrom},
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicU8, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
     },
     time::Duration,
 };
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 
+mod cache;
+mod headers;
+mod probes;
 #[cfg(test)]
 mod tests;
 mod window;
+use cache::SeekCache;
+pub use window::BufferedAudio;
 
 // Ahead of decoding and rate conversion, so changing speed stays responsive.
 // Backpressure limits memory even for a long track or an indefinitely paused player.
@@ -22,11 +27,16 @@ const RETRY_DELAYS_MS: [u64; 2] = [100, 350];
 const RECOVERY_MS: u32 = 15_000;
 const RECOVERY_BYTES: u64 = 64 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamEvent {
     Retrying(Error),
     Resumed,
     RetriesRestored,
+    FirstRange,
+    ReusedBytes(u64),
+    /// Elapsed time for an additional, validated metadata range request.
+    TrailerReadMs(u64),
+    Buffered(BufferedAudio),
 }
 
 fn transient(error: Error) -> bool {
@@ -39,16 +49,30 @@ fn transient(error: Error) -> bool {
     )
 }
 
-struct Resource {
+struct Media {
     server: Navidrome,
     track: String,
     format: &'static str,
     length: Option<u64>,
-    validator: Option<(header::HeaderName, header::HeaderValue)>,
+    ranges: bool,
+    representation: headers::Representation,
+    cache: Option<SeekCache>,
+}
+
+/// The original's account, server, length and validator travel together.
+/// Keep only for seeks within the currently playing queue occurrence.
+#[derive(Clone)]
+pub struct SeekSource(Arc<Media>);
+
+struct Resource {
+    media: Arc<Media>,
+    reopened: bool,
+    received: AtomicBool,
     retries: AtomicU8,
     position_ms: Box<dyn Fn() -> u32 + Send + Sync>,
     report: Box<dyn Fn(StreamEvent) + Send + Sync>,
     failure: OnceLock<Error>,
+    progress: std::sync::Mutex<Option<window::Progress>>,
     cancelled: watch::Sender<bool>,
 }
 
@@ -69,6 +93,7 @@ impl Drop for StreamGuard {
 }
 
 struct ReadAhead {
+    capture: probes::Reservation,
     input: window::Reader,
     task: JoinHandle<Result<(), Error>>,
 }
@@ -76,6 +101,25 @@ struct ReadAhead {
 impl Drop for ReadAhead {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+/// The current stream may change byte windows while the decoder seeks.
+/// This observer follows it without keeping a stream or credentials alive.
+pub struct StreamBuffer(std::sync::Weak<Resource>);
+
+impl StreamBuffer {
+    /// Encoded bytes still ahead of the decoder. None when the transfer
+    /// has finished. This is a scheduling hint, never a playback clock.
+    pub fn available(&self) -> Option<u64> {
+        let source = self.0.upgrade()?;
+        if *source.cancelled.borrow() {
+            return None;
+        }
+        let progress = source.progress.lock().unwrap();
+        progress
+            .as_ref()
+            .map_or(Some(0), window::Progress::remaining)
     }
 }
 
@@ -88,6 +132,16 @@ pub struct Stream {
     pub start_ms: u64,
 }
 
+/// The first response headers only. Don't start reading the body, allocating
+/// an encoded window, or consuming the retry budget until the track is current.
+pub struct StreamOpening {
+    server: Navidrome,
+    track: String,
+    format: &'static str,
+    seconds: u64,
+    first: Result<(Response, headers::Representation), Error>,
+}
+
 fn accepts_ranges(response: &Response) -> bool {
     response
         .headers()
@@ -95,46 +149,29 @@ fn accepts_ranges(response: &Response) -> bool {
         .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"bytes"))
 }
 
-fn validator(response: &Response) -> Option<(header::HeaderName, header::HeaderValue)> {
-    // If-Range requires a strong ETag or an HTTP date.
-    let headers = response.headers();
-    if let Some(tag) = headers.get(header::ETAG)
-        && tag.as_bytes().starts_with(b"\"")
-    {
-        return Some((header::ETAG, tag.clone()));
-    }
-    headers
-        .get(header::LAST_MODIFIED)
-        .cloned()
-        .map(|date| (header::LAST_MODIFIED, date))
-}
-
-fn check_audio(response: Response) -> Result<Response, Error> {
-    let response = http::check(response)?;
-    let ty = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if ty.starts_with("text/") || ty.contains("json") || ty.contains("xml") {
-        return Err(Error::Response);
-    }
-    Ok(response)
-}
-
 impl Navidrome {
-    async fn open_stream(&self, id: &str, format: &str, seconds: u64) -> Result<Response, Error> {
+    async fn open_stream(
+        &self,
+        id: &str,
+        format: &str,
+        seconds: u64,
+    ) -> Result<(Response, headers::Representation), Error> {
         let seconds = seconds.to_string();
         let mut params = vec![("id", id), ("format", format)];
         if seconds != "0" {
             params.push(("timeOffset", &seconds));
         }
-        let response = check_audio(self.request("stream", &params, true)?.send().await?)?;
+        let response = http::check(
+            self.request("stream", &params, true)?
+                .header(header::ACCEPT_ENCODING, "identity")
+                .send()
+                .await?,
+        )?;
         if response.status() != StatusCode::OK {
             return Err(Error::Response);
         }
-        Ok(response)
+        let representation = headers::Representation::read(response.headers())?;
+        Ok((response, representation))
     }
 
     /// Request the original by default. The explicit transcode fallback is only
@@ -160,46 +197,90 @@ impl Navidrome {
         rendered_ms: impl Fn() -> u32 + Send + Sync + 'static,
         report: impl Fn(StreamEvent) + Send + Sync + 'static,
     ) -> Result<Stream, Error> {
+        self.clone()
+            .begin_stream(id.to_owned(), transcode, position_ms)
+            .await
+            .into_stream(rendered_ms, report)
+            .await
+    }
+
+    /// Start just the original GET while the previous track's final PCM
+    /// plays. Dropping the future or the opening cancels the request.
+    pub async fn open_original(self, id: String) -> StreamOpening {
+        self.begin_stream(id, false, 0).await
+    }
+
+    async fn begin_stream(self, id: String, transcode: bool, position_ms: u64) -> StreamOpening {
         let format = if transcode { "mp3" } else { "raw" };
         let seconds = if transcode && self.capabilities.transcode_offset {
             position_ms / 1000
         } else {
             0
         };
+        let first = self.open_stream(&id, format, seconds).await;
+        StreamOpening {
+            server: self,
+            track: id,
+            format,
+            seconds,
+            first,
+        }
+    }
+}
+
+impl StreamOpening {
+    pub async fn into_stream(
+        self,
+        rendered_ms: impl Fn() -> u32 + Send + Sync + 'static,
+        report: impl Fn(StreamEvent) + Send + Sync + 'static,
+    ) -> Result<Stream, Error> {
+        let Self {
+            server,
+            track,
+            format,
+            seconds,
+            first,
+        } = self;
         // It is safe to reopen once before receiving any bytes, including
         // for non-seekable streams. This consumes the first retry.
-        let (response, retries) = match self.open_stream(id, format, seconds).await {
+        let (opened, retries) = match first {
             Err(error) if transient(error) => {
                 report(StreamEvent::Retrying(error));
                 tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[0])).await;
-                (self.open_stream(id, format, seconds).await?, 1)
+                (server.open_stream(&track, format, seconds).await?, 1)
             }
             result => (result?, 0),
         };
         // A server may return the original and ignore timeOffset. When ambiguous,
         // restart at zero and seek locally rather than misreporting the clock.
-        let (response, start_ms) = if seconds > 0 && accepts_ranges(&response) {
-            drop(response);
-            (self.open_stream(id, format, 0).await?, 0)
+        let ((response, representation), start_ms) = if seconds > 0 && accepts_ranges(&opened.0) {
+            drop(opened);
+            (server.open_stream(&track, format, 0).await?, 0)
         } else {
-            (response, seconds * 1000)
+            (opened, seconds * 1000)
         };
-        let source = Arc::new(Resource {
-            server: self.clone(),
-            track: id.to_owned(),
+        // A proxy may keep Content-Length but remove range support. The
+        // byte count still lets us time a sequential MP3 and replay a small
+        // complete original, without authorizing a network seek or retry.
+        let length = response.content_length();
+        let ranges = accepts_ranges(&response);
+        let cache = length
+            .filter(|_| format == "raw" && ranges)
+            .and_then(|total| SeekCache::new(total, &representation));
+        let media = Arc::new(Media {
+            server,
+            track,
             format,
-            length: response
-                .content_length()
-                .filter(|_| accepts_ranges(&response)),
-            validator: validator(&response),
-            retries: AtomicU8::new(retries),
-            position_ms: Box::new(rendered_ms),
-            report: Box::new(report),
-            failure: OnceLock::new(),
-            cancelled: watch::channel(false).0,
+            length,
+            ranges,
+            representation,
+            cache,
         });
+        let source = Resource::new(media, false, retries, || true, rendered_ms, report)?;
         let runtime = Handle::current();
-        let reader = source.start(&runtime, 0, Some(response));
+        let reader = source
+            .start(&runtime, 0, Some(response))
+            .ok_or(Error::Interrupted)?;
         Ok(Stream {
             source,
             runtime,
@@ -211,10 +292,45 @@ impl Navidrome {
     }
 }
 
-impl Resource {
-    async fn range(&self, offset: u64) -> Result<Response, Error> {
+impl SeekSource {
+    /// Replace the previous decoder for this queue occurrence. Open lazily.
+    /// Every cache miss goes through the same conditional range checks as
+    /// a network recovery.
+    pub fn reopen(
+        &self,
+        offset: u64,
+        active: impl FnOnce() -> bool,
+        rendered_ms: impl Fn() -> u32 + Send + Sync + 'static,
+        report: impl Fn(StreamEvent) + Send + Sync + 'static,
+    ) -> Result<Stream, Error> {
+        if self.0.length.is_none_or(|total| offset >= total) {
+            return Err(Error::Range);
+        }
+        Ok(Stream {
+            source: Resource::new(self.0.clone(), true, 0, active, rendered_ms, report)?,
+            runtime: Handle::current(),
+            reader: None,
+            cursor: offset,
+            eof: false,
+            start_ms: 0,
+        })
+    }
+}
+
+impl Media {
+    fn range_length(&self) -> Option<u64> {
+        self.length.filter(|_| self.ranges)
+    }
+
+    fn local_length(&self) -> Option<u64> {
+        self.length.filter(|&n| {
+            !self.ranges && self.format == "raw" && (1..=BUFFER_BYTES as u64).contains(&n)
+        })
+    }
+
+    async fn range(&self, offset: u64, reopened: bool) -> Result<Response, Error> {
         let total = self
-            .length
+            .range_length()
             .filter(|len| offset < *len)
             .ok_or(Error::Range)?;
         let mut request = self
@@ -224,29 +340,84 @@ impl Resource {
                 &[("id", &self.track), ("format", self.format)],
                 true,
             )?
+            .header(header::ACCEPT_ENCODING, "identity")
             .header(header::RANGE, format!("bytes={offset}-"));
-        if let Some((_, value)) = &self.validator {
+        if let Some(value) = self.representation.if_range() {
             request = request.header(header::IF_RANGE, value);
         }
-        let response = check_audio(request.send().await?)?;
+        let response = http::check(request.send().await?)?;
         // A proxy ignoring Range, a changed file, or a different transcode
         // must never splice the beginning of another representation into audio.
         if response.status() != StatusCode::PARTIAL_CONTENT
             || response
-                .headers()
-                .get(header::CONTENT_RANGE)
-                .and_then(|v| v.to_str().ok())
-                != Some(format!("bytes {offset}-{}/{total}", total - 1).as_str())
-            || response
                 .content_length()
                 .is_some_and(|n| n != total - offset)
-            || self.validator.as_ref().is_some_and(|(name, value)| {
-                response.headers().get(name).is_some_and(|v| v != value)
-            })
         {
             return Err(Error::Range);
         }
+        self.representation
+            .validate_range(response.headers(), offset, total, reopened)
+            .map_err(|_| Error::Range)?;
         Ok(response)
+    }
+}
+
+impl Resource {
+    fn retry_delay(&self, used: u8) -> Option<Duration> {
+        let delay = *RETRY_DELAYS_MS.get(usize::from(used))?;
+        (used == 0 || self.received.load(Relaxed)).then(|| Duration::from_millis(delay))
+    }
+
+    // A proxy can stall before a range's headers as well as between chunks.
+    // Bound only the pending read. Pausing on a full buffer must not use
+    // this deadline, and the last attempt gets the full transport timeout.
+    async fn read_with_deadline<T, E: Into<Error>>(
+        &self,
+        offset: u64,
+        read: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, Error> {
+        let result = if self.media.range_length().is_some_and(|len| offset < len)
+            && self.retry_delay(self.retries.load(Relaxed)).is_some()
+        {
+            tokio::time::timeout(Duration::from_secs(5), read)
+                .await
+                .map_err(|_| Error::Timeout)?
+        } else {
+            read.await
+        };
+        result.map_err(Into::into)
+    }
+
+    async fn read_range(&self, offset: u64, verify_identity: bool) -> Result<Response, Error> {
+        self.read_with_deadline(offset, self.media.range(offset, verify_identity))
+            .await
+    }
+
+    fn new(
+        media: Arc<Media>,
+        reopened: bool,
+        retries: u8,
+        active: impl FnOnce() -> bool,
+        rendered_ms: impl Fn() -> u32 + Send + Sync + 'static,
+        report: impl Fn(StreamEvent) + Send + Sync + 'static,
+    ) -> Result<Arc<Self>, Error> {
+        let cancelled = watch::channel(false).0;
+        if let Some(cache) = &media.cache {
+            cache.claim(&cancelled, active)?;
+        }
+        Ok(Arc::new(Self {
+            media,
+            reopened,
+            // A 200 response with headers alone can still be interrupted.
+            // Count it as an opening failure until a byte is actually queued.
+            received: AtomicBool::new(false),
+            retries: AtomicU8::new(retries),
+            position_ms: Box::new(rendered_ms),
+            report: Box::new(report),
+            failure: OnceLock::new(),
+            progress: std::sync::Mutex::default(),
+            cancelled,
+        }))
     }
 
     fn start(
@@ -254,17 +425,42 @@ impl Resource {
         runtime: &Handle,
         offset: u64,
         response: Option<Response>,
-    ) -> ReadAhead {
-        let (input, output) = window::channel(offset);
+    ) -> Option<ReadAhead> {
+        let (capture, input, output) = if let Some(cache) = &self.media.cache {
+            cache.start(offset, &self.cancelled)?
+        } else {
+            let (input, output) = match self.media.local_length() {
+                Some(total) => window::whole_file(total),
+                None => window::with_limit(offset, self.media.length, BUFFER_BYTES),
+            };
+            (probes::Reservation::default(), input, output)
+        };
+        *self.progress.lock().unwrap() = Some(output.progress());
+        let next = output.end();
+        if next > offset {
+            (self.report)(StreamEvent::ReusedBytes(next - offset));
+        }
         let source = self.clone();
+        let task = runtime.spawn(async move { source.fill_active(next, response, output).await });
+        Some(ReadAhead {
+            capture,
+            input,
+            task,
+        })
+    }
+
+    async fn fill_active(
+        &self,
+        next: u64,
+        response: Option<Response>,
+        output: window::Writer,
+    ) -> Result<(), Error> {
         let mut cancelled = self.cancelled.subscribe();
-        let task = runtime.spawn(async move {
-            tokio::select! {
-                _ = cancelled.wait_for(|v| *v) => Err(Error::Interrupted),
-                result = source.fill(offset, response, output) => result,
-            }
-        });
-        ReadAhead { input, task }
+        tokio::select! {
+            biased;
+            _ = cancelled.wait_for(|v| *v) => Err(Error::Interrupted),
+            result = self.fill(next, response, output) => result,
+        }
     }
 
     // Start at the first good chunk of this response. A paused player can
@@ -272,7 +468,7 @@ impl Resource {
     // Require both kinds of progress before granting another two attempts.
     fn note_progress(&self, baseline: &mut Option<(u64, u32)>, offset: u64) {
         let used = self.retries.load(Relaxed);
-        if used == 0 || self.length.is_none() {
+        if used == 0 || self.media.range_length().is_none() {
             return;
         }
         let Some((start, rendered)) = *baseline else {
@@ -298,73 +494,84 @@ impl Resource {
         mut out: window::Writer,
     ) -> Result<(), Error> {
         let mut retrying = response.is_some() && self.retries.load(Relaxed) != 0;
+        let verify_identity = self.reopened || (response.is_none() && self.media.cache.is_some());
         let mut baseline = None;
         let mut response = match response {
             Some(response) => Ok(response),
-            None => self.range(offset).await,
+            None if self.media.length == Some(offset) => return Ok(()),
+            None => {
+                // MP3 timing indexes advance with read-ahead. Keep those
+                // bytes coming so a subsequent distant jump can use them.
+                if !self.media.representation.is_mp3() {
+                    out.wait_for_refill(offset).await?;
+                }
+                self.read_range(offset, verify_identity).await
+            }
         };
         loop {
             let err = match &mut response {
-                Ok(body) => {
-                    // Use the early deadline only if we can actually retry.
-                    // Otherwise let the transport's full read timeout apply.
-                    let chunk = if self.length.is_some_and(|len| offset < len)
-                        && usize::from(self.retries.load(Relaxed)) < RETRY_DELAYS_MS.len()
-                    {
-                        tokio::time::timeout(Duration::from_secs(5), body.chunk())
-                            .await
-                            .map_err(|_| Error::Timeout)
-                            .and_then(|r| r.map_err(Error::from))
-                    } else {
-                        body.chunk().await.map_err(Error::from)
-                    };
-                    match chunk {
-                        Ok(Some(bytes)) => {
-                            if bytes.is_empty() {
-                                continue;
-                            }
-                            if self
-                                .length
-                                .is_some_and(|len| bytes.len() as u64 > len - offset)
-                            {
-                                return Err(Error::Range);
-                            }
-                            out.write(&bytes).await?;
-                            offset += bytes.len() as u64;
-                            self.note_progress(&mut baseline, offset);
-                            if retrying {
-                                (self.report)(StreamEvent::Resumed);
-                                retrying = false;
-                            }
+                Ok(body) => match self.read_with_deadline(offset, body.chunk()).await {
+                    Ok(Some(bytes)) => {
+                        if bytes.is_empty() {
                             continue;
                         }
-                        Ok(None) if self.length.is_none_or(|len| offset == len) => return Ok(()),
-                        Ok(None) | Err(Error::Connection) => Error::Interrupted,
-                        Err(err) => err,
+                        if self
+                            .media
+                            .length
+                            .is_some_and(|len| bytes.len() as u64 > len - offset)
+                        {
+                            return Err(Error::Range);
+                        }
+                        out.write(&bytes).await?;
+                        offset += bytes.len() as u64;
+                        if !self.received.load(Relaxed)
+                            && !self.received.swap(true, Relaxed)
+                            && self.reopened
+                        {
+                            (self.report)(StreamEvent::FirstRange);
+                        }
+                        self.note_progress(&mut baseline, offset);
+                        if retrying {
+                            (self.report)(StreamEvent::Resumed);
+                            retrying = false;
+                        }
+                        continue;
                     }
-                }
+                    Ok(None) if self.media.length.is_none_or(|len| offset == len) => {
+                        if self.media.format == "raw"
+                            && let Some(audio) = out.complete()
+                        {
+                            (self.report)(StreamEvent::Buffered(audio));
+                        }
+                        return Ok(());
+                    }
+                    Ok(None) | Err(Error::Connection) => Error::Interrupted,
+                    Err(err) => err,
+                },
                 Err(err) => *err,
             };
-            let attempt = self.retries.load(Relaxed);
-            if self.length.is_none_or(|len| offset >= len)
-                || !transient(err)
-                || usize::from(attempt) >= RETRY_DELAYS_MS.len()
-            {
+            if self.media.range_length().is_none_or(|len| offset >= len) || !transient(err) {
                 return Err(err);
             }
+            let delay = self.retry_delay(self.retries.load(Relaxed)).ok_or(err)?;
             drop(response);
-            tokio::time::sleep(Duration::from_millis(RETRY_DELAYS_MS[usize::from(attempt)])).await;
-            // A probe can abandon its read to inspect a trailer. Only count
-            // attempts actually made, after the cancellable backoff.
+            // Space out fast failures. A timed-out read already waited
+            // much longer than either backoff. Another 350 ms here can
+            // exhaust the remaining read-ahead at double speed.
+            if err != Error::Timeout {
+                tokio::time::sleep(delay).await;
+            }
+            // Charge only attempts actually made. The opening stream and
+            // its trailer may be waiting for the same remaining retry.
             self.retries
                 .try_update(Relaxed, Relaxed, |used| {
-                    (usize::from(used) < RETRY_DELAYS_MS.len()).then_some(used + 1)
+                    self.retry_delay(used).map(|_| used + 1)
                 })
                 .map_err(|_| err)?;
             (self.report)(StreamEvent::Retrying(err));
             // Offset counts bytes queued for decoding, including the bytes the
             // decoder has yet to consume. Restarting at its cursor repeats audio.
-            response = self.range(offset).await;
+            response = self.read_range(offset, verify_identity).await;
             baseline = None;
             retrying = true;
         }
@@ -372,8 +579,63 @@ impl Resource {
 }
 
 impl Stream {
+    pub fn seek_source(&self) -> Option<SeekSource> {
+        let media = &self.source.media;
+        media
+            .cache
+            .as_ref()
+            .filter(|cache| cache.reusable_window())
+            .map(|_| SeekSource(media.clone()))
+    }
+
+    /// Follow the bytes of an original too large to be retained in full.
+    /// Must be requested before decoding. Read only on a blocking worker.
+    pub fn timing_reader(&mut self) -> Option<(u64, impl Read + Send + Sync + 'static + use<>)> {
+        let length = self.source.media.length?;
+        if self.source.media.format != "raw" || length <= BUFFER_BYTES as u64 {
+            return None;
+        }
+        if self.reader.is_none() {
+            self.reader = self.source.start(&self.runtime, self.cursor, None);
+        }
+        let reader = self.reader.as_ref()?;
+        Some((
+            length,
+            reader
+                .input
+                .observer(self.runtime.clone(), length, self.cursor),
+        ))
+    }
+
+    /// The decoder can also seek within a single small original. In that
+    /// case a read past the current frontier waits for the same response.
     pub fn byte_len(&self) -> Option<u64> {
-        self.source.length
+        let media = &self.source.media;
+        media.range_length().or_else(|| media.local_length())
+    }
+
+    pub fn supports_ranges(&self) -> bool {
+        self.source.media.range_length().is_some()
+    }
+
+    /// Size of this HTTP response for bandwidth estimates only. A known
+    /// length does not grant permission to seek or request a byte range.
+    pub fn transfer_size(&self) -> Option<u64> {
+        self.source.media.length
+    }
+
+    /// Give a high-bitrate original a head start without moving its cursor.
+    /// Never start an HTTP request or wait beyond the caller's time budget.
+    pub async fn prime(&mut self, bytes: u64, limit: Duration) {
+        if self.cursor == 0
+            && let Some(reader) = &mut self.reader
+        {
+            let _ = tokio::time::timeout(limit, reader.input.wait_for_prefix(bytes)).await;
+        }
+    }
+
+    pub fn buffer(&self) -> StreamBuffer {
+        StreamBuffer(Arc::downgrade(&self.source))
     }
 
     pub fn guard(&self) -> StreamGuard {
@@ -391,17 +653,39 @@ impl Read for Stream {
         }
         // Resolve seeks on the first actual read. Length probes often
         // seek to EOF and back without reading anything there.
+        let media = &self.source.media;
         let count = loop {
-            let reader = self
-                .reader
-                .get_or_insert_with(|| self.source.start(&self.runtime, self.cursor, None));
-            if let Some(n) = self
-                .runtime
-                .block_on(reader.input.read(self.cursor, output))
+            if *self.source.cancelled.borrow() {
+                return Err(io::Error::other(Error::Interrupted));
+            }
+            if let Some(reader) = &mut self.reader
+                && let Some(n) = self
+                    .runtime
+                    .block_on(reader.input.read(self.cursor, output))
             {
+                if self.cursor < reader.capture.end
+                    && let Some(cache) = &media.cache
+                {
+                    cache.remember(&reader.capture, self.cursor, &output[..n]);
+                }
                 break n;
             }
+            if let Some(cache) = &media.cache {
+                match cache.probe(self, output) {
+                    Ok(Some(n)) => break n,
+                    Ok(None) => {}
+                    Err(err) => {
+                        let _ = self.source.failure.set(err);
+                        return Err(io::Error::other(err));
+                    }
+                }
+            }
+            if !self.supports_ranges() {
+                let _ = self.source.failure.set(Error::Interrupted);
+                return Err(io::Error::other(Error::Interrupted));
+            }
             self.reader = None;
+            self.reader = self.source.start(&self.runtime, self.cursor, None);
         };
         if count == 0 {
             let mut reader = self.reader.take().expect("active reader");

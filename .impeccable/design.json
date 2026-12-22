@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-21T07:03:12Z",
+  "generatedAt": "2026-12-22T04:40:06Z",
   "title": "Design System: Unnamed Music App",
   "extensions": {
     "colorMeta": {
@@ -183,7 +183,7 @@
       "active": {
         "role": "neutral",
         "displayName": "Slate",
-        "description": "Selected sign-in method, focused tiles and hovered secondary buttons.",
+        "description": "Selected sign-in method, focused album tiles with 6px caption insets and hovered secondary buttons.",
         "canonical": "#34343e",
         "tonalRamp": [
           "oklch(15% 0.0035 285.4)",
@@ -279,7 +279,7 @@
       "slider-track": {
         "role": "neutral",
         "displayName": "Unfilled slider",
-        "description": "Remaining travel on enabled desktop sliders.",
+        "description": "Remaining travel on a 4px desktop rail. Use a 24px high hit target extending 6px beyond each end.",
         "canonical": "#494952",
         "tonalRamp": [
           "oklch(15% 0.0030 285.7)",
@@ -367,7 +367,12 @@
       {
         "name": "shelf",
         "value": "none",
-        "purpose": "Covers and song rows sit directly on the desktop surface."
+        "purpose": "Grid covers and song rows sit directly on the desktop surface."
+      },
+      {
+        "name": "album-detail",
+        "value": "shadow_lg",
+        "purpose": "Separate the sleeve from the exposed record in the desktop album header."
       }
     ],
     "motion": [
@@ -393,6 +398,10 @@
       {
         "name": "diagnostics-content",
         "value": "780px"
+      },
+      {
+        "name": "iphone-landscape-player",
+        "value": "520pt"
       }
     ]
   },
@@ -401,15 +410,15 @@
       "name": "Connect",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "A full-width action below the masked credential. Disable it while connecting.",
+      "description": "Focus the first missing field on submit. While connecting, disable the button and keep its label legible. After a failed restore, offer Retry saved sign-in above the empty form. Confirm removal of saved credentials.",
       "html": "<div class=\"ds-sample\"><button type=\"button\" class=\"ds-button\">Connect</button></div>",
-      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-button{width:100%;max-width:384px;height:44px;background:#d12442;font-weight:600;color:#fff}.ds-button:hover:enabled{background:#df2545}.ds-button:active:enabled{background:#b31c36}"
+      "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-button{width:100%;max-width:384px;height:44px;background:#d12442;font-weight:600;color:#fff}.ds-button:hover:enabled{background:#df2545}.ds-button:active:enabled{background:#b31c36}.ds-button:disabled{background:#25252c;color:#acaeb9;border:1px solid #303036}"
     },
     {
       "name": "Secondary action",
       "kind": "button",
       "refersTo": "button-default",
-      "description": "Use a bordered action for refreshing a failed playlist request.",
+      "description": "Use a bordered action for a failed playlist refresh, Request album or Retry. In Discover and Requests, focus the available button directly. Keep one focus target in each 78px row, or 122px with recovery advice. If saved requests cannot load, show Retry on both pages and keep library links available.",
       "html": "<div class=\"ds-sample\"><button type=\"button\" class=\"ds-button\">Refresh</button></div>",
       "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-button{background:#25252c;border:1px solid #393941}.ds-button:hover:enabled{background:#34343e}.ds-button:active:enabled{background:#1d1d23}"
     },
@@ -433,7 +442,7 @@
       "name": "Library search",
       "kind": "input",
       "refersTo": "search-field",
-      "description": "Type or clear a library query. The field shares a line with the heading.",
+      "description": "Use Ctrl+F or Cmd+F to focus the field. Enter submits the search. Clear it to return to Recently added. A trailing + marks a full results page. Center Load more or Retry under that list. Keyboard activation moves focus to the first new result.",
       "html": "<div class=\"ds-sample\"><label class=\"ds-search\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 21l-4.35-4.35M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z\"/></svg><input type=\"search\" class=\"ds-query\" aria-label=\"Search library\" placeholder=\"Search albums, artists, songs\"></label></div>",
       "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-search{box-sizing:border-box;display:flex;gap:10px;align-items:center;width:100%;max-width:378px;height:38px;padding:0 12px;border:1px solid #303036;border-radius:12px;background:#25252c;color:#acaeb9;cursor:text}.ds-search:hover{border-color:#393941}.ds-search:active,.ds-search:has(.ds-query:focus-visible){border-color:#ff717e}.ds-query{box-sizing:border-box;min-width:0;flex:1;background:transparent;color:#f7f7f9;font:inherit;border:0;outline:0;padding:0;caret-color:#ff717e}.ds-query::placeholder{color:#acaeb9;opacity:1}.ds-query::selection{background:#ff717e;color:#131316}@container (max-width:274px){.ds-search{gap:6px;padding:0 6px}.ds-query:placeholder-shown::-webkit-search-cancel-button{display:none}}"
     },
@@ -449,7 +458,7 @@
       "name": "Missing artwork",
       "kind": "card",
       "refersTo": "album-placeholder",
-      "description": "The embedded record keeps an empty square the same size as a loaded cover.",
+      "description": "The local grooved record keeps each empty tile the same size as a loaded cover. In album detail, the record sits behind the sleeve.",
       "html": "<div class=\"ds-sample\"><button class=\"ds-album\" type=\"button\" aria-label=\"Open Awake, Tycho\" title=\"Awake — Tycho\"><span class=\"ds-cover\"><svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" aria-hidden=\"true\" width=\"76%\" height=\"76%\" viewBox=\"0 0 440 440\"><defs><linearGradient id=\"ds-album-lacquer\" x1=\".15\" y1=\"0\" x2=\".85\" y2=\"1\"><stop stop-color=\"#15151b\"/><stop offset=\".28\" stop-color=\"#36363e\"/><stop offset=\".47\" stop-color=\"#1b1b23\"/><stop offset=\".68\" stop-color=\"#121217\"/><stop offset=\".9\" stop-color=\"#313139\"/><stop offset=\"1\" stop-color=\"#1b1b21\"/></linearGradient><g id=\"ds-album-grooves\" fill=\"none\" stroke=\"#aaa9bf\" stroke-opacity=\".17\" stroke-width=\"1.4\"><circle r=\"204\"/><circle r=\"193\"/><circle r=\"168\"/><circle r=\"161\"/><circle r=\"140\"/><circle r=\"117\"/><circle r=\"105\"/><circle r=\"96\"/></g></defs><g transform=\"translate(220 220)\"><circle r=\"217\" fill=\"url(#ds-album-lacquer)\" stroke=\"#484851\" stroke-width=\"3\"/><use href=\"#ds-album-grooves\"/><use href=\"#ds-album-grooves\" transform=\"scale(.979)\" opacity=\".6\"/><circle r=\"76\" fill=\"#646471\"/><circle r=\"63\" fill=\"none\" stroke=\"#8d8d9b\" stroke-width=\"2\"/><circle r=\"12\" fill=\"#1d1d24\"/></g></svg></span><span class=\"ds-name\">Awake</span><span class=\"ds-artist\">Tycho</span></button></div>",
       "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-cover{aspect-ratio:1;display:grid;place-items:center;overflow:hidden;background:#28282f}.ds-name,.ds-artist{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ds-name{font-weight:600}.ds-artist{font-size:13px;line-height:19px;color:#acaeb9}.ds-album{display:block;box-sizing:border-box;max-width:100%;width:211.5px;cursor:pointer;border-radius:10px;padding:0;border:0;background:transparent;color:#f7f7f9;text-align:left;font:inherit}.ds-cover{width:100%;border-radius:clamp(5px,6.5%,12px)}.ds-name{margin-top:9px}.ds-album:hover{color:#ff717e}.ds-album:focus-visible,.ds-album:active{background:#34343e;color:#ff717e;outline:0}"
     },
@@ -457,7 +466,7 @@
       "name": "Current queue entry",
       "kind": "custom",
       "refersTo": "track-current",
-      "description": "The current occurrence keeps its position, waveform and title. Save is a separate target.",
+      "description": "Preserve the queue occurrence, waveform and title. Allow 52px for time and 32px for each separate action.",
       "html": "<div class=\"ds-sample\"><div class=\"ds-row\"><button class=\"ds-song\" type=\"button\" aria-current=\"true\" aria-label=\"Play Musician, Porter Robinson\" title=\"Musician — Porter Robinson\"><span class=\"ds-number\">2</span><span class=\"ds-cover\"><svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" aria-hidden=\"true\" width=\"76%\" height=\"76%\" viewBox=\"0 0 440 440\"><defs><linearGradient id=\"ds-track-lacquer\" x1=\".15\" y1=\"0\" x2=\".85\" y2=\"1\"><stop stop-color=\"#15151b\"/><stop offset=\".28\" stop-color=\"#36363e\"/><stop offset=\".47\" stop-color=\"#1b1b23\"/><stop offset=\".68\" stop-color=\"#121217\"/><stop offset=\".9\" stop-color=\"#313139\"/><stop offset=\"1\" stop-color=\"#1b1b21\"/></linearGradient><g id=\"ds-track-grooves\" fill=\"none\" stroke=\"#aaa9bf\" stroke-opacity=\".17\" stroke-width=\"1.4\"><circle r=\"204\"/><circle r=\"193\"/><circle r=\"168\"/><circle r=\"161\"/><circle r=\"140\"/><circle r=\"117\"/><circle r=\"105\"/><circle r=\"96\"/></g></defs><g transform=\"translate(220 220)\"><circle r=\"217\" fill=\"url(#ds-track-lacquer)\" stroke=\"#484851\" stroke-width=\"3\"/><use href=\"#ds-track-grooves\"/><use href=\"#ds-track-grooves\" transform=\"scale(.979)\" opacity=\".6\"/><circle r=\"76\" fill=\"#646471\"/><circle r=\"63\" fill=\"none\" stroke=\"#8d8d9b\" stroke-width=\"2\"/><circle r=\"12\" fill=\"#1d1d24\"/></g></svg><span class=\"ds-wave\"><svg aria-hidden=\"true\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4\"/></svg></span></span><span class=\"ds-metadata\"><span class=\"ds-name\">Musician</span><span class=\"ds-artist\">Porter Robinson · Nurture</span></span><span class=\"ds-time\">4:18</span></button><button type=\"button\" class=\"ds-button\" aria-label=\"Add Musician to playlist\" title=\"Add to playlist\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2zM12 7v5m-2.5-2.5h5\"/></svg></button></div></div>",
       "css": ".ds-sample{box-sizing:border-box;display:flex;align-items:center;justify-content:center;container-type:inline-size;min-width:0;padding:12px;background:#131316;color:#f7f7f9;font:400 14px/20px Inter,system-ui,sans-serif;color-scheme:dark}.ds-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;height:32px;border-radius:8px;border:0;font:inherit;color:#f7f7f9;cursor:pointer}.ds-button:focus-visible{outline:2px solid #ff717e;outline-offset:2px}.ds-button:disabled{opacity:.4;cursor:default}.ds-cover{aspect-ratio:1;display:grid;place-items:center;overflow:hidden;background:#28282f}.ds-name,.ds-artist{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ds-name{font-weight:600}.ds-artist{font-size:13px;line-height:19px;color:#acaeb9}.ds-row{box-sizing:border-box;display:flex;width:100%;max-width:620px;height:62px;align-items:center;gap:4px;padding-right:14px;background:#39242c;color:#acaeb9;border-radius:9px}.ds-row:hover,.ds-row:active{background:#492b34}.ds-song{display:flex;align-items:center;flex:1;gap:12px;height:100%;min-width:0;padding:0 12px 0 8px;text-align:left;color:inherit;font:inherit;border:0;border-radius:8px;background:transparent;cursor:pointer}.ds-song:focus-visible,.ds-song:active{outline:0;background:#34343e}.ds-number,.ds-time{color:#acaeb9;font-size:13px}.ds-number{width:32px;text-align:center}.ds-cover{width:42px;flex-shrink:0;position:relative;border-radius:5px}.ds-wave{position:absolute;inset:0;display:grid;place-items:center;background:#101014b5;color:#ff717e}.ds-metadata{min-width:0;flex:1}.ds-name{color:#ff717e;margin-bottom:2px}.ds-time{width:52px;text-align:right}.ds-button{width:32px;flex-shrink:0;background:transparent;color:inherit;padding:0}.ds-button:hover{background:rgb(52 52 62 / 50%)}.ds-button:active{background:#1d1d23}@container (max-width:340px){.ds-row{padding-right:4px}.ds-song{padding:0 4px;gap:6px}.ds-number{width:14px}.ds-time{width:32px}}"
     },
@@ -495,6 +504,7 @@
       }
     ],
     "dos": [
+      "Do keep event values legible with units and monospaced UTC timestamps. At 780px of content width, give the service its own column. On iPhone, stack each pair of labels when space runs out.",
       "Do keep the cover’s square footprint while artwork loads.",
       "Do expose the current selection and label icon buttons for assistive technology.",
       "Do preserve the queue and playback position during playlist edits."

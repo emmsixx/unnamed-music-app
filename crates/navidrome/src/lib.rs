@@ -1,16 +1,26 @@
 //! A Navidrome connection is scoped to one server and one set of credentials.
+mod artwork;
 mod playlists;
+mod response;
+mod search;
 mod stream;
+pub use artwork::{COVER_SIZE, MAX_COVER_BYTES, MAX_COVER_EDGE, valid_cover};
 pub use playlists::{Playlist, PlaylistContents, PlaylistEdit, PlaylistError};
-pub use stream::{Stream, StreamEvent, StreamGuard};
+pub use search::SearchCursor;
+pub use stream::{
+    BufferedAudio, SeekSource, Stream, StreamBuffer, StreamEvent, StreamGuard, StreamOpening,
+};
 
 use md5::{Digest, Md5};
 use music_http::{self as http, Error};
 use rand::Rng;
 use reqwest::RequestBuilder;
+use response::{Response, Rows};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use std::sync::Arc;
 use url::Url;
+
+pub const RECENT_PAGE_SIZE: usize = 60;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub enum Credentials {
@@ -20,39 +30,56 @@ pub enum Credentials {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
-pub struct Album {
+pub struct AlbumInfo {
     pub id: String,
     pub name: String,
     pub artist: String,
     pub artist_id: Option<String>,
     pub music_brainz_id: Option<String>,
-    pub cover_art: Option<String>,
+    pub cover_art: Option<Arc<str>>,
     pub year: Option<u32>,
     pub song_count: u32,
 }
 
+/// Adding another page or sharing a match with discovery only copies a
+/// reference. The album JSON in caches and saved requests stays unchanged.
+pub type Album = Arc<AlbumInfo>;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
-pub struct Track {
+pub struct TrackInfo {
     pub id: String,
     pub title: String,
     pub artist: String,
     pub album: String,
     pub album_id: Option<String>,
-    pub cover_art: Option<String>,
+    pub cover_art: Option<Arc<str>>,
     pub duration: u32,
     pub track: Option<u32>,
     pub disc_number: Option<u32>,
     pub suffix: String,
 }
 
+/// One immutable record can be visible in multiple lists and queue orders.
+/// Occurrences are identified by their position, never by this pointer.
+pub type Track = Arc<TrackInfo>;
+
+pub struct AlbumContents {
+    pub cover_art: Option<Arc<str>>,
+    pub tracks: Vec<Track>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Search {
-    #[serde(rename = "album")]
+    #[serde(rename = "album", deserialize_with = "response::rows")]
     pub albums: Vec<Album>,
-    #[serde(rename = "song")]
+    #[serde(rename = "song", deserialize_with = "response::rows")]
     pub tracks: Vec<Track>,
+    #[serde(skip)]
+    pub next_albums: Option<SearchCursor>,
+    #[serde(skip)]
+    pub next_songs: Option<SearchCursor>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -62,33 +89,46 @@ pub struct Capabilities {
     pub form_post: bool,
 }
 
+// Artwork, playback and browsing share one authenticated session. A
+// background task needs only a handle, never another copy of the password.
 #[derive(Clone)]
 pub struct Navidrome {
-    base: Url,
-    client: reqwest::Client,
-    credentials: Credentials,
+    session: Arc<Session>,
     pub capabilities: Capabilities,
 }
 
+struct Session {
+    base: Url,
+    client: reqwest::Client,
+    credentials: Credentials,
+}
+
 impl Navidrome {
-    pub async fn connect(server: &str, credentials: Credentials) -> Result<Self, Error> {
-        let mut instance = Self {
-            base: http::base_url(server)?
-                .join("rest/")
-                .map_err(|_| Error::Address)?,
-            client: http::client()?,
-            credentials,
+    fn new(server: &str, credentials: Credentials) -> Result<Self, Error> {
+        Ok(Self {
+            session: Arc::new(Session {
+                base: http::base_url(server)?
+                    .join("rest/")
+                    .map_err(|_| Error::Address)?,
+                client: http::client()?,
+                credentials,
+            }),
             capabilities: Capabilities::default(),
-        };
+        })
+    }
+
+    pub async fn connect(server: &str, credentials: Credentials) -> Result<Self, Error> {
+        let mut instance = Self::new(server, credentials)?;
         // Probe is optional. Older Subsonic servers may not expose the endpoint.
         let probe = instance
+            .session
             .client
             .get(instance.endpoint("getOpenSubsonicExtensions")?)
             .query(&[("f", "json"), ("c", "UnnamedMusic"), ("v", "1.16.1")]);
-        if let Ok(response) = Self::envelope(probe).await
-            && let Some(extensions) = response["openSubsonicExtensions"].as_array()
+        if let Ok(response) = response::read::<Search>(probe).await
+            && let Some(extensions) = response.open_subsonic_extensions
         {
-            let has = |name: &str| extensions.iter().any(|ext| ext["name"] == name);
+            let has = |name: &str| extensions.iter().any(|ext| ext.name == name);
             instance.capabilities = Capabilities {
                 api_key: has("apiKeyAuthentication"),
                 transcode_offset: has("transcodeOffset"),
@@ -100,7 +140,7 @@ impl Navidrome {
     }
 
     fn endpoint(&self, method: &str) -> Result<Url, Error> {
-        self.base.join(method).map_err(|_| Error::Address)
+        self.session.base.join(method).map_err(|_| Error::Address)
     }
 
     fn request(
@@ -111,7 +151,7 @@ impl Navidrome {
     ) -> Result<RequestBuilder, Error> {
         let mut params = vec![("v", "1.16.1"), ("c", "UnnamedMusic"), ("f", "json")];
         let (salt, token);
-        match &self.credentials {
+        match &self.session.credentials {
             Credentials::ApiKey(key) => params.push(("apiKey", key.as_str())),
             Credentials::Password { username, password } => {
                 // Legacy Subsonic wire format requires a fresh salt for each request.
@@ -126,84 +166,57 @@ impl Navidrome {
         params.extend_from_slice(args);
         let url = self.endpoint(method)?;
         Ok(if self.capabilities.form_post && !stream {
-            self.client.post(url).form(&params)
+            self.session.client.post(url).form(&params)
         } else {
-            self.client.get(url).query(&params)
+            self.session.client.get(url).query(&params)
         })
     }
 
-    async fn envelope(request: RequestBuilder) -> Result<Value, Error> {
-        let mut response: Value = http::json(request).await?;
-        let data = response
-            .get_mut("subsonic-response")
-            .ok_or(Error::Response)?
-            .take();
-        match data["status"].as_str() {
-            Some("ok") => Ok(data),
-            Some("failed") if matches!(data["error"]["code"].as_u64(), Some(40..=44 | 50)) => {
-                Err(Error::Unauthorized)
-            }
-            _ => Err(Error::Response),
-        }
-    }
-
-    async fn call(&self, method: &str, args: &[(&str, &str)]) -> Result<Value, Error> {
-        Self::envelope(self.request(method, args, false)?).await
+    async fn call(&self, method: &str, args: &[(&str, &str)]) -> Result<Response, Error> {
+        response::read(self.request(method, args, false)?).await
     }
 
     pub async fn recent(&self, offset: usize) -> Result<Vec<Album>, Error> {
-        let mut data = self
+        let data = self
             .call(
                 "getAlbumList2",
                 &[
                     ("type", "newest"),
-                    ("size", "60"),
+                    ("size", &RECENT_PAGE_SIZE.to_string()),
                     ("offset", &offset.to_string()),
                 ],
             )
             .await?;
-        if data["albumList2"]["album"].is_null() {
-            return Ok(Vec::new());
+        let albums = Rows::or_empty(data.album_list2.ok_or(Error::Response)?.album);
+        if albums.iter().any(|album| album.id.is_empty()) {
+            return Err(Error::Response);
         }
-        serde_json::from_value(data["albumList2"]["album"].take()).map_err(|_| Error::Response)
+        Ok(albums)
     }
 
     pub async fn tracks(&self, id: &str) -> Result<Vec<Track>, Error> {
-        let mut data = self.call("getAlbum", &[("id", id)]).await?;
-        if data["album"]["song"].is_null() {
-            return Ok(Vec::new());
-        }
-        serde_json::from_value(data["album"]["song"].take()).map_err(|_| Error::Response)
+        Ok(self.album_contents(id).await?.tracks)
     }
 
-    pub async fn search(&self, query: &str) -> Result<Search, Error> {
-        let mut data = self
-            .call(
-                "search3",
-                &[
-                    ("query", query),
-                    ("albumCount", "60"),
-                    ("songCount", "60"),
-                    ("artistCount", "0"),
-                ],
-            )
-            .await?;
-        if data["searchResult3"].is_null() {
-            return Ok(Search::default());
+    pub async fn album_contents(&self, id: &str) -> Result<AlbumContents, Error> {
+        let data = self.call("getAlbum", &[("id", id)]).await?;
+        let album = data.album.ok_or(Error::Response)?;
+        if album.id.is_some_and(|value| value != id) {
+            return Err(Error::Response);
         }
-        serde_json::from_value(data["searchResult3"].take()).map_err(|_| Error::Response)
-    }
-
-    pub async fn cover(&self, id: &str) -> Result<Vec<u8>, Error> {
-        let request = self.request("getCoverArt", &[("id", id), ("size", "420")], false)?;
-        let data = http::bytes(request, 4 * 1024 * 1024).await?;
-        if data.starts_with(&[0xff, 0xd8])
-            || data.starts_with(b"\x89PNG")
-            || data.get(8..12) == Some(b"WEBP")
-        {
-            Ok(data)
-        } else {
-            Err(Error::Response)
+        let tracks = Rows::or_empty(album.song);
+        if tracks.iter().any(|track| {
+            track.id.is_empty()
+                || track
+                    .album_id
+                    .as_deref()
+                    .is_some_and(|parent| !parent.is_empty() && parent != id)
+        }) {
+            return Err(Error::Response);
         }
+        Ok(AlbumContents {
+            cover_art: album.cover_art.filter(|id| !id.is_empty()),
+            tracks,
+        })
     }
 }

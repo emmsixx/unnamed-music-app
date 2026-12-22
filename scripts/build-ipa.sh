@@ -29,7 +29,6 @@ echo "Building Unnamed Music $release (build $build)"
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
 cargo build --release --locked --lib -p music-ffi --target aarch64-apple-ios
 cp "$target/aarch64-apple-ios/release/libmusic_ffi.a" "$generated/libmusic_ffi.a"
-xcrun --sdk macosx swift scripts/app-icon.swift "$generated/Assets.xcassets"
 (cd "$ios" && xcodegen generate --spec project.yml)
 derived="$target/xcode-device"
 xcodebuild -project "$ios/Music.xcodeproj" -scheme Music -configuration Release \

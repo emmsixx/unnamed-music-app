@@ -3,13 +3,13 @@ import SwiftUI
 @main
 @MainActor
 struct MusicApp: App {
-    @StateObject private var model = MusicModel()
+    @State private var model = MusicModel()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             MusicRoot()
-                .environmentObject(model)
+                .environment(model)
                 .tint(Color(uiColor: .systemRed))
                 .task { await model.observe() }
                 .onChange(of: phase) { _, next in
@@ -22,17 +22,18 @@ struct MusicApp: App {
 enum MusicTab: Hashable { case library, playlists, discover, requests, settings }
 
 @MainActor
-final class MusicModel: ObservableObject {
+@Observable
+final class MusicModel {
     let session: MusicSession
     let limits: RateLimits
     let version: String
     private let audio: AudioHost?
-    @Published private(set) var state: AppSnapshot
-    @Published var tab = MusicTab.library
-    @Published var showingPlayer = false
-    @Published var term = ""
-    @Published var discoveryTerm = ""
-    @Published private var albumOrigin: MusicTab?
+    private(set) var state: AppSnapshot
+    var tab = MusicTab.library
+    var showingPlayer = false
+    var term = ""
+    var discoveryTerm = ""
+    private var albumOrigin: MusicTab?
 
     init() {
         let root = URL.applicationSupportDirectory.appendingPathComponent("Music", isDirectory: true)
@@ -42,7 +43,8 @@ final class MusicModel: ObservableObject {
         version = session.version()
         state = session.snapshot(after: nil)!
         audio = session.takeOutput().map { AudioHost(session: session, handle: $0) }
-        session.send(action: audio == nil ? .outputError : .outputReady)
+        // AudioHost reports readiness only after AVAudioEngine starts.
+        if audio == nil { session.send(action: .outputError) }
     }
 
     func observe() async {
@@ -81,11 +83,11 @@ final class MusicModel: ObservableObject {
         )
     }
 
-    func explore(_ artist: String) {
+    func explore(_ query: String, byArtist: Bool = true) {
         albumOrigin = nil
-        discoveryTerm = artist
+        discoveryTerm = query
         tab = .discover
-        send(.discover(query: artist, byArtist: true))
+        send(.discover(query: query, byArtist: byArtist))
     }
 }
 
@@ -94,9 +96,10 @@ extension AppSnapshot {
 }
 
 struct MusicRoot: View {
-    @EnvironmentObject private var model: MusicModel
+    @Environment(MusicModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         Group {
             if model.state.connected {
                 TabView(selection: $model.tab) {
@@ -139,7 +142,7 @@ struct MusicRoot: View {
 }
 
 struct ErrorNotice: View {
-    @EnvironmentObject private var model: MusicModel
+    @Environment(MusicModel.self) private var model
     var body: some View {
         if let message = model.state.error {
             HStack(spacing: 12) {

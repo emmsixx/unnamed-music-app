@@ -50,8 +50,8 @@ jobs:
           key: windows-x64-${{ steps.tools.outputs.version }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
           restore-keys: windows-x64-${{ steps.tools.outputs.version }}-
 
-      - name: Test seeking and volume on Windows
-        run: cargo test --release --locked -p music-core --lib -- tests::seeking tests::volume
+      - name: Test playback and artwork on Windows
+        run: cargo test --release --locked -p music-core --lib -- tests::seeking tests::volume artwork fast_lossless_opening
 
       - name: Build the native desktop executable
         run: |
@@ -60,6 +60,7 @@ jobs:
           $res = Join-Path $env:RUNNER_TEMP 'music-version.res'
           $version = "$env:MUSIC_RELEASE (build $env:MUSIC_BUILD_NUMBER)"
           $template = Get-Content apps/desktop/version.rc.in -Raw
+          $template = $template.Replace('@ICON@', (Resolve-Path assets/icon.ico).Path.Replace('\', '/'))
           $template = $template.Replace('@RELEASE@', $env:MUSIC_RELEASE.Replace('.', ','))
           $template.Replace('@RUN@', $env:GITHUB_RUN_NUMBER).Replace('@VERSION@', $version) | Set-Content -Encoding ascii $rc
           & "$sdk\rc.exe" /nologo /fo $res $rc

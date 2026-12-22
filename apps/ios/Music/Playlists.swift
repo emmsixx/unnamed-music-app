@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct PlaylistBrowser: View {
-    @EnvironmentObject private var model: MusicModel
+    @Environment(MusicModel.self) private var model
 
     var body: some View {
         PlaylistIndex()
@@ -16,7 +16,7 @@ struct PlaylistBrowser: View {
 }
 
 struct PlaylistPicker: View {
-    @EnvironmentObject private var model: MusicModel
+    @Environment(MusicModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let track: TrackView
 
@@ -38,7 +38,7 @@ struct PlaylistPicker: View {
 }
 
 private struct PlaylistIndex: View {
-    @EnvironmentObject private var model: MusicModel
+    @Environment(MusicModel.self) private var model
     @State private var creating = false
     @State private var name = ""
     @FocusState private var naming: Bool
@@ -59,7 +59,7 @@ private struct PlaylistIndex: View {
         List {
             if let track {
                 HStack(spacing: 12) {
-                    AlbumImage(path: track.cover).frame(width: 48, height: 48)
+                    AlbumImage(path: track.cover, maxPixelSize: 144).frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(track.title).font(.headline).lineLimit(2)
                         Text(track.artist).font(.subheadline).foregroundStyle(.secondary)
@@ -92,13 +92,35 @@ private struct PlaylistIndex: View {
                 .disabled(lists.saving)
             }
             PlaylistStatus { model.send(.refreshPlaylists) }
-            if lists.items.isEmpty && !lists.loading && lists.error == nil && !creating {
+            if lists.items.count() == 0 && !lists.loading && lists.error == nil && !creating {
                 ContentUnavailableView(
                     "No playlists yet", systemImage: "music.note.list",
                     description: Text("Create your first playlist to save it on Navidrome."))
                     .listRowSeparator(.hidden)
             }
-            ForEach(lists.items, id: \.id) { item in
+            ForEach(0..<Int(lists.items.count()), id: \.self) { index in
+                PlaylistIndexRow(items: lists.items, index: index, track: track)
+                    .disabled(lists.saving || lists.loading)
+            }
+        }
+        .listStyle(.plain)
+        .refreshable { model.send(.refreshPlaylists) }
+        .onChange(of: lists.saved) { _, _ in
+            creating = false
+            name = ""
+        }
+    }
+}
+
+private struct PlaylistIndexRow: View {
+    @Environment(MusicModel.self) private var model
+    let items: PlaylistList
+    let index: Int
+    let track: TrackView?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let item = items.at(index: UInt32(index)) {
                 Button {
                     if let track {
                         model.send(.addToPlaylist(id: item.id, track: track.id))
@@ -107,7 +129,7 @@ private struct PlaylistIndex: View {
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        AlbumImage(path: item.cover).frame(width: 56, height: 56)
+                        AlbumImage(path: item.cover, maxPixelSize: 168).frame(width: 56, height: 56)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.name).font(.headline).lineLimit(2)
                             Text(playlistSummary(item)).font(.subheadline).foregroundStyle(.secondary)
@@ -123,26 +145,25 @@ private struct PlaylistIndex: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(lists.saving || lists.loading || (track != nil && item.readOnly))
+                .disabled(track != nil && item.readOnly)
+                .requestingArtwork { session in
+                    guard item.cover == nil else { return nil }
+                    return session.requestPlaylistArtwork(playlists: items, index: UInt32(index))
+                }
             }
-        }
-        .listStyle(.plain)
-        .refreshable { model.send(.refreshPlaylists) }
-        .onChange(of: lists.saved) { _, _ in
-            creating = false
-            name = ""
         }
     }
 }
 
 private func playlistSummary(_ item: PlaylistView) -> String {
     var parts = [item.songCount == 1 ? "1 song" : "\(item.songCount) songs"]
+    if item.duration > 0 { parts.append(collectionDuration(UInt64(item.duration))) }
     if let owner = item.owner, !owner.isEmpty { parts.append(owner) }
     return parts.joined(separator: " · ")
 }
 
 private struct PlaylistStatus: View {
-    @EnvironmentObject private var model: MusicModel
+    @Environment(MusicModel.self) private var model
     let refresh: () -> Void
 
     var body: some View {
@@ -162,7 +183,7 @@ private struct PlaylistStatus: View {
 }
 
 private struct PlaylistDetail: View {
-    @EnvironmentObject private var model: MusicModel
+    @Environment(MusicModel.self) private var model
 
     var body: some View {
         let lists = model.state.playlists
@@ -180,7 +201,7 @@ private struct PlaylistDetail: View {
                     .multilineTextAlignment(.center)
                     if lists.tracks.count() > 0 {
                         CollectionPlayButton(label: "Play playlist") {
-                            model.send(.playPlaylist(id: playlist.id, index: 0))
+                            model.send(.playPlaylist(visible: lists.tracks, index: 0))
                         }
                     } else if !lists.loading && lists.error == nil {
                         Text(playlist.readOnly
@@ -192,7 +213,7 @@ private struct PlaylistDetail: View {
                 .frame(maxWidth: .infinity).listRowSeparator(.hidden)
                 PlaylistStatus { model.send(.openPlaylist(id: playlist.id)) }
                 ForEach(0..<Int(lists.tracks.count()), id: \.self) { index in
-                    IndexedSongRow(songs: lists.tracks, index: index, source: .playlist(playlist, index))
+                    IndexedSongRow(songs: lists.tracks, index: index, source: .playlist(playlist))
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 8))
                 }
             }

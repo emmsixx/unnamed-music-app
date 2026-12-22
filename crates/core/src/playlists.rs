@@ -30,6 +30,7 @@ pub enum PlaylistAction {
         id: String,
         index: usize,
         track: String,
+        visible: Arc<[Track]>,
     },
 }
 
@@ -38,27 +39,43 @@ impl Playlists {
         self.selected.as_ref().is_some_and(|p| p.id == id)
     }
 
+    fn replace_index(&mut self, mut items: Vec<Playlist>) {
+        // Keep both browsers and the song picker in the same order when
+        // a refresh follows a save. Songs retain their exact server order.
+        items.sort_by_cached_key(|p| p.name.to_lowercase());
+        if self.items.as_ref() != items.as_slice() {
+            self.items = items.into();
+        }
+    }
+
     fn update(&mut self, contents: PlaylistContents) {
         let info = contents.info;
         if self.showing(&info.id) {
             self.selected = Some(info.clone());
             self.tracks = contents.tracks.into();
         }
-        if let Some(index) = self.items.iter().position(|p| p.id == info.id) {
-            Arc::make_mut(&mut self.items)[index] = info;
-        } else {
-            let mut items = self.items.to_vec();
-            items.push(info);
-            items.sort_by_cached_key(|p| p.name.to_lowercase());
-            self.items = items.into();
+        let index = self.items.iter().position(|p| p.id == info.id);
+        if let Some(i) = index
+            && self.items[i].name == info.name
+        {
+            if self.items[i] != info {
+                Arc::make_mut(&mut self.items)[i] = info;
+            }
+            return;
         }
+        let mut items = self.items.to_vec();
+        match index {
+            Some(i) => items[i] = info,
+            None => items.push(info),
+        }
+        self.replace_index(items);
     }
 }
 
 impl Worker {
     pub fn playlist_position(&self) -> Option<usize> {
         let list = &self.snapshot.playlists;
-        let index = self.queue.original_index()?;
+        let index = self.queue.playlist_position()?;
         (list.showing(self.queue.playlist_id.as_ref()?)
             && list.tracks.get(index)?.id == self.queue.current()?.id)
             .then_some(index)
@@ -95,17 +112,7 @@ impl Worker {
                 }
                 this.snapshot.playlists.loading = false;
                 match result {
-                    Ok(items) => {
-                        let covers: Vec<_> = items
-                            .iter()
-                            .take(60)
-                            .filter_map(|p| p.cover_art.clone())
-                            .collect();
-                        this.snapshot.playlists.items = items.into();
-                        for id in covers {
-                            this.artwork(id);
-                        }
-                    }
+                    Ok(items) => this.snapshot.playlists.replace_index(items),
                     Err(error) => this.playlist_error(error.into()),
                 }
             },
@@ -144,29 +151,39 @@ impl Worker {
                 }
                 this.snapshot.playlists.loading = false;
                 match result {
-                    Ok(contents) => this.update_playlist(contents),
+                    Ok(contents) => this.update_playlist(contents, None),
                     Err(error) => this.playlist_error(error.into()),
                 }
             },
         ));
     }
 
-    fn update_playlist(&mut self, contents: PlaylistContents) {
-        if let Some(cover) = &contents.info.cover_art {
-            self.artwork(cover.clone());
+    fn update_playlist(&mut self, mut contents: PlaylistContents, removed: Option<usize>) {
+        self.fill_song_artwork(&mut contents.tracks, None);
+        if self
+            .queue
+            .reconcile_playlist(&contents.info.id, &contents.tracks, removed)
+        {
+            // The origin changed, but the queue, cursor and audio did not.
+            // Keep the original queue view alive for the UI and artwork.
+            self.store.queue_changed();
+            self.save_playback();
         }
+        let cover = contents.info.cover_art.clone();
         self.snapshot.playlists.update(contents);
+        if let Some(cover) = cover {
+            self.artwork(cover);
+        }
     }
 
-    pub fn play_playlist(&mut self, id: &str, index: usize) {
+    pub fn play_playlist(&mut self, row: &crate::TrackRow) {
         let list = &self.snapshot.playlists;
-        if !list.showing(id) || index >= list.tracks.len() {
+        let Some(info) = &list.selected else { return };
+        if row.get(&list.tracks).is_none() {
             return;
         }
-        self.queue.replace(list.tracks.to_vec(), index);
-        self.queue.playlist_id = Some(id.to_owned());
-        self.sync_queue();
-        self.play_from(0);
+        let replaced = self.queue.replace(&list.tracks, row.index, Some(&info.id));
+        self.play_selection(replaced);
     }
 
     fn playlist_error(&mut self, error: PlaylistError) {
@@ -220,17 +237,24 @@ impl Worker {
             self.snapshot.playlists.error = Some("Choose a song from your current library.".into());
             return;
         }
-        if let PlaylistAction::Remove { id, index, track } = &change
-            && (!lists.showing(id)
-                || lists
-                    .tracks
-                    .get(*index)
-                    .is_none_or(|song| &song.id != track))
-        {
-            self.playlist_error(PlaylistError::Changed);
-            return;
-        }
-        let visible = lists.tracks.clone();
+        let removed = match &change {
+            PlaylistAction::Remove {
+                id,
+                index,
+                track,
+                visible,
+            } => {
+                if !lists.showing(id)
+                    || !Arc::ptr_eq(visible, &lists.tracks)
+                    || visible.get(*index).is_none_or(|song| &song.id != track)
+                {
+                    self.playlist_error(PlaylistError::Changed);
+                    return;
+                }
+                Some(*index)
+            }
+            _ => None,
+        };
         self.snapshot.playlists.saving = true;
         self.snapshot.playlists.error = None;
         self.playlist_write = Some(self.start(
@@ -242,7 +266,9 @@ impl Worker {
                     PlaylistAction::Add { id, track } => {
                         nav.edit_playlist(&id, PlaylistEdit::Append(&track)).await
                     }
-                    PlaylistAction::Remove { id, index, .. } => {
+                    PlaylistAction::Remove {
+                        id, index, visible, ..
+                    } => {
                         nav.edit_playlist(
                             &id,
                             PlaylistEdit::Remove {
@@ -254,11 +280,11 @@ impl Worker {
                     }
                 }
             },
-            |this, result| {
+            move |this, result| {
                 this.snapshot.playlists.saving = false;
                 match result {
                     Ok(contents) => {
-                        this.update_playlist(contents);
+                        this.update_playlist(contents, removed);
                         this.snapshot.playlists.saved += 1;
                         this.journal.record("navidrome.playlists", "saved", 0);
                     }

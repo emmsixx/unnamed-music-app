@@ -3,10 +3,19 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::*};
 
+mod artwork;
+mod formats;
 mod interruptions;
+mod library;
 mod playlists;
+mod requests;
 mod seeking;
+mod transitions;
 mod volume;
+
+// A 1×1 PNG with a complete image header, compressed row and end marker.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x04\0\0\0\xb5\x1c\x0c\x02\
+                    \0\0\0\x0bIDATx\xdacd\xf8\x0f\0\x01\x05\x01\x01'\x18\xe3f\0\0\0\0IEND\xaeB\x60\x82";
 
 #[test]
 fn diagnostics_identify_each_launch_and_the_current_build() {
@@ -16,7 +25,7 @@ fn diagnostics_identify_each_launch_and_the_current_build() {
     let journal = Journal::new(root.path());
     journal.load();
     journal.app_started();
-    let text = journal.export();
+    let text = journal.view.snapshot().raw().to_owned();
     assert!(text.starts_with(&format!("Unnamed Music {} •", version())));
     assert_eq!(
         text.matches(&format!("app  started  {}", version()))
@@ -44,7 +53,19 @@ fn wave(hz: u32, seconds: u32) -> Vec<u8> {
     bytes
 }
 
-async fn wait(client: &Client, condition: impl Fn(&Snapshot) -> bool) -> Arc<Snapshot> {
+/// Use a second connection solely to hold locks or inject I/O failures
+/// into the single disposable account created by an integration fixture.
+pub(crate) fn fixture_db(root: &tempfile::TempDir) -> rusqlite::Connection {
+    let mut files = std::fs::read_dir(root.path())
+        .unwrap()
+        .map(|row| row.unwrap().path().join("library.sqlite"))
+        .filter(|path| path.is_file());
+    let db = rusqlite::Connection::open(files.next().unwrap()).unwrap();
+    assert!(files.next().is_none(), "expected a single fixture account");
+    db
+}
+
+pub(super) async fn wait(client: &Client, condition: impl Fn(&Snapshot) -> bool) -> Arc<Snapshot> {
     let until = Instant::now() + Duration::from_secs(12);
     loop {
         let state = client.snapshot();
@@ -99,7 +120,7 @@ async fn listen_with_period(
     audio
 }
 
-async fn fixture(seconds: u32) -> MockServer {
+pub(super) async fn fixture(seconds: u32) -> MockServer {
     let server = MockServer::start().await;
     for (method, payload) in [
         ("ping", json!({})),
@@ -131,6 +152,22 @@ async fn fixture(seconds: u32) -> MockServer {
     server
 }
 
+fn range_response(req: &wiremock::Request, audio: &[u8], mime: &str) -> ResponseTemplate {
+    let offset: usize = req.headers["range"]
+        .to_str()
+        .unwrap()
+        .strip_prefix("bytes=")
+        .unwrap()
+        .strip_suffix('-')
+        .unwrap()
+        .parse()
+        .unwrap();
+    let len = audio.len();
+    ResponseTemplate::new(206)
+        .insert_header("Content-Range", format!("bytes {offset}-{}/{len}", len - 1))
+        .set_body_raw(audio[offset..].to_vec(), mime)
+}
+
 #[tokio::test]
 async fn end_to_end_audio_seek_speed_next_and_session_restore() {
     let root = tempfile::tempdir().unwrap();
@@ -145,7 +182,10 @@ async fn end_to_end_audio_seek_speed_next_and_session_restore() {
     client.send(Command::Album("album".into()));
     wait(&client, |s| s.tracks.len() == 2).await;
     client.send(Command::Speed(DOUBLE));
-    client.send(Command::PlayTrack("1".into()));
+    client.send(Command::PlayTrack(TrackRow::new(
+        &client.snapshot().tracks,
+        0,
+    )));
     let tone = listen(&client, &mut out, 24000).await;
     let changes = tone
         .windows(2)
@@ -168,7 +208,7 @@ async fn end_to_end_audio_seek_speed_next_and_session_restore() {
         changes.abs_diff(165) <= 2,
         "{changes} cycles in 0.5 seconds"
     );
-    client.send(Command::Seek(1900));
+    client.send(client.snapshot().seek(1900));
     wait(&client, |_| client.position_ms() >= 1900).await;
     listen(&client, &mut out, 8000).await;
     wait(&client, |s| s.current == Some(1)).await;
@@ -210,7 +250,10 @@ async fn all_speed_steps_change_pitch_and_source_time_on_one_stream() {
     wait(&client, |s| !s.albums.is_empty()).await;
     client.send(Command::Album("album".into()));
     wait(&client, |s| !s.tracks.is_empty()).await;
-    client.send(Command::PlayTrack("1".into()));
+    client.send(Command::PlayTrack(TrackRow::new(
+        &client.snapshot().tracks,
+        0,
+    )));
     wait(&client, |s| s.playing).await;
 
     for rate in MIN..=MAX {
@@ -257,7 +300,9 @@ async fn local_navidrome_playback() {
     let root = tempfile::tempdir().unwrap();
     let (client, mut out) = Client::start(root.path().into(), 48000, false);
     let server = std::env::var("MUSIC_TEST_URL").unwrap();
-    assert!(server.starts_with("http://127.0.0.1:"));
+    let base = music_http::base_url(&server).expect("test server address");
+    assert_eq!(base.scheme(), "http");
+    assert_eq!(base.host_str(), Some("127.0.0.1"));
     let credentials = if let Ok(key) = std::env::var("MUSIC_TEST_KEY") {
         Credentials::ApiKey(key)
     } else {
@@ -272,7 +317,8 @@ async fn local_navidrome_playback() {
     }));
     let library = wait(&client, |s| !s.busy && !s.albums.is_empty()).await;
     let mut checked = HashSet::new();
-    for album in library.albums.iter() {
+    for (index, album) in library.albums.iter().enumerate() {
+        let _cover = client.request_album_artwork(&library.albums, index);
         client.send(Command::Album(album.id.clone()));
         let detail = wait(&client, |s| {
             s.detail.as_ref() == Some(album) && !s.tracks.is_empty()
@@ -283,7 +329,10 @@ async fn local_navidrome_playback() {
             continue;
         }
         client.send(Command::Speed(DOUBLE));
-        client.send(Command::PlayTrack(track.id.clone()));
+        client.send(Command::PlayTrack(TrackRow::new(
+            &client.snapshot().tracks,
+            0,
+        )));
         wait(&client, |s| s.playing && s.now_playing() == Some(track)).await;
         let audio = listen(&client, &mut out, 4800).await;
         assert!(
@@ -292,12 +341,14 @@ async fn local_navidrome_playback() {
             track.suffix
         );
         let target = track.duration * 500;
-        client.send(Command::Seek(target));
-        wait(&client, |_| client.position_ms() >= target).await;
-        listen(&client, &mut out, 4800).await;
+        client.send(client.snapshot().seek(target));
+        client.checkpoint().await;
+        let after = listen(&client, &mut out, 4800).await;
+        assert!(after.iter().any(|x| x.abs() > 0.001), "silent after seek");
+        assert_eq!(client.position_ms(), target + 150);
         client.send(Command::Transport(Transport::Pause));
         wait(&client, |s| !s.playing).await;
-        println!("{} played and sought on the original stream", track.suffix);
+        println!("{} played and sought", track.suffix);
     }
     assert!(library.albums.iter().any(|album| {
         client
@@ -352,6 +403,7 @@ async fn single_request_survives_restart_and_only_opens_after_indexing() {
             let files = u8::from(progress.load(Ordering::SeqCst) >= 3);
             ResponseTemplate::new(200).set_body_json(json!([{
                 "id":17,"foreignAlbumId":"group","monitored":true,
+                "artist":{"foreignArtistId":"artist"},
                 "statistics":{"trackFileCount":files},
                 "releases":[{"foreignReleaseId":"edition"}]
             }]))
@@ -369,6 +421,11 @@ async fn single_request_survives_restart_and_only_opens_after_indexing() {
             };
             ResponseTemplate::new(200).set_body_json(rows)
         })
+        .mount(&lidarr)
+        .await;
+    Mock::given(path("/api/v1/command"))
+        .and(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
         .mount(&lidarr)
         .await;
     Mock::given(path("/api/v1/command"))
@@ -414,8 +471,11 @@ async fn single_request_survives_restart_and_only_opens_after_indexing() {
             }),
         ))
         .unwrap();
+    let rows = wait(&client, |s| !s.suggestions.is_empty())
+        .await
+        .suggestion_rows();
     for _ in 0..2 {
-        client.send(Command::Request("group".into()));
+        client.send(Command::Request(rows.target(0)));
     }
     let stage = |s: &Snapshot| s.request_for("group").map(|r| r.stage);
     wait(&client, |s| stage(s) == Some(Stage::Searching)).await;
@@ -444,7 +504,10 @@ async fn single_request_survives_restart_and_only_opens_after_indexing() {
     assert_eq!(album.id, "new");
     client.send(Command::Album(album.id.clone()));
     wait(&client, |s| !s.tracks.is_empty()).await;
-    client.send(Command::PlayTrack("1".into()));
+    client.send(Command::PlayTrack(TrackRow::new(
+        &client.snapshot().tracks,
+        0,
+    )));
     let samples = listen(&client, &mut audio, 2400).await;
     assert!(samples.iter().any(|v| v.abs() > 0.1));
     let log = client.diagnostics();

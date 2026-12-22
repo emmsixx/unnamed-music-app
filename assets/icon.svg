@@ -1,4 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#dc2626"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="26" font-weight="600" fill="#ffffff">UM</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="disc" x1=".1" y1=".27" x2=".87" y2=".77">
+      <stop stop-color="#16151c"/><stop offset=".29" stop-color="#393944"/>
+      <stop offset=".44" stop-color="#19191f"/><stop offset=".57" stop-color="#0f0f14"/>
+      <stop offset=".77" stop-color="#302f38"/><stop offset="1" stop-color="#101015"/>
+    </linearGradient>
+    <linearGradient id="sleeve" x1=".16" y1=".02" x2=".75" y2=".98">
+      <stop stop-color="#ff665b"/><stop offset=".56" stop-color="#fb344e"/><stop offset="1" stop-color="#cc1741"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="256" height="256" rx="56"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="url(#sleeve)"/>
+    <circle cx="128" cy="128" r="112" fill="url(#disc)"/>
+    <g transform="translate(128 128)" stroke="#bdb1d7" stroke-width="1.4" stroke-opacity=".24" fill="none">
+      <circle r="92"/><circle r="97"/><circle r="102"/><circle r="107"/>
+    </g>
+    <path d="M4 16v6m7-14v18m7-22v28m7-22v17m7-14v6" transform="translate(128 128) rotate(14) scale(4.85) translate(-18 -18)"
+          stroke="#fff5ee" stroke-width="4.8" stroke-linecap="round" fill="none"/>
+  </g>
 </svg>

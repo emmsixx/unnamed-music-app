@@ -30,25 +30,89 @@ private final class PCMOwner: @unchecked Sendable {
     }
 }
 
+// Confined to OutputController's serial queue. The render block captures
+// only PCMOwner and never calls back into this object.
+private final class NativeOutput: OutputDevice, @unchecked Sendable {
+    static let rate: UInt32 = 48_000
+    private let owner: PCMOwner
+    private lazy var device = AVAudioSession.sharedInstance()
+    private var engine: AVAudioEngine?
+    private var source: AVAudioSourceNode?
+    private var active = false
+
+    init(handle: UInt64) { owner = PCMOwner(handle) }
+
+    func start(whileWanted: () -> Bool) throws -> DeviceStatus {
+        try device.setCategory(.playback, mode: .default)
+        guard whileWanted() else { return .stopped }
+        try device.setActive(true)
+        active = true
+        guard whileWanted() else {
+            deactivate()
+            return .stopped
+        }
+        let engine = self.engine ?? AVAudioEngine()
+        self.engine = engine
+        if source == nil {
+            let format = AVAudioFormat(standardFormatWithSampleRate: Double(Self.rate), channels: 2)!
+            let node = owner.makeNode(format: format)
+            engine.attach(node)
+            engine.connect(node, to: engine.mainMixerNode, format: format)
+            source = node
+        }
+        engine.prepare()
+        guard whileWanted() else {
+            deactivate()
+            return .stopped
+        }
+        try engine.start()
+        return status(for: nil) ?? .stopped
+    }
+
+    func stop(_ reason: OutputStop) {
+        switch reason {
+        case .pause, .interruption:
+            if engine?.isRunning == true { engine?.pause() }
+            if reason == .interruption { active = false }
+        case .discard:
+            engine?.stop()
+            engine?.reset()
+        case .release, .mediaReset:
+            engine?.stop()
+            source = nil
+            engine = nil
+            if reason == .release { deactivate() }
+            active = false
+        }
+    }
+
+    private func deactivate() {
+        guard active else { return }
+        try? device.setActive(false, options: .notifyOthersOnDeactivation)
+        active = false
+    }
+
+    func status(for id: ObjectIdentifier?) -> DeviceStatus? {
+        if let id, engine.map(ObjectIdentifier.init) != id { return nil }
+        guard active, engine?.isRunning == true else { return .stopped }
+        return .running(route: device.outputLatency, graph: source?.outputPresentationLatency ?? 0)
+    }
+}
+
 @MainActor
 final class AudioHost: NSObject {
-    static let rate: UInt32 = 48_000
+    static let rate = NativeOutput.rate
     private let session: MusicSession
-    private let device = AVAudioSession.sharedInstance()
-    private let owner: PCMOwner
-    private var engine = AVAudioEngine()
-    private var source: AVAudioSourceNode?
-    private var interrupted = false
-    private var active = false
+    private let output: OutputController
     private var remotes: [(MPRemoteCommand, Any)] = []
     private var artworkPath: String?
     private var artwork: MPMediaItemArtwork?
     private var loadArtwork: Task<Void, Never>?
-    private var playingInfoRefresh: Task<Void, Never>?
+    private var playback: SystemPlayback?
 
     init(session: MusicSession, handle: UInt64) {
         self.session = session
-        owner = PCMOwner(handle)
+        output = OutputController(device: NativeOutput(handle: handle)) { session.send(action: $0) }
         super.init()
         registerCommands()
         observe(AVAudioSession.interruptionNotification, #selector(interruption(_:)))
@@ -66,15 +130,12 @@ final class AudioHost: NSObject {
         let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
         guard let raw, let kind = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         Task { @MainActor in
-            interrupted = kind == .began
-            if interrupted {
-                engine.pause()
-                active = false
-                session.send(action: .interrupted)
+            if kind == .began {
+                output.interruption()
             } else {
-                // Wait for an explicit play command after an interruption.
+                // An explicit Play can reactivate the session even if iOS
+                // never sent an end notification after suspending the app.
                 session.send(action: .interruptionEnded)
-                session.send(action: .outputReady)
             }
         }
     }
@@ -84,76 +145,41 @@ final class AudioHost: NSObject {
         guard let raw, let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         Task { @MainActor in
             if reason == .oldDeviceUnavailable {
-                engine.pause()
-                session.send(action: .headphonesDisconnected)
+                output.disconnected()
             }
-            session.send(action: .routeChanged)
-            if !device.currentRoute.outputs.isEmpty { session.send(action: .outputReady) }
+            output.routeChanged()
         }
     }
 
     @objc private nonisolated func configurationChanged(_ note: Notification) {
         guard let changed = note.object as? AVAudioEngine else { return }
-        Task { @MainActor in
-            guard changed === engine else { return }
-            session.send(action: .routeChanged)
-        }
+        let id = ObjectIdentifier(changed)
+        Task { @MainActor in output.routeChanged(for: id) }
     }
 
     @objc private nonisolated func resetAudio(_ note: Notification) {
         Task { @MainActor in
-            engine.stop()
-            source = nil
-            engine = AVAudioEngine()
-            active = false
-            session.send(action: .interrupted)
-            session.send(action: .outputReady)
+            output.mediaReset()
+            playback = nil
+            updateArtwork(nil)
+            for (command, _) in remotes { command.isEnabled = false }
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         }
-    }
-
-    private func start() throws {
-        try device.setCategory(.playback, mode: .default)
-        try device.setActive(true)
-        active = true
-        if source == nil {
-            let format = AVAudioFormat(standardFormatWithSampleRate: Double(Self.rate), channels: 2)!
-            let node = owner.makeNode(format: format)
-            engine.attach(node)
-            engine.connect(node, to: engine.mainMixerNode, format: format)
-            source = node
-        }
-        engine.prepare()
-        try engine.start()
-        session.send(action: .outputReady)
     }
 
     func apply(_ view: AppSnapshot) {
-        if view.playing && !engine.isRunning && !interrupted {
-            do { try start() } catch {
-                session.send(action: .outputError)
+        guard output.apply(view) else { return }
+        let next = SystemPlayback(view)
+        guard next != playback else { return }
+        if next?.duration != playback?.duration {
+            let seek = MPRemoteCommandCenter.shared().changePlaybackPositionCommand
+            for (command, _) in remotes {
+                command.isEnabled = command === seek ? ((next?.duration ?? 0) > 0) : next != nil
             }
-        } else if !view.playing && engine.isRunning {
-            engine.pause()
         }
-        if view.nowPlaying == nil && active {
-            try? device.setActive(false, options: .notifyOthersOnDeactivation)
-            active = false
-        }
-
-        for (command, _) in remotes { command.isEnabled = view.nowPlaying != nil }
-        updateArtwork(view.nowPlaying?.cover)
-        publish(view)
-        if view.playing && playingInfoRefresh == nil {
-            playingInfoRefresh = Task { [weak self] in
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(1)) } catch { break }
-                    self?.updateClock()
-                }
-            }
-        } else if !view.playing {
-            playingInfoRefresh?.cancel()
-            playingInfoRefresh = nil
-        }
+        playback = next
+        updateArtwork(next?.track.cover)
+        publish()
     }
 
     private func registerCommands() {
@@ -194,49 +220,36 @@ final class AudioHost: NSObject {
         loadArtwork = Task { [weak self] in
             let image = await AlbumImage.load(path)
             guard let self, let image, !Task.isCancelled, path == self.artworkPath else { return }
-            let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-            self.artwork = art
-            let center = MPNowPlayingInfoCenter.default()
-            var info = center.nowPlayingInfo
-            info?[MPMediaItemPropertyArtwork] = art
-            center.nowPlayingInfo = info
+            self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            // Reading and writing the old dictionary can rewind the system
+            // clock by the time it took to decode a late cover.
+            self.publish()
         }
     }
 
-    private func publish(_ state: AppSnapshot) {
+    private func publish() {
         let center = MPNowPlayingInfoCenter.default()
-        guard let track = state.nowPlaying else {
+        guard let playback else {
             center.nowPlayingInfo = nil
             return
         }
+        let track = playback.track
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
             MPMediaItemPropertyAlbumTitle: track.album,
-            MPMediaItemPropertyPlaybackDuration: Double(track.duration),
-            MPNowPlayingInfoPropertyDefaultPlaybackRate: state.multiplier,
-            MPNowPlayingInfoPropertyPlaybackRate: state.playing && !session.buffering()
-                ? state.multiplier : 0.0,
+            MPMediaItemPropertyPlaybackDuration: playback.duration,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: playback.multiplier,
+            MPNowPlayingInfoPropertyPlaybackRate: playback.rate,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: Double(session.positionMs()) / 1000,
         ]
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         center.nowPlayingInfo = info
     }
 
-    private func updateClock() {
-        let center = MPNowPlayingInfoCenter.default()
-        guard var info = center.nowPlayingInfo else { return }
-        let rate = info[MPNowPlayingInfoPropertyDefaultPlaybackRate] as? Double ?? 1.0
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(session.positionMs()) / 1000
-        info[MPNowPlayingInfoPropertyPlaybackRate] = session.buffering() ? 0.0 : rate
-        center.nowPlayingInfo = info
-    }
-
     deinit {
-        playingInfoRefresh?.cancel()
         loadArtwork?.cancel()
         for (command, token) in remotes { command.removeTarget(token) }
-        engine.stop()
         NotificationCenter.default.removeObserver(self)
     }
 }

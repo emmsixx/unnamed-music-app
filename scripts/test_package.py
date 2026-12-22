@@ -1,7 +1,9 @@
-"""Portable checks for the Feather archive. No signing certificate required."""
+"""Portable checks for release assets and the unsigned Feather archive."""
+import json
 import plistlib
 import runpy
 import stat
+import struct
 import tempfile
 import unittest
 import zipfile
@@ -10,7 +12,31 @@ from pathlib import Path
 
 package = runpy.run_path(str(Path(__file__).with_name("package-ipa.py")))["package"]
 build_number = runpy.run_path(str(Path(__file__).with_name("build_version.py")))["build_number"]
-project_plist = Path(__file__).resolve().parents[1] / "apps" / "ios" / "Info.plist"
+root = Path(__file__).resolve().parents[1]
+project_plist = root / "apps" / "ios" / "Info.plist"
+
+
+class AppIcons(unittest.TestCase):
+    def check_png(self, data, size, color_type):
+        self.assertEqual(data[:16], b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+        self.assertEqual(struct.unpack_from(">IIBB", data, 16), (size, size, 8, color_type))
+        self.assertEqual(data[-12:], b"\0\0\0\0IEND\xaeB\x60\x82")
+
+    def test_iphone_catalog_has_a_square_opaque_rgb_source(self):
+        folder = project_plist.parent / "Assets.xcassets" / "AppIcon.appiconset"
+        (entry,) = json.loads((folder / "Contents.json").read_text())["images"]
+        self.assertEqual(entry["platform"], "ios")
+        self.assertEqual(entry["size"], "1024x1024")
+        self.check_png((folder / entry["filename"]).read_bytes(), 1024, 2)
+
+    def test_desktop_icon_covers_taskbar_and_explorer_sizes(self):
+        data = (root / "assets" / "icon.ico").read_bytes()
+        sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
+        self.assertEqual(struct.unpack_from("<HHH", data), (0, 1, len(sizes)))
+        for i, size in enumerate(sizes):
+            width, height, length, offset = struct.unpack_from("<BB6xII", data, 6 + i * 16)
+            self.assertEqual((width or 256, height or 256), (size, size))
+            self.check_png(data[offset:offset + length], size, 6)
 
 
 class BuildNumbers(unittest.TestCase):

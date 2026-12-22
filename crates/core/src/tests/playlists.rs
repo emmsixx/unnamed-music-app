@@ -49,7 +49,7 @@ async fn visible_rows_share_artwork_and_ignore_stale_playlists() {
         .await;
     Mock::given(path("/rest/getCoverArt"))
         .and(query_param("id", "cover:168"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"\x89PNGfixture".to_vec()))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(PNG.to_vec()))
         .with_priority(1)
         .expect(1)
         .mount(&server)
@@ -63,37 +63,32 @@ async fn visible_rows_share_artwork_and_ignore_stale_playlists() {
     client.send(Command::OpenPlaylist("mix".into()));
     let list = wait(&client, |s| s.playlists.tracks.len() == 170).await;
     let rows = &list.playlists.tracks;
-    for index in [0, 1, 170, 169, 168, 169] {
-        client.request_track_artwork(rows, index);
-    }
+    let _visible = [0, 1, 170, 169, 168, 169].map(|i| client.request_track_artwork(rows, i));
     let ready = wait(&client, |s| s.artwork(Some("cover:168")).is_some()).await;
     assert!(Arc::ptr_eq(rows, &ready.playlists.tracks));
     assert!(list.art.is_empty());
     assert_eq!(ready.art.len(), 1);
-    assert_eq!(
-        std::fs::read(&ready.art["cover:168"]).unwrap(),
-        b"\x89PNGfixture"
-    );
-    client.request_track_artwork(rows, 168);
+    assert_eq!(std::fs::read(&ready.art["cover:168"]).unwrap(), PNG);
+    let _hit = client.request_track_artwork(rows, 168);
     client.checkpoint().await;
     assert_eq!(client.snapshot().revision, ready.revision);
 
     // An already cached file makes a stale request observable synchronously.
     let store = music_storage::Store::open(root.path(), &server.uri(), "key:fixture").unwrap();
-    let cached = store.save_art("cover:2", b"cached").unwrap();
-    client.send(Command::PlayPlaylist {
-        id: "mix".into(),
-        index: 0,
-    });
+    let cached = store.covers().save("cover:2", PNG).unwrap();
+    client.send(Command::PlayPlaylist(TrackRow::new(
+        &client.snapshot().playlists.tracks,
+        0,
+    )));
     client.send(Command::ClosePlaylist);
     let playing = wait(&client, |s| {
         s.playlists.selected.is_none() && s.queue.len() == 170
     })
     .await;
-    client.request_track_artwork(rows, 2);
+    let _stale = client.request_track_artwork(rows, 2);
     client.checkpoint().await;
     assert!(client.snapshot().artwork(Some("cover:2")).is_none());
-    client.request_track_artwork(&playing.queue, 2);
+    let _current = client.request_track_artwork(&playing.queue, 2);
     let from_disk = wait(&client, |s| s.artwork(Some("cover:2")).is_some()).await;
     assert_eq!(from_disk.art["cover:2"], cached.to_string_lossy());
     assert_eq!(from_disk.current, Some(0));
@@ -106,11 +101,11 @@ async fn visible_rows_share_artwork_and_ignore_stale_playlists() {
         ))
         .mount(&server)
         .await;
-    let cached = store.save_art("cover:3", b"search").unwrap();
+    let cached = store.covers().save("cover:3", PNG).unwrap();
     client.send(Command::Library("song".into()));
     let search = wait(&client, |s| s.results.len() == 1).await;
     assert!(!search.art.contains_key("cover:3"));
-    client.request_track_artwork(&search.results, 0);
+    let _search = client.request_track_artwork(&search.results, 0);
     let from_search = wait(&client, |s| s.art.contains_key("cover:3")).await;
     assert_eq!(from_search.art["cover:3"], cached.to_string_lossy());
 }
@@ -144,10 +139,10 @@ async fn playlist_playback_uses_occurrences_and_an_independent_queue() {
         .await;
     client.send(Command::OpenPlaylist("mix".into()));
     wait(&client, |s| s.playlists.tracks.len() == 3).await;
-    client.send(Command::PlayPlaylist {
-        id: "mix".into(),
-        index: 2,
-    });
+    client.send(Command::PlayPlaylist(TrackRow::new(
+        &client.snapshot().playlists.tracks,
+        2,
+    )));
     let playing = wait(&client, |s| s.playlists.current == Some(2)).await;
     assert_eq!(playing.current, Some(2));
     assert_eq!(playing.now_playing().unwrap().id, "1");
@@ -161,11 +156,18 @@ async fn playlist_playback_uses_occurrences_and_an_independent_queue() {
             id: "mix".into(),
             index: 2,
             track: "1".into(),
+            visible: playing.playlists.tracks.clone(),
         }));
     }
     let edited = wait(&client, |s| s.playlists.saved == 1).await;
     assert_eq!(edited.playlists.tracks.len(), 2);
-    assert_eq!(edited.playlists.items[0].song_count, 2);
+    assert!(
+        edited
+            .playlists
+            .items
+            .iter()
+            .any(|p| p.id == "mix" && p.song_count == 2)
+    );
     assert_eq!(edited.queue.len(), 3);
     assert_eq!(edited.current, Some(2));
     assert_eq!(edited.playlists.current, None);
@@ -181,11 +183,97 @@ async fn playlist_playback_uses_occurrences_and_an_independent_queue() {
 }
 
 #[tokio::test]
+async fn removing_an_earlier_duplicate_moves_the_marker_and_leaves_audio_and_queue_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let server = fixture(3).await;
+    let (client, mut out) = Client::start(root.path().into(), 48_000, false);
+    connect(&client, &server).await;
+    Mock::given(path("/rest/getPlaylist"))
+        .respond_with(songs(&["1", "1", "1"]))
+        .with_priority(1)
+        .up_to_n_times(2)
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(path("/rest/getPlaylist"))
+        .respond_with(songs(&["1", "1"]))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(path("/rest/updatePlaylist"))
+        .and(query_param("songIndexToRemove", "0"))
+        .respond_with(reply(json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client.send(Command::OpenPlaylist("mix".into()));
+    let before = wait(&client, |s| s.playlists.tracks.len() == 3).await;
+    client.send(Command::PlayPlaylist(TrackRow::new(
+        &client.snapshot().playlists.tracks,
+        1,
+    )));
+    let playing = wait(&client, |s| s.playlists.current == Some(1)).await;
+    listen(&client, &mut out, 4800).await;
+    let remove = || {
+        Command::EditPlaylist(PlaylistAction::Remove {
+            id: "mix".into(),
+            index: 0,
+            track: "1".into(),
+            visible: before.playlists.tracks.clone(),
+        })
+    };
+    client.send(remove());
+    let updated = wait(&client, |s| s.playlists.saved == 1).await;
+    assert_eq!(updated.playlists.current, Some(0));
+    assert_eq!(updated.current, Some(1));
+    assert!(Arc::ptr_eq(&playing.queue, &updated.queue));
+    assert_eq!(client.position_ms(), 100);
+    // Play and Enqueue can also arrive just after an earlier copy vanished.
+    let stale = TrackRow::new(&before.playlists.tracks, 1);
+    client.send(Command::PlayPlaylist(stale.clone()));
+    client.send(Command::Enqueue(stale));
+    client.checkpoint().await;
+    assert!(Arc::ptr_eq(&playing.queue, &client.snapshot().queue));
+    assert_eq!(playing.track_revision, client.snapshot().track_revision);
+    assert_eq!(client.position_ms(), 100);
+    // A still-open menu can point at the same ID and position in a different list.
+    client.send(remove());
+    let rejected = wait(&client, |s| s.playlists.error.is_some()).await;
+    assert!(
+        rejected
+            .playlists
+            .error
+            .as_ref()
+            .unwrap()
+            .contains("changed")
+    );
+    assert_eq!(rejected.playlists.saved, 1);
+    listen(&client, &mut out, 4800).await;
+    assert_eq!(client.position_ms(), 200);
+    client.send(Command::ClosePlaylist);
+    client.send(Command::OpenPlaylist("mix".into()));
+    let reopened = wait(&client, |s| {
+        s.playlists.error.is_none() && s.playlists.current == Some(0)
+    })
+    .await;
+    assert!(Arc::ptr_eq(&updated.queue, &reopened.queue));
+    server.verify().await;
+}
+
+#[tokio::test]
 async fn empty_playlist_then_add_from_album_and_refresh() {
     let root = tempfile::tempdir().unwrap();
     let server = fixture(3).await;
     let (client, _out) = Client::start(root.path().into(), 48000, false);
     connect(&client, &server).await;
+    let ids = |s: &Snapshot| {
+        s.playlists
+            .items
+            .iter()
+            .map(|p| p.id.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&client.snapshot()), ["other", "mix"]);
     let empty = json!({"id":"new","name":"New playlist","songCount":0});
     Mock::given(path("/rest/createPlaylist"))
         .and(query_param("name", "New playlist"))
@@ -216,7 +304,26 @@ async fn empty_playlist_then_add_from_album_and_refresh() {
         track: None,
     }));
     let added = wait(&client, |s| s.playlists.saved == 1).await;
-    assert_eq!(added.playlists.items.len(), 3);
+    assert_eq!(ids(&added), ["new", "other", "mix"]);
+    // Navidrome is free to return playlists in creation order.
+    Mock::given(path("/rest/getPlaylists"))
+        .respond_with(reply(json!({"playlists":{"playlist":[
+            {"id":"mix","name":"Playlist title","songCount":3},
+            {"id":"other","name":"Other","readonly":true},empty
+        ]}})))
+        .with_priority(1)
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    client.send(Command::RefreshPlaylists);
+    client.checkpoint().await;
+    let refreshed = wait(&client, |s| !s.playlists.loading).await;
+    assert_eq!(ids(&refreshed), ids(&added));
+    assert!(Arc::ptr_eq(
+        &added.playlists.items,
+        &refreshed.playlists.items
+    ));
     client.send(Command::Album("album".into()));
     wait(&client, |s| s.tracks.len() == 2).await;
     client.send(Command::EditPlaylist(PlaylistAction::Add {
@@ -267,6 +374,7 @@ async fn stale_removal_refreshes_the_visible_songs_without_writing() {
         id: "mix".into(),
         index: 0,
         track: "1".into(),
+        visible: client.snapshot().playlists.tracks.clone(),
     }));
     let state = wait(&client, |s| {
         s.playlists.error.is_some() && !s.playlists.loading

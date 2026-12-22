@@ -133,7 +133,7 @@ On **iPhone**, order tabs Library, Playlists, Discover, Requests, Settings. Keep
 
 ## Elevation & Depth
 
-Covers and song rows sit directly on the desktop surface without shadows. A 1px line marks the player’s top edge. Leave dialogs and popovers to platform controls. SwiftUI uses regular material behind the mini-player and error notice.
+Grid covers and song rows sit directly on the desktop surface. In album detail, a soft shadow separates the sleeve from the record behind it. Show 39% of the sleeve width as exposed vinyl. Hold the sleeve and record in place while the image loads. A 1px line marks the player’s top edge. Leave dialogs and popovers to platform controls. SwiftUI uses regular material behind the mini-player and error notice.
 
 ## Shapes
 
@@ -141,19 +141,33 @@ Crop artwork to fill its square. Clamp desktop corner radii to 5–12px at 6.5% 
 
 Desktop controls start at 8px corners. Use 9px for rows and sign-in fields, 12px for search and a capsule for collection Play. Keep the main Play control circular.
 
+### Illustrated assets
+
+The original app icon pairs an ivory waveform with a charcoal record in a coral sleeve. Edit the vector in `assets/icon.svg`. Run `scripts/render-icons.sh` to rasterize each Windows size directly into `assets/icon.ico` and the opaque 1024px square in the iOS AppIcon asset. Leave masking to iOS. The desktop illustrations in `apps/desktop/assets` are local vectors. A 112px record with a 40px coral symbol at its center accompanies empty lists.
+
 ## Components
 
 ### Sign-in and navigation
 
-**Sign-in** gives the red sleeve 46% of the window and centers a scrollable form up to 384px wide in the rest. Lead with Server address. Check the selected desktop method and use a segmented picker on iPhone. Mask the secret and clear it on method changes. Disable Connect while connecting.
+**Sign-in** gives the red sleeve 46% of the window and centers a scrollable form up to 384px wide in the rest. Lead with Server address on first use. After a failed restore, put Retry saved sign-in and Sign out above the empty fields. Keep saved credentials out of the form. Check the selected desktop method and use a segmented picker on iPhone. Mask the secret and clear it on method changes. Focus the first missing field on submit. Disable Connect while connecting. Disabled desktop primary actions use muted text, a line border and the hover surface.
 
-**Navigation** puts Playlists and Queue directly after Library on desktop, with Settings and Diagnostics at the bottom. Use a coral outline for keyboard focus. Submit search with Enter or Search. Clearing the query restores Recently added.
+**Request history** shows a Retry notice on both Discover and Requests when local records are unavailable. Keep the search results and links to albums in the library. Hide submission actions and the empty history message until the history loads.
+
+**Saved connections** can be retried from the screen where the listener needs them. Show Retry Lidarr in Discover and Requests during a failed restore. Keep the library usable. Confirm credential removal, using pale pink on burgundy for the destructive desktop action.
+
+**Navigation** puts Playlists and Queue directly after Library on desktop, with Settings and Diagnostics at the bottom. Use a coral outline for keyboard focus. Ctrl+F or Cmd+F focuses the current search or filter. Submit search with Enter or Search. Clearing the query restores Recently added. Escape cancels a drag or closes the innermost active control before navigating back.
+
+Use arrow keys to browse album covers, songs, playlists, Discover results and Requests. Home and End reach the first and last available items. Tab still reaches each song action. Return focus to the originating row when leaving a collection or the playlist chooser. Keep the active entry visible on shuffle. During ordinary playback, let the listener scroll away without pulling the queue back.
+
+**Diagnostics** keeps refresh beside the heading, search at the right and the event count beside Copy log. Show the newest events first. Use a right-aligned value with units and a muted monospaced UTC timestamp. At 780px of desktop content width, give the service its own column. Below that width, put it beneath the event name. On iPhone, keep the event name and value above the service and UTC timestamp. Stack each pair independently when space runs out. Filtering changes the visible rows. Copy and Share keep the complete log.
 
 ### Albums, songs and playlists
 
-**Album tiles** turn the title coral on hover and add a filled background on keyboard focus. Truncate each caption line separately and offer the full text in a tooltip. Mark the current album with a waveform at the lower left.
+**Search results** keep separate album and song counts. A trailing + marks a full page that may have more results. Center Load more below the last row. Keep a failed page’s Retry control there. After keyboard activation, focus the first new row and leave the other list in place.
 
-**Desktop songs** use 50px rows on albums, replacing the track number with a waveform for the current song. In search, playlists and the queue, use 62px rows and overlay the waveform on a darkened 42px cover. Keep the duration and actions separate from the title. Playlist summaries use 56px covers in 78px rows.
+**Album tiles** turn the title coral on hover and add a filled background on keyboard focus. Inset the caption by 6px on both sides and below the artist. Truncate each line separately and offer the full text in a tooltip. Mark the current album with a waveform at the lower left.
+
+**Desktop songs** use 50px rows on albums, replacing the track number with a waveform for the current song. Reserve 52px for the disc and track on multi-disc albums (1–01). In search, playlists and the queue, use 62px rows and overlay the waveform on a darkened 42px cover. Give the duration 52px and each action 32px, separate from the title. Playlist summaries use 56px covers in 78px rows.
 
 **iPhone collections** center the cover, title and metadata above a compact red Play capsule. Keep the symbol and label centered together. Allow up to 262pt for album art and 186pt for playlist art. Show the playlist song count. Give song play targets at least 44pt of height. Keep album track numbers and use 48pt covers in search, playlists and the queue. Overlay the current waveform to preserve title alignment.
 
@@ -163,17 +177,19 @@ Desktop controls start at 8px corners. Use 9px for rows and sign-in fields, 12px
 
 **Desktop player** centers a 44px Play or Pause circle above seek. Each side takes 21.3% of the window, clamped to 200–274px. Cap the center at 700px. With no song, dim transport and disable seek while keeping speed and volume available.
 
-**Sliders** use 4px rails inside 24px targets, with a 10px white thumb and a coral keyboard focus ring. Stack presets, speed and app volume at right. Give each value 51px. Pair the 0–100% volume slider with a speaker that changes to Unmute at zero.
+**Sliders** use 4px rails inside 24px targets, with a 10px white thumb and a coral keyboard focus ring. Extend each hit target 6px beyond both ends of the rail so the full thumb accepts clicks at the limits. Stack presets, speed and app volume at right. Give each value 51px. Pair the 0–100% volume slider with a speaker that changes to Unmute at zero.
 
 The **iPhone mini-player** shows the current song with a 44pt cover. Tap the artwork or song text to open the player. Swipe left for the next track or right for the previous track, even midway through a song. Change at most one track on release. Let the artwork and text follow the drag unless Reduce Motion is on. Keep Play or Pause and Next stationary and separately tappable. Offer Previous track and Next track as VoiceOver actions.
 
-**iPhone player sheet** shows artwork up to 300pt wide, seek, transport, speed and queue. Give transport buttons at least 44 × 44pt and tint active modes. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release.
+**iPhone player sheet** shows artwork up to 300pt wide, seek, transport, speed and queue. In landscape at 520pt wide or more, position the artwork beside the controls. Stack them at accessibility text sizes and in portrait. Give transport buttons at least 44 × 44pt and tint active modes. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release. Discard the preview if the track changes.
 
 **Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. Select HT at 0.75×, 1× at 1.00× and DT at 1.50×. Show two decimals in the full player. The mini-player shows speed only away from 1.00×.
 
 ### Requests
 
-**Requests** name one album and artist before confirmation. Distinguish Searching, Downloading, Importing and Waiting for Navidrome. Offer Retry when attention is needed and Open album when Navidrome resolves the album.
+**Requests** name one album and artist before confirmation. Distinguish Searching, Waiting for release, Downloading, Importing and Waiting for Navidrome. Use the clock for a monitored album awaiting a release. Offer Retry when attention is needed and Open album when Navidrome resolves the album.
+
+Desktop results and requests use a 52px cover in a 78px row. Allow 122px for a row with recovery advice. Give each row one focus target. Highlight the title on slate when the row has focus. Focus the bordered Request album or Retry button directly when available.
 
 ## Do's and Don'ts
 

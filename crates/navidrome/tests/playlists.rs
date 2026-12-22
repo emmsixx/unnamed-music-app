@@ -1,4 +1,4 @@
-use music_navidrome::{Credentials, Navidrome, PlaylistEdit, PlaylistError, Track};
+use music_navidrome::{Credentials, Navidrome, PlaylistEdit, PlaylistError, Track, TrackInfo};
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::*};
 
@@ -143,9 +143,11 @@ async fn remove_targets_the_chosen_occurrence_even_when_ids_repeat() {
         .expect(1)
         .mount(&server)
         .await;
-    let visible = ["ab", "c", "ab"].map(|id| Track {
-        id: id.into(),
-        ..Track::default()
+    let visible = ["ab", "c", "ab"].map(|id| {
+        Track::new(TrackInfo {
+            id: id.into(),
+            ..TrackInfo::default()
+        })
     });
     let saved = nav
         .edit_playlist(
@@ -185,9 +187,11 @@ async fn no_write_on_stale_order_readonly_or_bad_entries() {
         .expect(0)
         .mount(&server)
         .await;
-    let visible = ["a", "b", "a"].map(|id| Track {
-        id: id.into(),
-        ..Track::default()
+    let visible = ["a", "b", "a"].map(|id| {
+        Track::new(TrackInfo {
+            id: id.into(),
+            ..TrackInfo::default()
+        })
     });
     for expected in [
         PlaylistError::Changed,
@@ -283,4 +287,70 @@ async fn legacy_owner_checks_and_existing_names_prevent_unintended_writes() {
         nav.create_playlist(" Night ", Some("a")).await.unwrap_err(),
         PlaylistError::NameTaken
     );
+}
+
+#[tokio::test]
+async fn malformed_counts_permissions_and_positional_rows_never_authorize_a_write() {
+    let server = MockServer::start().await;
+    let nav = connect(&server).await;
+    let invalid = [
+        json!({"id":"p","name":"Not a list","entry":[["a"]]}),
+        json!({"id":"p","name":"Uncertain count","songCount":null}),
+        json!({"id":"p","name":"Uncertain permission","readonly":null}),
+        json!({"id":"p","name":"Conflicting permission","readonly":false,"readOnly":true}),
+        json!({"id":"p","name":"Wrong shape","entry":{}}),
+    ];
+    for (index, list) in invalid.iter().enumerate() {
+        Mock::given(path("/prefix/rest/getPlaylist"))
+            .respond_with(ok(json!({"playlist":list})))
+            .with_priority(index as u8 + 1)
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(path("/prefix/rest/updatePlaylist"))
+        .respond_with(ok(json!({})))
+        .expect(0)
+        .mount(&server)
+        .await;
+    for _ in invalid {
+        assert_eq!(
+            nav.edit_playlist("p", PlaylistEdit::Append("b"))
+                .await
+                .unwrap_err(),
+            PlaylistError::Http(music_http::Error::Response)
+        );
+    }
+}
+
+#[tokio::test]
+async fn direct_decode_keeps_occurrences_when_a_large_playlist_omits_its_count() {
+    let server = MockServer::start().await;
+    let nav = connect(&server).await;
+    let entries: Vec<_> = (0..2_000)
+        .map(|index| {
+            json!({
+                "id": format!("t{}", index % 29),
+                "title": format!("楽曲 {index}"),
+                "artist": "Pia",
+                "contributors": [{"role":"performer", "artist": {"id":"unused"}}],
+                "replayGain":{"trackGain": -8.0, "trackPeak": 0.94}
+            })
+        })
+        .collect();
+    Mock::given(path("/prefix/rest/getPlaylist"))
+        .respond_with(ok(json!({"playlist":{
+            "id":"p", "name":"Library", "readOnly":true, "entry":entries
+        }})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let data = nav.playlist("p").await.unwrap();
+    assert_eq!(data.tracks.len(), 2_000);
+    assert_eq!(data.info.song_count, 2_000);
+    assert!(data.info.readonly);
+    assert_eq!(data.tracks[0].id, data.tracks[29].id);
+    assert_eq!(data.tracks[29].title, "楽曲 29");
+    assert_eq!(data.tracks.last().unwrap().title, "楽曲 1999");
 }

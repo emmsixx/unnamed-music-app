@@ -1,10 +1,20 @@
 //! Lidarr API v1. Keep album mutations here and narrow their scope even when
 //! the server's default artist monitoring policy is "all".
+mod artist;
+mod status;
+mod submission;
+
+use artist::ArtistRequests;
 use music_http::{self as http, Error as HttpError};
 use reqwest::{Method, RequestBuilder, header::HeaderValue};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+pub use status::StatusCheck;
+use std::sync::Arc;
 use url::Url;
+
+/// Keep status reads bounded even when the user has a long request history.
+pub const STATUS_BATCH: usize = 4;
 
 #[derive(Debug, Clone, Copy, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
@@ -22,6 +32,8 @@ pub enum Error {
     Lookup,
     #[error("The request could not be confirmed. Check Lidarr before retrying.")]
     Unconfirmed,
+    #[error("Lidarr is still setting up the artist. Check again after its scan finishes.")]
+    ArtistScan,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +50,7 @@ pub struct Candidate {
 pub enum Stage {
     Requesting,
     Searching,
+    Monitoring,
     Downloading,
     Importing,
     Indexing,
@@ -50,6 +63,7 @@ impl Stage {
         match self {
             Self::Requesting => "Requesting",
             Self::Searching => "Searching",
+            Self::Monitoring => "Waiting for release",
             Self::Downloading => "Downloading",
             Self::Importing => "Importing",
             Self::Indexing => "Waiting for Navidrome",
@@ -59,7 +73,7 @@ impl Stage {
     }
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Root {
     path: String,
@@ -69,24 +83,36 @@ struct Root {
 
 #[derive(Clone)]
 pub struct Lidarr {
+    session: Arc<Session>,
+}
+
+// Acquisition, lookups and status polling must agree on the same root and
+// share the same per-artist write lock for the lifetime of this connection.
+struct Session {
     base: Url,
     key: HeaderValue,
     client: reqwest::Client,
     root: Root,
+    artist_requests: ArtistRequests,
 }
 
 fn candidate(album: &Value) -> Option<Candidate> {
     let artist = &album["artist"];
     let group = album["foreignAlbumId"].as_str()?.to_owned();
     let artist_id = artist["foreignArtistId"].as_str()?.to_owned();
-    if group.is_empty() || artist_id.is_empty() {
+    let title = album["title"].as_str()?;
+    let name = artist["artistName"].as_str()?;
+    if [group.as_str(), artist_id.as_str(), title, name]
+        .iter()
+        .any(|s| s.trim().is_empty())
+    {
         return None;
     }
     Some(Candidate {
         group,
         artist_id,
-        title: album["title"].as_str()?.to_owned(),
-        artist: artist["artistName"].as_str()?.to_owned(),
+        title: title.to_owned(),
+        artist: name.to_owned(),
         year: album["releaseDate"]
             .as_str()
             .and_then(|s| s.get(..4))
@@ -106,11 +132,106 @@ fn editions(album: &Value) -> Vec<String> {
         .collect()
 }
 
-fn has_files(album: &Value) -> bool {
-    album["statistics"]["trackFileCount"]
-        .as_u64()
-        .unwrap_or_default()
-        > 0
+/// Only an empty response to an ID filter proves absence. Older servers
+/// can include other rows, but they must still identify one exact match.
+fn filtered_row(rows: Vec<Value>, key: &str, id: &str) -> Result<Option<Value>, Error> {
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let mut matches = rows.into_iter().filter(|row| row[key] == id);
+    let row = matches.next().ok_or(Error::Unconfirmed)?;
+    if matches.next().is_some() {
+        return Err(Error::Unconfirmed);
+    }
+    Ok(Some(row))
+}
+
+#[derive(Clone, Copy)]
+struct PendingAlbum {
+    id: u64,
+    partial: bool,
+    monitored: bool,
+}
+
+impl PendingAlbum {
+    /// A complete album can advance to the Navidrome check without a queue
+    /// read. An unmonitored album can have a trackCount equal to just the
+    /// files on disk, so prefer the full release's totalTrackCount.
+    fn from_album(album: &Value, item: &Candidate) -> Result<Option<Self>, Error> {
+        if album["artist"]["foreignArtistId"]
+            .as_str()
+            .is_some_and(|artist| !artist.is_empty() && artist != item.artist_id)
+        {
+            return Err(Error::Lookup);
+        }
+        let id = album["id"]
+            .as_u64()
+            .filter(|id| *id > 0)
+            .ok_or(Error::Lookup)?;
+        let stats = &album["statistics"];
+        if !stats.is_null() && !stats.is_object() {
+            return Err(HttpError::Response.into());
+        }
+        let count = |key: &str| match &stats[key] {
+            Value::Null => Ok(0),
+            n => n.as_u64().ok_or(HttpError::Response),
+        };
+        let files = count("trackFileCount")?;
+        let expected = match count("totalTrackCount")? {
+            0 => count("trackCount")?,
+            total => total,
+        };
+        if files > 0 && files >= expected {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            id,
+            partial: files > 0,
+            monitored: album["monitored"] == true && album["artist"]["monitored"] != false,
+        }))
+    }
+
+    fn queue_stage(self, queue: &[Value]) -> Option<Stage> {
+        let row = queue.iter().find(|row| {
+            row["albumId"]
+                .as_u64()
+                .or_else(|| row["album"]["id"].as_u64())
+                == Some(self.id)
+        });
+        let Some(row) = row else {
+            // A partial import with no active work needs inspection. Don't
+            // submit another search or present the first track as a full album.
+            return self.partial.then_some(Stage::Attention);
+        };
+        let state = row["trackedDownloadState"].as_str().unwrap_or_default();
+        Some(
+            if row["trackedDownloadStatus"] == "error"
+                || row["status"] == "failed"
+                || matches!(
+                    state,
+                    "failed"
+                        | "downloadFailed"
+                        | "downloadFailedPending"
+                        | "importBlocked"
+                        | "importFailed"
+                        | "ignored"
+                )
+            {
+                Stage::Attention
+            } else if state == "imported" {
+                if self.partial {
+                    Stage::Attention
+                } else {
+                    Stage::Indexing
+                }
+            } else if matches!(state, "importing" | "importPending") || row["status"] == "completed"
+            {
+                Stage::Importing
+            } else {
+                Stage::Downloading
+            },
+        )
+    }
 }
 
 impl Lidarr {
@@ -141,18 +262,22 @@ impl Lidarr {
             return Err(Error::Profiles);
         }
         Ok(Self {
-            base,
-            key,
-            client,
-            root,
+            session: Arc::new(Session {
+                base,
+                key,
+                client,
+                root,
+                artist_requests: ArtistRequests::default(),
+            }),
         })
     }
 
     fn endpoint(&self, method: Method, name: &str) -> RequestBuilder {
-        let url = self.base.join(name).expect("constant API endpoint");
-        self.client
+        let url = self.session.base.join(name).expect("constant API endpoint");
+        self.session
+            .client
             .request(method, url)
-            .header("X-Api-Key", self.key.clone())
+            .header("X-Api-Key", self.session.key.clone())
     }
 
     async fn lookup_raw(&self, term: &str) -> Result<Vec<Value>, Error> {
@@ -179,140 +304,65 @@ impl Lidarr {
                 .query(&[("foreignAlbumId", group)]),
         )
         .await?;
-        Ok(albums.into_iter().find(|a| a["foreignAlbumId"] == group))
+        filtered_row(albums, "foreignAlbumId", group)
     }
 
-    async fn queue(&self, id: u64) -> Result<Option<Stage>, Error> {
-        let queue: Vec<Value> = http::json(
-            self.endpoint(Method::GET, "queue/details")
-                .query(&[("albumIds", id)]),
-        )
-        .await?;
-        Ok(queue
-            .iter()
-            .find(|row| row["albumId"] == id || row["album"]["id"] == id)
-            .map(|item| {
-                let state = item["trackedDownloadState"].as_str().unwrap_or_default();
-                if item["trackedDownloadStatus"] == "error"
-                    || matches!(state, "failed" | "importBlocked" | "importFailed")
-                {
-                    Stage::Attention
-                } else if matches!(state, "importing" | "importPending" | "imported")
-                    || item["status"] == "completed"
-                {
-                    Stage::Importing
-                } else {
-                    Stage::Downloading
-                }
-            }))
+    async fn queue(&self, ids: &[u64]) -> Result<Vec<Value>, Error> {
+        // With no IDs Lidarr returns the entire queue.
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut request = self
+            .endpoint(Method::GET, "queue/details")
+            .query(&[("includeAlbum", false)]);
+        for id in ids {
+            request = request.query(&[("albumIds", id)]);
+        }
+        Ok(http::json(request).await?)
     }
 
-    /// Reconcile before every user-initiated write, including a retry after a timeout.
-    /// A network failure after POST never causes an automatic second POST.
-    pub async fn request(&self, item: &Candidate) -> Result<Stage, Error> {
-        if let Some(album) = self.existing(&item.group).await? {
-            let id = album["id"]
-                .as_u64()
-                .filter(|i| *i > 0)
-                .ok_or(Error::Lookup)?;
-            if has_files(&album) {
-                return Ok(Stage::Indexing);
-            }
-            if let Some(stage) = self.queue(id).await? {
-                return Ok(stage);
-            }
-            if album["monitored"] != true {
-                http::bytes(
-                    self.endpoint(Method::PUT, "album/monitor")
-                        .json(&json!({"albumIds":[id],"monitored":true})),
-                    4 * 1024 * 1024,
-                )
-                .await?;
-            }
-            http::bytes(
-                self.endpoint(Method::POST, "command")
-                    .json(&json!({"name":"AlbumSearch","albumIds":[id]})),
-                1024 * 1024,
-            )
-            .await
-            .map_err(|_| Error::Unconfirmed)?;
-            return Ok(Stage::Searching);
-        }
-
-        // Preserve metadata from the exact lookup. Never trust a fuzzy first hit.
-        let mut album = self
-            .lookup_raw(&format!("lidarr:{}", item.group))
-            .await?
-            .into_iter()
-            .find(|a| {
-                a["foreignAlbumId"] == item.group
-                    && a["artist"]["foreignArtistId"] == item.artist_id
-            })
-            .ok_or(Error::Lookup)?;
-        let artists: Vec<Value> = http::json(
-            self.endpoint(Method::GET, "artist")
-                .query(&[("mbId", &item.artist_id)]),
-        )
-        .await?;
-        if let Some(existing) = artists
-            .into_iter()
-            .find(|a| a["foreignArtistId"] == item.artist_id)
-        {
-            album["artist"] = existing;
-        } else {
-            let artist = &mut album["artist"];
-            artist["id"] = json!(0);
-            artist["path"] = Value::Null;
-            artist["qualityProfileId"] = json!(self.root.default_quality_profile_id);
-            artist["metadataProfileId"] = json!(self.root.default_metadata_profile_id);
-            artist["rootFolderPath"] = json!(self.root.path);
-            artist["monitored"] = json!(true);
-            artist["monitorNewItems"] = json!("none");
-            artist["addOptions"] = json!({
-                "monitor":"unknown", "albumsToMonitor":[item.group],
-                "monitored":true, "searchForMissingAlbums":false
-            });
-        }
-        album["monitored"] = json!(true);
-        album["anyReleaseOk"] = json!(true);
-        album["addOptions"] = json!({"addType":"manual", "searchForNewAlbum":true});
-        let result = http::bytes(
-            self.endpoint(Method::POST, "album").json(&album),
-            4 * 1024 * 1024,
-        )
-        .await;
-        if result.is_err() && !matches!(self.existing(&item.group).await, Ok(Some(_))) {
-            return Err(Error::Unconfirmed);
-        }
-        Ok(Stage::Searching)
-    }
-
-    pub async fn status(&self, item: &mut Candidate) -> Result<Stage, Error> {
+    async fn pending_album(&self, item: &mut Candidate) -> Result<Option<PendingAlbum>, Error> {
         let Some(album) = self.existing(&item.group).await? else {
             return Err(Error::Unconfirmed);
         };
+        let pending = PendingAlbum::from_album(&album, item)?;
         let ids = editions(&album);
         if !ids.is_empty() {
             item.editions = ids;
         }
-        let id = album["id"].as_u64().ok_or(Error::Lookup)?;
-        if has_files(&album) {
-            return Ok(Stage::Indexing);
-        }
-        if let Some(state) = self.queue(id).await? {
-            return Ok(state);
-        }
+        Ok(pending)
+    }
+
+    async fn history(&self, id: u64) -> Result<Option<Stage>, Error> {
         let history: Value = http::json(
             self.endpoint(Method::GET, "history")
                 .query(&[("albumId", id), ("pageSize", 1), ("page", 1)])
                 .query(&[("sortKey", "date"), ("sortDirection", "descending")]),
         )
         .await?;
-        Ok(match history["records"][0]["eventType"].as_str() {
-            Some("downloadFailed") => Stage::Attention,
-            Some("downloadFolderImported") => Stage::Indexing,
+        let records = history["records"].as_array().ok_or(HttpError::Response)?;
+        let Some(record) = records.first() else {
+            return Ok(None);
+        };
+        if record["albumId"].as_u64().is_some_and(|value| value != id) {
+            return Err(HttpError::Response.into());
+        }
+        Ok(Some(match record["eventType"].as_str() {
+            Some(
+                "downloadFailed" | "downloadIgnored" | "albumImportIncomplete" | "trackFileDeleted",
+            ) => Stage::Attention,
+            Some("trackFileImported") => Stage::Importing,
+            Some("downloadImported" | "downloadFolderImported") => Stage::Indexing,
             Some("grabbed") => Stage::Downloading,
-            _ => Stage::Searching,
-        })
+            _ => return Ok(None),
+        }))
+    }
+
+    pub async fn statuses(&self, items: &mut [Candidate]) -> Vec<Result<Stage, Error>> {
+        self.status_check().statuses(items).await
+    }
+
+    pub async fn status(&self, item: &mut Candidate) -> Result<Stage, Error> {
+        self.statuses(std::slice::from_mut(item)).await[0]
     }
 }

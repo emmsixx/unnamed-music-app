@@ -18,7 +18,7 @@ targets:
     sources:
       - path: Music
       - path: Generated/music_ffi.swift
-      - path: Generated/Assets.xcassets
+      - path: Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.unnamedmusic.player

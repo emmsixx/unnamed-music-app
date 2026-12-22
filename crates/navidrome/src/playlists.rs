@@ -1,19 +1,17 @@
-use super::{Credentials, Navidrome, Track};
+use super::{
+    Credentials, Navidrome, Track,
+    response::{List, Response, Rows},
+};
 use music_http::Error;
-use serde::Deserialize;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Playlist {
     pub id: String,
     pub name: String,
     pub owner: Option<String>,
     pub cover_art: Option<String>,
-    #[serde(default)]
     pub song_count: u32,
-    #[serde(default)]
     pub duration: u32,
-    #[serde(default, alias = "readOnly")]
     pub readonly: bool,
 }
 
@@ -56,60 +54,46 @@ pub enum PlaylistError {
 }
 
 impl Navidrome {
-    fn playlist_info(&self, value: serde_json::Value) -> Result<Playlist, Error> {
-        let declared_access = value
-            .get("readonly")
-            .or_else(|| value.get("readOnly"))
-            .is_some();
-        let mut info: Playlist = serde_json::from_value(value).map_err(|_| Error::Response)?;
-        if info.id.is_empty() {
+    fn playlist_info<E>(&self, list: List<E>, actual: usize) -> Result<Playlist, Error> {
+        if list.id.is_empty() {
             return Err(Error::Response);
         }
         // Older servers can omit the OpenSubsonic readonly flag. API-key
         // sessions need no extra user lookup or administrator privileges.
-        if !declared_access
-            && let Credentials::Password { username, .. } = &self.credentials
-            && let Some(owner) = &info.owner
-            && !owner.is_empty()
-            && !owner.eq_ignore_ascii_case(username)
-        {
-            info.readonly = true;
-        }
-        Ok(info)
+        let readonly = list.readonly.unwrap_or_else(|| {
+            matches!((&self.session.credentials, &list.owner),
+                (Credentials::Password { username, .. }, Some(owner))
+                if !owner.is_empty() && !owner.eq_ignore_ascii_case(username))
+        });
+        Ok(Playlist {
+            id: list.id,
+            name: list.name,
+            owner: list.owner,
+            cover_art: list.cover_art,
+            duration: list.duration,
+            song_count: list
+                .song_count
+                .unwrap_or(u32::try_from(actual).map_err(|_| Error::TooLarge)?),
+            readonly,
+        })
     }
 
     pub async fn playlists(&self) -> Result<Vec<Playlist>, Error> {
-        let mut data = self.call("getPlaylists", &[]).await?;
-        if !data["playlists"].is_object() {
-            return Err(Error::Response);
-        }
-        match data["playlists"]["playlist"].take() {
-            serde_json::Value::Null => Ok(vec![]),
-            serde_json::Value::Array(items) => {
-                items.into_iter().map(|v| self.playlist_info(v)).collect()
-            }
-            _ => Err(Error::Response),
-        }
+        let data = self.call("getPlaylists", &[]).await?;
+        Rows::or_empty(data.playlists.ok_or(Error::Response)?.playlist)
+            .into_iter()
+            .map(|list| self.playlist_info(list, 0))
+            .collect()
     }
 
-    fn playlist_contents(&self, mut data: serde_json::Value) -> Result<PlaylistContents, Error> {
-        let mut playlist = data["playlist"].take();
-        if !playlist.is_object() {
-            return Err(Error::Response);
-        }
-        let tracks: Vec<Track> = match playlist["entry"].take() {
-            serde_json::Value::Null => vec![],
-            entries => serde_json::from_value(entries).map_err(|_| Error::Response)?,
-        };
+    fn playlist_contents(&self, data: Response) -> Result<PlaylistContents, Error> {
+        let mut list = data.playlist.ok_or(Error::Response)?;
+        let tracks = Rows::or_empty(list.entry.take());
         // Dropping malformed entries would shift every later removal index.
         if tracks.iter().any(|track| track.id.is_empty()) {
             return Err(Error::Response);
         }
-        let has_count = playlist.get("songCount").is_some();
-        let mut info = self.playlist_info(playlist)?;
-        if !has_count {
-            info.song_count = u32::try_from(tracks.len()).map_err(|_| Error::TooLarge)?;
-        }
+        let info = self.playlist_info(list, tracks.len())?;
         Ok(PlaylistContents { info, tracks })
     }
 

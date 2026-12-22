@@ -1,6 +1,8 @@
+mod mp3;
+
 use super::*;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
     sync::oneshot,
 };
@@ -80,11 +82,165 @@ async fn play_fixture(client: &Client, server: String, speed: u16) {
         server,
         credentials: Credentials::ApiKey("test".into()),
     }));
-    wait(client, |s| !s.albums.is_empty()).await;
-    client.send(Command::Album("record".into()));
+    let view = wait(client, |s| !s.albums.is_empty()).await;
+    client.send(Command::Album(view.albums[0].id.clone()));
     wait(client, |s| !s.tracks.is_empty()).await;
     client.send(Command::Speed(speed));
-    client.send(Command::PlayTrack("song".into()));
+    client.send(Command::PlayTrack(TrackRow::new(
+        &client.snapshot().tracks,
+        0,
+    )));
+    client.send(Command::Device(DeviceEvent::OutputReady));
+}
+
+#[tokio::test]
+async fn fast_lossless_opening_keeps_the_first_burst_until_the_next_arrives() {
+    let root = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let socket = tokio::spawn(async move { next_stream(&listener, 3).await.0 });
+    let (client, mut out) = Client::start(root.path().into(), 48_000, false);
+    play_fixture(&client, server, MAX).await;
+    let mut socket = socket.await.unwrap();
+    // 3 seconds of 48 kHz stereo. Each channel is a 440 Hz tone.
+    let mut audio = wave(220, 6);
+    audio[22..24].copy_from_slice(&2u16.to_le_bytes());
+    audio[28..32].copy_from_slice(&192_000u32.to_le_bytes());
+    audio[32..34].copy_from_slice(&4u16.to_le_bytes());
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\n\r\n",
+        audio.len()
+    );
+    socket.write_all(headers.as_bytes()).await.unwrap();
+    socket.write_all(&audio[..48_000]).await.unwrap();
+    let start = Instant::now();
+    // This burst can easily fill the normal 40 ms PCM startup threshold.
+    // It would play for only 125 ms before a gap at double speed.
+    while start.elapsed() < Duration::from_millis(65) {
+        assert_eq!(out.render(480, |_, _, _| {}), 0);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(client.position_ms(), 0);
+    socket.write_all(&audio[48_000..]).await.unwrap();
+    let samples = listen(&client, &mut out, 4800).await;
+    assert!(samples.iter().any(|s| s.abs() > 0.1));
+    assert_eq!(client.position_ms(), 200);
+    assert!(!client.diagnostics().contains("underruns"));
+}
+
+#[tokio::test]
+async fn headers_without_any_audio_are_distinct_from_a_stalled_device() {
+    let root = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let socket = tokio::spawn(async move { next_stream(&listener, 3).await.0 });
+    let (client, mut out) = Client::start(root.path().into(), 48_000, false);
+    play_fixture(&client, server, NORMAL).await;
+    let mut socket = socket.await.unwrap();
+    let audio = wave(440, 3);
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\n\r\n",
+        audio.len()
+    );
+    socket.write_all(headers.as_bytes()).await.unwrap();
+    wait(&client, |_| {
+        client.diagnostics().contains("audio.start  waiting_")
+    })
+    .await;
+    let log = client.diagnostics();
+    assert!(log.contains("audio.start  waiting_for_audio_ms"), "{log}");
+    assert!(!log.contains("rendered_after_ms"), "{log}");
+    socket.write_all(&audio).await.unwrap();
+    listen(&client, &mut out, 4800).await;
+    client.checkpoint().await;
+    let log = client.diagnostics();
+    assert_eq!(log.matches("audio.start  waiting_").count(), 1);
+    assert_eq!(log.matches("audio.start  rendered_after_ms").count(), 1);
+    assert!(!log.contains("output_stalled"), "{log}");
+}
+
+#[tokio::test]
+async fn a_late_duration_from_a_failed_stream_cannot_change_the_seek_bar() {
+    let root = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let socket = tokio::spawn(async move { next_stream(&listener, 30).await.0 });
+    let (client, _out) = Client::start(root.path().into(), 48_000, false);
+    play_fixture(&client, server, NORMAL).await;
+    let mut socket = socket.await.unwrap();
+
+    // Hold the same reporter as a delayed timing job from this attempt.
+    let (tx, rx) = oneshot::channel();
+    client
+        .tx
+        .send(Event::Apply(
+            1,
+            Box::new(move |worker| {
+                let _ = tx.send(worker.playback_reporter());
+            }),
+        ))
+        .unwrap();
+    let report = rx.await.unwrap();
+    socket
+        .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+        .await
+        .unwrap();
+    let failed = wait(&client, |s| !s.playing && s.error.is_some()).await;
+    assert_eq!(failed.duration_ms(), 30_000);
+    report(crate::playback::PlaybackEvent::Duration(
+        DurationHint::MeasuredMs(9_321),
+    ));
+    client.checkpoint().await;
+    assert_eq!(client.snapshot().duration_ms(), 30_000);
+}
+
+#[tokio::test]
+async fn sign_out_closes_stalled_next_headers_before_and_after_the_track_boundary() {
+    for advance in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = format!("http://{}", listener.local_addr().unwrap());
+        let fixture = tokio::spawn(async move {
+            let audio = wave(440, 1);
+            let (mut first, _, headers) = range_request(&listener, audio.len(), 1).await;
+            first.write_all(headers.as_bytes()).await.unwrap();
+            first.write_all(&audio).await.unwrap();
+            drop(first);
+            next_stream(&listener, 1).await.0
+        });
+        let (client, mut out) = Client::start(root.path().into(), 48_000, false);
+        play_fixture(&client, server, NORMAL).await;
+        wait(&client, |s| s.playing).await;
+        // Two occurrences of the same track still need independent streams.
+        client.send(Command::Enqueue(TrackRow::new(
+            &client.snapshot().tracks,
+            0,
+        )));
+        wait(&client, |s| s.queue.len() == 2).await;
+        listen(&client, &mut out, 45_600).await;
+        let deadline = Duration::from_secs(3);
+        let mut second = tokio::time::timeout(deadline, fixture)
+            .await
+            .unwrap()
+            .unwrap();
+        if advance {
+            listen(&client, &mut out, 2400).await;
+            wait(&client, |s| s.current == Some(1)).await;
+        }
+        client.send(Command::SignOut);
+        wait(&client, |s| !s.connected).await;
+        let read = tokio::time::timeout(deadline, second.read(&mut [0]))
+            .await
+            .expect("the next opening outlived sign-out");
+        match read {
+            Ok(n) => assert_eq!(n, 0),
+            Err(error) => assert!(matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            )),
+        }
+        assert_eq!(out.render(480, |_, l, r| assert_eq!((l, r), (0., 0.))), 0);
+    }
 }
 
 #[tokio::test]
@@ -140,8 +296,80 @@ async fn playback_uses_buffered_audio_while_a_broken_stream_reconnects() {
         "{log}"
     );
     assert!(log.contains("navidrome.stream  resumed_at_ms"), "{log}");
+    assert!(!log.contains("output_stalled"), "{log}");
     assert_eq!(client.engine.underruns(), 0, "{log}");
     assert!(!log.contains("stream_failed"), "{log}");
+}
+
+#[tokio::test]
+#[ignore = "real-time 2x playback through two consecutive socket stalls"]
+async fn max_speed_stays_audible_during_consecutive_proxy_idle_timeouts() {
+    // A 96 kHz / 16-bit mono body has the same byte rate as CD-style
+    // 48 kHz stereo. At 2x the five-second timeout costs 1,920,000 bytes.
+    // Keep this at real output cadence. Accelerating the consumer would
+    // defeat the purpose of the test.
+    let root = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let server = format!("http://{}", listener.local_addr().unwrap());
+    let mut audio = wave(440, 80);
+    audio[24..28].copy_from_slice(&96_000u32.to_le_bytes());
+    audio[28..32].copy_from_slice(&192_000u32.to_le_bytes());
+    let fixture = tokio::spawn(async move {
+        // Each cut is between sample bytes. There is enough time to
+        // refill, but not enough rendered progress to earn a fresh retry.
+        let cuts = [2_883_585, 5_368_217];
+        let headers =
+            |s: String| s.replace("Connection: close", "Connection: close\r\nETag: \"one\"");
+        let mut held = Vec::new();
+        let mut start = 0;
+        for end in cuts.into_iter().chain([audio.len()]) {
+            let (mut socket, offset, response) = range_request(&listener, audio.len(), 40).await;
+            assert_eq!(offset, start);
+            tokio::time::sleep(Duration::from_millis(45)).await;
+            socket
+                .write_all(headers(response).as_bytes())
+                .await
+                .unwrap();
+            socket.write_all(&audio[start..end]).await.unwrap();
+            held.push(socket);
+            start = end;
+        }
+    });
+    let (client, mut out) = Client::start(root.path().into(), 48_000, false);
+    play_fixture(&client, server, MAX).await;
+    let mut audio = Vec::with_capacity(1_600 * 480);
+    let mut tick = tokio::time::interval(Duration::from_millis(10));
+    // A late scheduler tick must not turn into several back-to-back reads.
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let deadline = Instant::now() + Duration::from_secs(25);
+    while audio.len() < 1_600 * 480 {
+        tick.tick().await;
+        assert!(Instant::now() < deadline, "{}", client.diagnostics());
+        let n = out.render(480, |_, l, _| audio.push(l));
+        if n == 0 && audio.len() == 480 {
+            audio.clear();
+            continue;
+        }
+        assert_eq!(n, 480, "{}", client.diagnostics());
+    }
+    fixture.await.unwrap();
+    let log = client.diagnostics();
+    assert_eq!(
+        log.matches("navidrome.stream.retry  timeout").count(),
+        2,
+        "{log}"
+    );
+    assert_eq!(
+        log.matches("navidrome.stream  resumed_at_ms").count(),
+        2,
+        "{log}"
+    );
+    assert!(!log.contains("retries_restored"), "{log}");
+    assert!(!log.contains("output_stalled"), "{log}");
+    assert_eq!(client.engine.underruns(), 0, "{log}");
+    assert_eq!(client.position_ms(), 32_000);
+    let cycles = audio.windows(2).filter(|p| p[0] < 0. && p[1] >= 0.).count();
+    assert!(cycles.abs_diff(880 * 32) <= 2, "{cycles} cycles");
 }
 
 #[tokio::test]
@@ -279,7 +507,10 @@ async fn service_failures_are_distinguishable_without_logging_private_data() {
     client.checkpoint().await;
     client.send(Command::Album("album".into()));
     wait(&client, |s| !s.tracks.is_empty()).await;
-    client.send(Command::PlayTrack("1".into()));
+    client.send(Command::PlayTrack(TrackRow::new(
+        &client.snapshot().tracks,
+        0,
+    )));
     let state = wait(&client, |s| s.error.is_some() && !s.playing).await;
     assert!(state.error.as_ref().unwrap().contains("503"));
     let log = client.diagnostics();

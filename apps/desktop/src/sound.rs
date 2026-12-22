@@ -3,12 +3,12 @@ use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use music_audio::Output;
-use music_core::{Client, Command, DeviceEvent};
+use music_core::{Client, Command, DeviceEvent, Snapshot};
 use std::{
     path::PathBuf,
     sync::{
-        Arc,
-        atomic::{AtomicU8, Ordering::Relaxed},
+        Arc, Weak,
+        atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
     },
     time::{Duration, Instant},
@@ -17,40 +17,79 @@ use std::{
 // Device setup, recovery and teardown can all block. Keep them off GPUI and
 // off the decoder. The device worker sleeps indefinitely while paused.
 pub struct Sound {
-    control: mpsc::Sender<bool>,
+    control: mpsc::Sender<Control>,
+    client: Weak<Client>,
     active: bool,
+    paused_at: Option<u64>,
+    output_stops: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Control {
+    Play(u64),
+    Pause,
+    Release,
 }
 
 impl Sound {
     pub fn open(root: PathBuf) -> (Arc<Client>, Self) {
-        let rate = cpal::default_host()
-            .default_output_device()
-            .and_then(|d| d.default_output_config().ok())
-            .map(|c| c.sample_rate())
-            .filter(|r| (8000..=384000).contains(r))
-            .unwrap_or(48000);
-        let (client, output) = Client::open(root, rate);
+        // Even asking for the default output format can block on a hung
+        // audio service. Let the window open with a provisional rate.
+        let (client, output) = Client::open(root, 48_000);
         let client = Arc::new(client);
         let (control, rx) = mpsc::channel();
         let worker = client.clone();
         std::thread::Builder::new()
             .name("audio-device".into())
-            .spawn(move || run(worker, rx, output, rate))
+            .spawn(move || run(worker, rx, output))
             .expect("start audio device worker");
         (
-            client,
+            client.clone(),
             Self {
                 control,
+                client: Arc::downgrade(&client),
                 active: false,
+                paused_at: None,
+                output_stops: 0,
             },
         )
     }
 
-    pub fn update(&mut self, playing: bool) {
-        if self.active != playing {
-            let _ = self.control.send(playing);
-            self.active = playing;
+    pub fn update(&mut self, view: &Snapshot) {
+        // A paused driver may retain the end of its last period. It can
+        // resume unchanged, but a paused seek must discard that old audio
+        // even if a fast Play coalesced both updates into one snapshot.
+        if self.output_stops != view.output_stops
+            || self
+                .paused_at
+                .is_some_and(|revision| revision != view.timeline_revision || !view.connected)
+        {
+            // A stalled stream may still say that it is playing. Recreate
+            // it even when the failed and retrying snapshots coalesced.
+            self.output_stops = view.output_stops;
+            self.active = false;
+            self.paused_at = None;
+            let _ = self.control.send(Control::Release);
         }
+        if self.active == view.playing {
+            return;
+        }
+        self.active = view.playing;
+        let control = if view.playing {
+            self.paused_at = None;
+            // Send this before asking the device worker. Even its initial
+            // driver query can still be blocked during the first Play.
+            if let Some(client) = self.client.upgrade() {
+                client.send(Command::Device(DeviceEvent::OutputOpening));
+            }
+            Control::Play(view.output_stops)
+        } else if view.connected {
+            self.paused_at = Some(view.timeline_revision);
+            Control::Pause
+        } else {
+            Control::Release
+        };
+        let _ = self.control.send(control);
     }
 }
 
@@ -59,27 +98,44 @@ const RECOVERING: u8 = 1;
 const LOST: u8 = 2;
 
 #[derive(Default)]
-struct Health(AtomicU8);
+struct Health {
+    state: AtomicU8,
+    xruns: AtomicU32,
+}
 
 impl Health {
     fn report(&self, kind: ErrorKind) {
         match kind {
-            ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged => {}
+            ErrorKind::Xrun => {
+                self.xruns.fetch_add(1, Relaxed);
+            }
+            ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged => {}
             // ALSA plugins can report a burst of backend errors during xrun
             // recovery, then resume on the very next period.
             ErrorKind::BackendError | ErrorKind::DeviceBusy => {
-                self.0.fetch_max(RECOVERING, Relaxed);
+                self.state.fetch_max(RECOVERING, Relaxed);
             }
-            _ => self.0.store(LOST, Relaxed),
+            _ => self.state.store(LOST, Relaxed),
         }
     }
 
     fn rendered(&self) {
-        if self.0.load(Relaxed) == RECOVERING {
+        if self.state.load(Relaxed) == RECOVERING {
             let _ = self
-                .0
+                .state
                 .compare_exchange(RECOVERING, HEALTHY, Relaxed, Relaxed);
         }
+    }
+
+    // The error callback only increments an atomic. Coalesce bursts on
+    // the device worker and keep totals across device replacements.
+    fn collect_xruns(&self, total: &mut u64) -> Option<DeviceEvent> {
+        let events = self.xruns.swap(0, Relaxed);
+        if events == 0 {
+            return None;
+        }
+        *total += u64::from(events);
+        Some(DeviceEvent::OutputUnderruns(*total))
     }
 }
 
@@ -98,31 +154,60 @@ impl Drop for Lease {
     }
 }
 
-fn run(client: Arc<Client>, rx: Receiver<bool>, output: Output, rate: u32) {
+fn run(client: Arc<Client>, rx: Receiver<Control>, mut output: Output) {
+    // Resolve the rate before the first Play whenever possible, without
+    // opening or retaining an idle stream. Recheck on every actual open.
+    if let Some((_, config)) = default_output() {
+        let Some(configured) = client.configure_output(output, config.sample_rate()) else {
+            return;
+        };
+        output = configured;
+    }
     let (returned, available) = mpsc::sync_channel(1);
     let _ = returned.try_send(output);
     let mut stream: Option<cpal::Stream> = None;
     let mut active = false;
     let mut health = Arc::new(Health::default());
     let mut recovering = None;
+    let mut xruns = 0;
+    let mut last_check = Instant::now();
     loop {
         let message = if active {
             rx.recv_timeout(Duration::from_millis(100))
         } else {
             rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
+        if message.is_ok() || last_check.elapsed() >= Duration::from_secs(1) {
+            if let Some(event) = health.collect_xruns(&mut xruns) {
+                client.send(Command::Device(event));
+            }
+            last_check = Instant::now();
+        }
         match message {
             Err(RecvTimeoutError::Disconnected) => break,
-            Ok(false) => {
-                if let Some(s) = &stream {
-                    let _ = s.pause();
+            Ok(command @ (Control::Pause | Control::Release)) => {
+                // Some output drivers cannot pause and would otherwise
+                // keep scheduling silence indefinitely while idle.
+                if command == Control::Release
+                    || stream.as_ref().is_some_and(|s| s.pause().is_err())
+                {
+                    stream = None;
                 }
                 active = false;
                 recovering = None;
                 continue;
             }
-            Ok(true) => {
-                if health.0.load(Relaxed) == LOST {
+            Ok(Control::Play(stops)) => {
+                // Setup might finish after a timeout, a sign-out or a
+                // manual pause. Never start that stale request on recovery.
+                let requested = || {
+                    let view = client.snapshot();
+                    view.playing && view.output_stops == stops
+                };
+                if !requested() {
+                    continue;
+                }
+                if health.state.load(Relaxed) == LOST {
                     stream = None;
                 }
                 if stream.is_none() {
@@ -132,7 +217,7 @@ fn run(client: Arc<Client>, rx: Receiver<bool>, output: Output, rate: u32) {
                         .ok()
                         .and_then(|output| {
                             open_stream(
-                                rate,
+                                &client,
                                 Lease {
                                     output: Some(output),
                                     returned: returned.clone(),
@@ -141,13 +226,19 @@ fn run(client: Arc<Client>, rx: Receiver<bool>, output: Output, rate: u32) {
                             )
                         });
                 }
+                if !requested() {
+                    stream = None;
+                    active = false;
+                    recovering = None;
+                    continue;
+                }
                 if stream.as_ref().is_some_and(|s| s.play().is_ok()) {
                     active = true;
                     client.send(Command::Device(DeviceEvent::OutputReady));
                     continue;
                 }
             }
-            Err(RecvTimeoutError::Timeout) => match health.0.load(Relaxed) {
+            Err(RecvTimeoutError::Timeout) => match health.state.load(Relaxed) {
                 HEALTHY => {
                     recovering = None;
                     continue;
@@ -168,16 +259,19 @@ fn run(client: Arc<Client>, rx: Receiver<bool>, output: Output, rate: u32) {
     }
 }
 
-fn open_stream(rate: u32, output: Lease, health: Arc<Health>) -> Option<cpal::Stream> {
+fn default_output() -> Option<(cpal::Device, cpal::SupportedStreamConfig)> {
     let device = cpal::default_host().default_output_device()?;
-    let mut config = device.default_output_config().ok()?;
-    if config.sample_rate() != rate {
-        // Never feed the original clock to a replacement at a different rate.
-        config = device
-            .supported_output_configs()
-            .ok()?
-            .filter(|c| c.channels() == config.channels())
-            .find_map(|c| c.try_with_sample_rate(rate))?;
+    let config = device.default_output_config().ok()?;
+    (config.channels() > 0 && (8_000..=384_000).contains(&config.sample_rate()))
+        .then_some((device, config))
+}
+
+fn open_stream(client: &Client, mut output: Lease, health: Arc<Health>) -> Option<cpal::Stream> {
+    let (device, config) = default_output()?;
+    let rate = config.sample_rate();
+    output.output = client.configure_output(output.output.take()?, rate);
+    if output.output.as_ref()?.sample_rate() != rate {
+        return None;
     }
     macro_rules! stream {
         ($ty:ty) => {
@@ -207,10 +301,12 @@ fn build<T: SizedSample + FromSample<f32>>(
     let errors = health.clone();
     device.build_output_stream(
         config,
-        move |data: &mut [T], _| {
+        move |data: &mut [T], info| {
             health.rendered();
             let output = lease.output.as_mut().expect("live audio callback");
-            output.render(data.len() / channels, |i, l, r| {
+            let time = info.timestamp();
+            let queued = time.playback.duration_since(time.callback);
+            output.render_with_latency(data.len() / channels, queued, |i, l, r| {
                 let frame = &mut data[i * channels..(i + 1) * channels];
                 if channels == 1 {
                     frame[0] = T::from_sample(0.5 * (l + r));
@@ -229,19 +325,121 @@ fn build<T: SizedSample + FromSample<f32>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_preserves_the_device_only_for_an_unchanged_timeline() {
+        for skipped_snapshot in [false, true] {
+            let (control, rx) = mpsc::channel();
+            let mut device = Sound {
+                control,
+                client: Weak::new(),
+                active: false,
+                paused_at: None,
+                output_stops: 0,
+            };
+            let mut view = Snapshot {
+                playing: true,
+                connected: true,
+                ..Snapshot::default()
+            };
+            device.update(&view);
+            view.playing = false;
+            view.timeline_revision += 1;
+            device.update(&view);
+            // Artwork and volume updates leave the paused device intact.
+            device.update(&view);
+            view.playing = true;
+            device.update(&view);
+            assert_eq!(
+                rx.try_iter().collect::<Vec<_>>(),
+                [Control::Play(0), Control::Pause, Control::Play(0)]
+            );
+            view.playing = false;
+            view.timeline_revision += 1;
+            device.update(&view);
+            view.timeline_revision += 1;
+            if !skipped_snapshot {
+                device.update(&view);
+            }
+            view.playing = true;
+            device.update(&view);
+            assert_eq!(
+                rx.try_iter().collect::<Vec<_>>(),
+                [Control::Pause, Control::Release, Control::Play(0)]
+            );
+            view.playing = false;
+            view.connected = false;
+            device.update(&view);
+            assert_eq!(rx.try_recv(), Ok(Control::Release));
+        }
+    }
+
+    #[test]
+    fn a_failed_device_is_released_before_play_even_if_pause_was_not_observed() {
+        for paused in [true, false] {
+            let (control, rx) = mpsc::channel();
+            let mut device = Sound {
+                control,
+                client: Weak::new(),
+                active: false,
+                paused_at: None,
+                output_stops: 0,
+            };
+            let mut view = Snapshot {
+                connected: true,
+                playing: true,
+                ..Snapshot::default()
+            };
+            device.update(&view);
+            view.output_stops += 1;
+            if paused {
+                view.playing = false;
+                device.update(&view);
+            }
+            view.playing = true;
+            device.update(&view);
+            device.update(&view);
+            assert_eq!(
+                rx.try_iter().collect::<Vec<_>>(),
+                [Control::Play(0), Control::Release, Control::Play(1)]
+            );
+        }
+    }
+
     #[test]
     fn a_recovered_alsa_period_clears_transient_errors_only() {
         let health = Health::default();
         health.report(ErrorKind::Xrun);
         health.report(ErrorKind::BackendError);
-        assert_eq!(health.0.load(Relaxed), RECOVERING);
+        assert_eq!(health.state.load(Relaxed), RECOVERING);
         health.rendered();
         health.report(ErrorKind::DeviceChanged);
-        assert_eq!(health.0.load(Relaxed), HEALTHY);
+        assert_eq!(health.state.load(Relaxed), HEALTHY);
         health.report(ErrorKind::DeviceNotAvailable);
         health.report(ErrorKind::BackendError);
         health.rendered();
-        assert_eq!(health.0.load(Relaxed), LOST);
+        assert_eq!(health.state.load(Relaxed), LOST);
+    }
+
+    #[test]
+    fn driver_underruns_are_counted_independently_of_stream_recovery() {
+        let device = Health::default();
+        let mut total = 0;
+        for _ in 0..5 {
+            device.report(ErrorKind::Xrun);
+        }
+        assert!(matches!(
+            device.collect_xruns(&mut total),
+            Some(DeviceEvent::OutputUnderruns(5))
+        ));
+        assert!(device.collect_xruns(&mut total).is_none());
+        assert_eq!(device.state.load(Relaxed), HEALTHY);
+        let replacement = Health::default();
+        replacement.report(ErrorKind::Xrun);
+        assert!(matches!(
+            replacement.collect_xruns(&mut total),
+            Some(DeviceEvent::OutputUnderruns(6))
+        ));
     }
 
     #[test]

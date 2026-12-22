@@ -1,6 +1,11 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod artwork;
 mod browser;
+mod diagnostics;
+mod discovery;
+mod keyboard;
+mod library;
 mod player;
 mod playlists;
 mod sound;
@@ -17,7 +22,7 @@ use gpui_component::{
     input::{Input, InputEvent, InputState},
 };
 use gpui_kit_assets::{AllAssets, IconName as Glyph};
-use music_core::{Client, Command, Connection, Credentials, LidarrConnection, Snapshot};
+use music_core::{Client, Command, Connection, Credentials, LidarrConnection, Snapshot, TrackRow};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 fn row() -> Div {
@@ -43,6 +48,33 @@ fn icon_button(id: impl Into<ElementId>, name: &'static str, icon: Glyph) -> But
         .tooltip(name)
         .accessibility_label(name)
 }
+fn notice_bar(message: String) -> Div {
+    row()
+        .w_full()
+        .flex_shrink_0()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .bg(rgb(NOTICE))
+        .rounded_md()
+        .text_sm()
+        .text_color(rgb(NOTICE_TEXT))
+        .child(symbol(Glyph::CircleAlert, 17.).text_color(rgb(NOTICE_TEXT)))
+        .child(div().flex_1().min_w_0().whitespace_normal().child(message))
+}
+
+fn collection_duration(seconds: u64) -> String {
+    if seconds < 600 {
+        return duration(seconds as u32);
+    }
+    let minutes = seconds / 60 + u64::from(seconds % 60 >= 30);
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} hr"),
+        (h, m) => format!("{h} hr {m} min"),
+    }
+}
+
 fn duration(seconds: u32) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
@@ -74,15 +106,21 @@ struct Shell {
     query: Entity<InputState>,
     discovery: Entity<InputState>,
     log_filter: Entity<InputState>,
+    logs: diagnostics::LogCache,
     playlist_name: Entity<InputState>,
     show_saved: bool,
-    adding: Option<music_core::Track>,
-    removing: Option<(usize, String)>,
-    playlist_scroll: UniformListScrollHandle,
-    queue_scroll: UniformListScrollHandle,
-    row_art: tracks::RowArt,
+    adding: Option<playlists::AddSong>,
+    navigation: keyboard::Navigation,
+    scroll: tracks::ListPositions,
+    library_pane: library::LibraryPane,
+    images: Entity<artwork::Covers>,
+    row_art: tracks::RowArt<music_core::Track>,
+    album_art: tracks::RowArt<music_core::Album>,
+    playlist_art: tracks::RowArt<music_core::Playlist>,
+    suggestion_art: tracks::RowArt<music_core::Suggestion>,
+    import_art: tracks::RowArt<music_core::Request>,
     copied: bool,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
 }
 
 impl Shell {
@@ -96,7 +134,7 @@ impl Shell {
             cx.new(|cx| InputState::new(window, cx).placeholder(name).masked(secure))
         };
         let server = field("https://music.example.com", false);
-        let username = field("Username", false);
+        let username = field("", false);
         let secret = field("", true);
         let lid_server = field("https://lidarr.example.com", false);
         let lid_key = field("", true);
@@ -105,102 +143,14 @@ impl Shell {
         let discovery = field("Search for an album or artist", false);
         let log_filter = field("Filter events", false);
         let playlist_name = field("Playlist name", false);
-        let mut subscriptions = Vec::new();
-        for control in [&secret, &server, &username] {
-            subscriptions.push(cx.subscribe_in(
-                control,
-                window,
-                |this: &mut Self, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.login(window, cx);
-                    }
-                },
-            ));
-        }
-        for (control, page) in [(&query, Page::Library), (&discovery, Page::Discover)] {
-            subscriptions.push(cx.subscribe(
-                control,
-                move |this: &mut Self, entity, event: &InputEvent, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. })
-                        || (matches!(event, InputEvent::Change)
-                            && entity.read(cx).value().is_empty())
-                    {
-                        this.search(page, cx);
-                    }
-                },
-            ));
-        }
-        subscriptions.push(cx.subscribe(&log_filter, |_, _, _: &InputEvent, cx| cx.notify()));
-        subscriptions.push(cx.subscribe(
-            &playlist_name,
-            |this: &mut Self, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.create_playlist(cx);
-                }
-                cx.notify();
-            },
-        ));
         let mut changes = client.subscribe();
         let state = changes.borrow_and_update().clone();
-        let mut playing = state.playing;
-        let player = cx.new(|cx| player::Player::new(client.clone(), cx));
+        let player = cx.new(|cx| player::Player::new(client.clone(), window, cx));
         cx.spawn_in(window, async move |this, cx| {
-            loop {
-                if playing {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(80))
-                        .await;
-                } else if changes.changed().await.is_err() {
-                    break;
-                }
+            while changes.changed().await.is_ok() {
                 let view = changes.borrow_and_update().clone();
-                playing = view.playing;
                 if this
-                    .update_in(cx, |this, window, cx| {
-                        this.sound.update(view.playing);
-                        let changed = view.revision != this.state.revision;
-                        if changed {
-                            if this.state.connected && !view.connected {
-                                this.page = Page::Library;
-                                this.adding = None;
-                                this.removing = None;
-                                this.show_saved = false;
-                                for input in [
-                                    &this.query,
-                                    &this.discovery,
-                                    &this.lid_key,
-                                    &this.playlist_name,
-                                ] {
-                                    input.update(cx, |field, cx| field.set_value("", window, cx));
-                                }
-                            }
-                            if view.playlists.saved > this.state.playlists.saved {
-                                this.adding = None;
-                                this.removing = None;
-                                this.playlist_name
-                                    .update(cx, |field, cx| field.set_value("", window, cx));
-                                this.show_saved = true;
-                                let saved = view.playlists.saved;
-                                cx.spawn(async move |shell, cx| {
-                                    cx.background_executor().timer(Duration::from_secs(3)).await;
-                                    let _ = shell.update(cx, |shell, cx| {
-                                        if shell.state.playlists.saved == saved {
-                                            shell.show_saved = false;
-                                            cx.notify();
-                                        }
-                                    });
-                                })
-                                .detach();
-                            }
-                            this.state = view;
-                            cx.notify();
-                        }
-                        if changed || this.state.playing {
-                            this.player.update(cx, |player, cx| {
-                                player.update(this.state.clone(), window, cx)
-                            });
-                        }
-                    })
+                    .update_in(cx, |this, window, cx| this.apply(view, window, cx))
                     .is_err()
                 {
                     break;
@@ -208,7 +158,7 @@ impl Shell {
             }
         })
         .detach();
-        Self {
+        let mut shell = Self {
             client,
             state,
             sound,
@@ -224,23 +174,123 @@ impl Shell {
             query,
             discovery,
             log_filter,
+            logs: diagnostics::LogCache::default(),
             playlist_name,
             show_saved: false,
             adding: None,
-            removing: None,
-            playlist_scroll: UniformListScrollHandle::new(),
-            queue_scroll: UniformListScrollHandle::new(),
-            row_art: tracks::RowArt::default(),
+            navigation: keyboard::Navigation::new(cx),
+            scroll: tracks::ListPositions::default(),
+            library_pane: library::LibraryPane::default(),
+            images: artwork::Covers::new(cx),
+            row_art: tracks::RowArt::new(Client::request_track_artwork),
+            album_art: tracks::RowArt::new(Client::request_album_artwork),
+            playlist_art: tracks::RowArt::new(Client::request_playlist_artwork),
+            suggestion_art: tracks::RowArt::new(Client::request_suggestion_artwork),
+            import_art: tracks::RowArt::new(Client::request_import_artwork),
             copied: false,
-            _subscriptions: subscriptions,
+            subscriptions: Vec::new(),
+        };
+        shell.bind_inputs(window, cx);
+        shell
+    }
+
+    fn apply(&mut self, view: Arc<Snapshot>, window: &mut Window, cx: &mut Context<Self>) {
+        self.sound.update(&view);
+        if view.revision == self.state.revision {
+            return;
         }
+        if self.page == Page::Queue {
+            self.scroll.follow_queue(&self.state, &view);
+        }
+        if view.detail.as_ref().map(|a| &a.id) != self.state.detail.as_ref().map(|a| &a.id) {
+            self.scroll.album = UniformListScrollHandle::new();
+        }
+        self.scroll.catalog.update(&self.state, &view);
+        if view.discovery_query != self.state.discovery_query {
+            self.scroll.suggestions = gpui_base::VirtualListScrollHandle::new();
+        }
+        if view.query != self.state.query {
+            self.library_pane.new_search();
+        }
+        if !self.state.connected && view.connected {
+            // Retrying the saved account may leave an unsent password in the form.
+            clear_secret(&self.secret, window, cx);
+            if self.page == Page::Library && window.last_input_was_keyboard() {
+                self.query.focus_handle(cx).focus(window, cx);
+            }
+        }
+        if !self.state.lidarr_connected && view.lidarr_connected {
+            clear_secret(&self.lid_key, window, cx);
+            for input in [&self.lid_server, &self.root] {
+                input.update(cx, |field, cx| field.set_value("", window, cx));
+            }
+        }
+        if self.state.connected && !view.connected {
+            self.page = Page::Library;
+            self.library_pane = library::LibraryPane::default();
+            self.scroll = tracks::ListPositions::default();
+            self.navigation = keyboard::Navigation::new(cx);
+            self.images = artwork::Covers::new(cx);
+            self.logs = diagnostics::LogCache::default();
+            self.adding = None;
+            self.show_saved = false;
+            for input in [
+                &self.server,
+                &self.username,
+                &self.query,
+                &self.discovery,
+                &self.lid_server,
+                &self.root,
+                &self.playlist_name,
+                &self.log_filter,
+            ] {
+                input.update(cx, |field, cx| field.set_value("", window, cx));
+            }
+            clear_secret(&self.lid_key, window, cx);
+            clear_secret(&self.secret, window, cx);
+            if window.last_input_was_keyboard() {
+                self.server.focus_handle(cx).focus(window, cx);
+            }
+        }
+        let previous = std::mem::replace(&mut self.state, view);
+        self.update_navigation(&previous, window, cx);
+        if self.state.playlists.saved > previous.playlists.saved {
+            self.close_chooser(window, cx);
+            self.playlist_name
+                .update(cx, |field, cx| field.set_value("", window, cx));
+            self.show_saved = true;
+            let saved = self.state.playlists.saved;
+            cx.spawn(async move |shell, cx| {
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+                let _ = shell.update(cx, |shell, cx| {
+                    if shell.state.playlists.saved == saved {
+                        shell.show_saved = false;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+        self.player.update(cx, |player, cx| {
+            player.update(self.state.clone(), window, cx)
+        });
     }
 
     fn login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.connecting {
+        if self.state.connecting
+            || self.state.connected
+            || focus_if_blank(&self.server, window, cx)
+            || (!self.key_auth && focus_if_blank(&self.username, window, cx))
+        {
             return;
         }
         let secret = self.secret.read(cx).value().to_string();
+        // A password can contain only spaces. Keys are trimmed by the core.
+        if secret.is_empty() || (self.key_auth && secret.trim().is_empty()) {
+            self.secret.focus_handle(cx).focus(window, cx);
+            return;
+        }
         let credentials = if self.key_auth {
             Credentials::ApiKey(secret)
         } else {
@@ -249,21 +299,37 @@ impl Shell {
                 password: secret,
             }
         };
-        self.secret
-            .update(cx, |state, cx| state.set_value("", window, cx));
+        clear_secret(&self.secret, window, cx);
         self.client.send(Command::Connect(Connection {
             server: self.server.read(cx).value().into(),
             credentials,
         }));
     }
     fn connect_lidarr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.lidarr_connecting
+            || self.state.lidarr_connected
+            || focus_if_blank(&self.lid_server, window, cx)
+            || focus_if_blank(&self.lid_key, window, cx)
+        {
+            return;
+        }
         self.client.send(Command::ConnectLidarr(LidarrConnection {
             server: self.lid_server.read(cx).value().into(),
             api_key: self.lid_key.read(cx).value().into(),
             root: self.root.read(cx).value().into(),
         }));
-        self.lid_key
-            .update(cx, |state, cx| state.set_value("", window, cx));
+        clear_secret(&self.lid_key, window, cx);
+    }
+    fn visible_search(&self) -> Option<&Entity<InputState>> {
+        if self.state.detail.is_some() || self.adding.is_some() {
+            return None;
+        }
+        match self.page {
+            Page::Library if self.state.connected => Some(&self.query),
+            Page::Discover => Some(&self.discovery),
+            Page::Diagnostics => Some(&self.log_filter),
+            _ => None,
+        }
     }
     fn search(&self, page: Page, cx: &App) {
         match page {
@@ -279,8 +345,14 @@ impl Shell {
     }
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.adding = None;
-        self.removing = None;
-        self.row_art = tracks::RowArt::default();
+        self.navigation.catalog = None;
+        if page == Page::Queue
+            && let Some(index) = self.state.current
+        {
+            self.scroll
+                .queue
+                .scroll_to_item(index, ScrollStrategy::Center);
+        }
         if self.page == Page::Playlists {
             self.client.send(Command::ClosePlaylist);
         }
@@ -305,6 +377,7 @@ impl Shell {
             .child(
                 Input::new(input)
                     .aria_label(title)
+                    .disabled(self.state.connecting || self.state.lidarr_connecting)
                     .large()
                     .bg(rgb(HOVER))
                     .rounded(px(9.))
@@ -315,23 +388,12 @@ impl Shell {
         let Some(message) = self.state.error.clone() else {
             return div();
         };
-        row()
-            .w_full()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .bg(rgb(0x40252b))
-            .rounded_md()
-            .text_sm()
-            .text_color(rgb(0xffced1))
-            .child(symbol(Glyph::CircleAlert, 17.).text_color(rgb(0xffced1)))
-            .child(div().flex_1().min_w_0().whitespace_normal().child(message))
-            .child(
-                icon_button("dismiss", "Dismiss", Glyph::X)
-                    .small()
-                    .flex_shrink_0()
-                    .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
-            )
+        notice_bar(message).child(
+            icon_button("dismiss", "Dismiss", Glyph::X)
+                .small()
+                .flex_shrink_0()
+                .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
+        )
     }
     fn login_form(&self, window: &Window, cx: &Context<Self>) -> Div {
         let pending = self.state.connecting;
@@ -364,14 +426,14 @@ impl Shell {
                         .disabled(pending)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if this.key_auth != key {
-                                this.secret
-                                    .update(cx, |state, cx| state.set_value("", window, cx));
+                                clear_secret(&this.secret, window, cx);
                             }
                             this.key_auth = key;
                             cx.notify();
                         }))
                 }),
             );
+        let saved = self.state.can_retry_login;
         let form = col()
             .w_full()
             .max_w(px(384.))
@@ -379,10 +441,43 @@ impl Shell {
             .child(
                 col()
                     .gap_1p5()
-                    .mb_2()
+                    .when(!saved, |header| header.mb_2())
                     .child(Self::heading("Connect to Navidrome"))
-                    .child(secondary("Sign in to listen to your music library.").text_sm()),
+                    .child(
+                        secondary("Use HTTPS and include any path after the server name.")
+                            .whitespace_normal(),
+                    ),
             )
+            .when(saved, |body| {
+                body.when(pending, |body| {
+                    body.child(
+                        row()
+                            .h(px(40.))
+                            .gap_2()
+                            .child(symbol(Glyph::RefreshCw, 16.).text_color(rgb(ACCENT)))
+                            .child(secondary("Connecting to Navidrome…")),
+                    )
+                })
+                .when(self.state.error.is_some(), |body| {
+                    body.child(self.notice(cx))
+                })
+                .child(
+                    row()
+                        .w_full()
+                        .gap_2()
+                        .child(
+                            Button::new("retry-saved-login")
+                                .icon(Icon::new(Glyph::RefreshCw).text_color(rgb(ACCENT)))
+                                .label("Retry saved sign-in")
+                                .flex_1()
+                                .disabled(pending)
+                                .on_click(cx.listener(|this, _, _, _| {
+                                    this.client.send(Command::RetryLogin)
+                                })),
+                        )
+                        .child(self.sign_out_button(cx)),
+                )
+            })
             .child(self.field("Server address", &self.server, false))
             .child(selector)
             .when(!self.key_auth, |body| {
@@ -397,18 +492,16 @@ impl Shell {
                 &self.secret,
                 true,
             ))
-            .when(self.state.error.is_some(), |body| {
+            .when(!saved && self.state.error.is_some(), |body| {
                 body.child(self.notice(cx))
             })
             .child(
-                Button::new("connect")
+                primary_button("connect", pending)
                     .w_full()
                     .h(px(44.))
                     .mt_1()
-                    .primary()
                     .font_weight(FontWeight::SEMIBOLD)
                     .label(if pending { "Connecting…" } else { "Connect" })
-                    .disabled(pending)
                     .on_click(cx.listener(|this, _, window, cx| this.login(window, cx))),
             );
         let illustration = col()
@@ -429,6 +522,7 @@ impl Shell {
             .child(
                 row().px_6().child(
                     Button::new("show-logs")
+                        .tab_index(1)
                         .ghost()
                         .text_color(rgb(MUTED))
                         .icon(Icon::new(Glyph::FileText))
@@ -447,6 +541,43 @@ impl Shell {
                 .overflow_y_scroll()
                 .child(row().min_h(size.height).justify_center().p_8().child(form)),
         )
+    }
+}
+
+fn focus_if_blank(input: &Entity<InputState>, window: &mut Window, cx: &mut App) -> bool {
+    if !input.read(cx).value().trim().is_empty() {
+        return false;
+    }
+    input.focus_handle(cx).focus(window, cx);
+    true
+}
+
+fn clear_secret(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    input.update(cx, |state, cx| {
+        state.set_value("", window, cx);
+        state.set_masked(true, window, cx);
+    });
+}
+
+// Keep the scrolling page and the transport in sibling render trees. Clock
+// ticks can then repaint the player without laying out the entire library.
+struct MusicWindow(Entity<Shell>);
+
+impl Render for MusicWindow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shell = self.0.read(cx);
+        col()
+            .image_cache(shell.images.clone())
+            .size_full()
+            .bg(rgb(GROUND))
+            .text_color(rgb(TEXT))
+            .text_sm()
+            .child(
+                self.0
+                    .clone()
+                    .cached(StyleRefinement::default().w_full().flex_1().min_h_0()),
+            )
+            .when(shell.state.connected, |el| el.child(shell.player.clone()))
     }
 }
 
@@ -471,11 +602,14 @@ fn main() -> anyhow::Result<()> {
                 }
             })
             .detach();
+            let startup = client.clone();
             let bounds = Bounds::centered(None, size(px(1190.), px(800.)), cx);
-            cx.open_window(
+            let opening = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(850.), px(640.))),
+                    #[cfg(target_os = "linux")]
+                    icon: Some(window_icon()),
                     titlebar: Some(TitlebarOptions {
                         title: Some("Unnamed Music".into()),
                         ..Default::default()
@@ -484,11 +618,53 @@ fn main() -> anyhow::Result<()> {
                 },
                 move |window, cx| {
                     let view = cx.new(|cx| Shell::new(window, cx, client, sound));
-                    cx.new(|cx| Root::new(view, window, cx))
+                    let app = cx.new(|_| MusicWindow(view));
+                    cx.new(|cx| Root::new(app, window, cx))
                 },
-            )
-            .detach_and_log_err(cx);
-            cx.activate(true);
+            );
+            cx.spawn(async move |cx| {
+                if opening.await.is_ok() {
+                    cx.update(|cx| cx.activate(true));
+                } else {
+                    // There is no window to host a GPUI error or emit a
+                    // close event. Avoid leaving a hidden process running.
+                    startup.send(Command::WindowUnavailable);
+                    report_window_failure();
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
         });
     Ok(())
+}
+
+fn report_window_failure() {
+    const MESSAGE: &str = "Unnamed Music couldn't open its window. Check your display and graphics driver, then try again.";
+    eprintln!("{MESSAGE}");
+    #[cfg(windows)]
+    {
+        use windows_sys::{
+            Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
+            core::w,
+        };
+        // The Windows release has no console. Both UTF-16 strings are
+        // nul-terminated and valid until the modal call returns.
+        let text: Vec<_> = MESSAGE.encode_utf16().chain([0]).collect();
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                w!("Unnamed Music"),
+                MB_ICONERROR | MB_OK,
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn window_icon() -> Arc<image::RgbaImage> {
+    let bytes = include_bytes!("../../../assets/icon.ico");
+    let icon = image::load_from_memory_with_format(bytes, image::ImageFormat::Ico)
+        .expect("bundled window icon");
+    Arc::new(icon.into_rgba8())
 }

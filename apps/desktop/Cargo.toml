@@ -15,3 +15,8 @@ gpui-component = "=1.0.0"
 gpui-kit-assets = "=1.0.0"
 cpal = "0.18"
 directories = "6"
+async-lock = "3"
+image = { version = "0.25", default-features = false, features = ["ico", "png", "jpeg", "webp"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }

@@ -1,16 +1,16 @@
-use crate::{Queue, Transport, Volume, worker::Worker};
-use music_audio::{Error, Voice};
-use music_navidrome::{Navidrome, StreamEvent};
-use serde::Serialize;
-use std::time::{Duration, Instant};
+//! Queue selection and transport commands run on the control worker.
+mod decode;
+mod events;
 
-#[derive(Serialize)]
-struct Checkpoint<'a> {
-    queue: &'a Queue,
-    position: u32,
-    speed: u16,
-    volume: Volume,
-}
+use crate::{
+    DurationHint, Transport,
+    session::Timeline,
+    worker::{Notice, Worker},
+};
+use music_audio::{Error, Mp3Index};
+use music_navidrome::{BufferedAudio, Navidrome, SeekSource, StreamEvent, StreamOpening};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 enum PlaybackFailure {
     Network(music_http::Error),
@@ -21,117 +21,153 @@ enum PlaybackFailure {
 pub(super) struct PendingSeek {
     from: u32,
     target: u32,
-    started: Instant,
+    pub(super) started: Instant,
     waiting_logged: bool,
 }
 
-pub(super) enum PlaybackEvent {
-    Stream(StreamEvent),
-    Opened { ranges: bool, offset_ms: u64 },
-}
-
-async fn decode(
-    nav: Navidrome,
-    voice: Voice,
-    id: String,
-    suffix: String,
-    position: u32,
-    rendered_ms: impl Fn() -> u32 + Clone + Send + Sync + 'static,
-    report: impl Fn(PlaybackEvent) + Clone + Send + Sync + 'static,
-) -> Result<(), PlaybackFailure> {
-    // Retry once as MP3 only when probing the original format failed.
-    let mut voice = voice;
-    let mut transcode = false;
-    loop {
-        if !voice.active() {
-            return Ok(());
-        }
-        let events = report.clone();
-        let stream = nav
-            .stream_with_events(
-                &id,
-                transcode,
-                u64::from(position),
-                rendered_ms.clone(),
-                move |event| events(PlaybackEvent::Stream(event)),
-            )
-            .await
-            .map_err(PlaybackFailure::Network)?;
-        let guard = stream.guard();
-        let length = stream.byte_len();
-        report(PlaybackEvent::Opened {
-            ranges: length.is_some(),
-            offset_ms: stream.start_ms,
-        });
-        let skip = position.saturating_sub(stream.start_ms as u32);
-        let ext = if transcode {
-            "mp3".into()
-        } else {
-            suffix.clone()
-        };
-        let (result, handle) = tokio::task::spawn_blocking(move || {
-            let result = voice.decode(stream, length, &ext, skip);
-            (result, voice)
-        })
-        .await
-        .map_err(|_| PlaybackFailure::Decoder)?;
-        // Probing and decoding can translate a failed read to Unsupported or
-        // end-of-file. Neither should turn a dropped connection into a skip.
-        if let Some(err) = guard.failure() {
-            return Err(PlaybackFailure::Network(err));
-        }
-        match result {
-            Ok(()) | Err(Error::Cancelled) => return Ok(()),
-            Err(Error::Unsupported) if !transcode => {
-                voice = handle;
-                transcode = true;
-            }
-            Err(err) => return Err(PlaybackFailure::Audio(err)),
+impl PendingSeek {
+    fn new(from: u32, target: u32) -> Self {
+        Self {
+            from,
+            target,
+            started: Instant::now(),
+            waiting_logged: false,
         }
     }
 }
 
+pub(super) struct PendingStart {
+    pub(super) started: Instant,
+    opened: bool,
+    waiting_logged: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum PlaybackTiming {
+    Start(u64),
+    Seek(u64),
+}
+
+impl PlaybackTiming {
+    fn record(self, journal: &crate::Journal, event: &'static str) {
+        match self {
+            Self::Start(ms) => journal.record("audio.start", event, ms),
+            Self::Seek(ms) => journal.record("audio.seek", event, ms),
+        }
+    }
+}
+
+pub(super) enum PlaybackEvent {
+    Stream(StreamEvent),
+    Opened {
+        ranges: bool,
+        offset_ms: u64,
+        reused: bool,
+        buffer: music_navidrome::StreamBuffer,
+        length: Option<u64>,
+    },
+    Duration(DurationHint),
+    Seekable(SeekableTrack),
+    IndexHit(u32),
+    LocalSeek,
+    Transcoding,
+}
+
+#[derive(Clone)]
+pub(super) struct SeekableTrack {
+    source: SeekSource,
+    mp3: Option<Mp3Index>,
+}
+
+/// Exactly one way to reopen the current queue occurrence. Fallback
+/// remembers the requested format, never the bytes of a transcode.
+#[derive(Clone, Default)]
+pub(super) enum PlaybackSource {
+    #[default]
+    Original,
+    Buffered(BufferedAudio),
+    Seekable(SeekableTrack),
+    Transcode,
+}
+
+/// A single opening tied to a particular occurrence, never an album cache.
+/// Also abort if playback is superseded while waiting for the headers.
+pub(super) struct Upcoming {
+    index: usize,
+    track: crate::Track,
+    task: tokio::task::JoinHandle<StreamOpening>,
+}
+
+impl Drop for Upcoming {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct PlaybackInput {
+    nav: Navidrome,
+    track: crate::Track,
+    duration: u32,
+    opening: Option<OpeningBuffer>,
+    source: PlaybackSource,
+    upcoming: Option<Upcoming>,
+}
+
+struct OpeningBuffer {
+    speed: u16,
+    competing_covers: bool,
+}
+
+impl OpeningBuffer {
+    fn target(&self, length: Option<u64>, seconds: u32) -> Option<(u64, Duration)> {
+        let rate = encoded_bytes_per_second(length, seconds.saturating_mul(1000), self.speed)?;
+        // Several covers already on the wire can occupy the first few
+        // response bursts. Let them finish without cancelling and refetching.
+        if self.competing_covers {
+            Some(((rate / 2).min(192 * 1024), Duration::from_millis(600)))
+        } else if rate > 192 * 1024 {
+            Some(((rate / 5).min(96 * 1024), Duration::from_millis(220)))
+        } else {
+            None
+        }
+    }
+}
+
+// For scheduling only. Source positions always come from the decoder.
+pub(super) fn encoded_bytes_per_second(length: Option<u64>, ms: u32, speed: u16) -> Option<u64> {
+    let bytes = length.filter(|&n| n != 0)?;
+    bytes
+        .saturating_mul(u64::from(speed) * 10)
+        .checked_div(u64::from(ms))
+}
+
 impl Worker {
-    pub fn playback_event(&mut self, event: PlaybackEvent) {
-        match event {
-            PlaybackEvent::Stream(StreamEvent::Retrying(err)) => {
-                self.journal.network("navidrome.stream.retry", err)
-            }
-            PlaybackEvent::Stream(StreamEvent::Resumed) => self.journal.record(
-                "navidrome.stream",
-                "resumed_at_ms",
-                self.engine.position_ms().into(),
-            ),
-            PlaybackEvent::Stream(StreamEvent::RetriesRestored) => self.journal.record(
-                "navidrome.stream",
-                "retries_restored_at_ms",
-                self.engine.position_ms().into(),
-            ),
-            PlaybackEvent::Opened { ranges, offset_ms } => {
-                let Some(seek) = &self.pending_seek else {
-                    return;
-                };
-                let mode = if ranges {
-                    "range_opened_after_ms"
-                } else {
-                    "sequential_opened_after_ms"
-                };
-                self.journal.record(
-                    "audio.seek",
-                    mode,
-                    seek.started.elapsed().as_millis() as u64,
-                );
-                if offset_ms > 0 {
-                    self.journal
-                        .record("audio.seek", "server_offset_ms", offset_ms);
-                }
-            }
+    pub fn observe_playback(&mut self) {
+        let Some(start) = self.pending_start.as_mut() else {
+            self.observe_seek();
+            return;
+        };
+        let elapsed = start.started.elapsed().as_millis() as u64;
+        if self.engine.rendered_position_ms().is_some() {
+            self.journal
+                .record("audio.start", "rendered_after_ms", elapsed);
+            self.pending_start = None;
+        } else if !start.waiting_logged && elapsed >= 2000 {
+            start.waiting_logged = true;
+            let event = if self.engine.output_full() || self.draining_since.is_some() {
+                "waiting_for_device_ms"
+            } else if start.opened {
+                "waiting_for_audio_ms"
+            } else {
+                "waiting_for_stream_ms"
+            };
+            self.journal.record("audio.start", event, elapsed);
         }
     }
 
     // Poll the existing generation-stamped device clock on the worker.
     // Opening a stream or moving the UI clock is not evidence of output.
-    pub fn observe_seek(&mut self) {
+    fn observe_seek(&mut self) {
         let Some(seek) = self.pending_seek.as_mut() else {
             return;
         };
@@ -151,7 +187,9 @@ impl Worker {
     }
 
     pub fn supersede_seek(&mut self) -> u32 {
-        self.observe_seek();
+        // A seek or selection can be the first event after a new song
+        // reached the device. Read its clock before changing generations.
+        self.observe_playback();
         if let Some(previous) = self.pending_seek.take() {
             self.journal
                 .record("audio.seek", "superseded_ms", previous.target.into());
@@ -161,22 +199,47 @@ impl Worker {
         }
     }
 
-    pub fn save_playback(&mut self) {
-        if let Some(store) = &self.store {
-            let saved = Checkpoint {
-                queue: &self.queue,
-                position: self.engine.position_ms(),
-                speed: self.engine.speed(),
-                volume: self.snapshot.volume,
-            };
-            if let Err(err) = store.put("session", &saved) {
-                self.error(err);
-            }
+    pub fn restore_timeline(&mut self, saved: Timeline) {
+        self.engine.begin(saved.position, false);
+        if self.queue.current().is_some() {
+            self.snapshot.duration_hint = saved.duration_hint;
+            self.pending_seek = saved
+                .seek_from
+                .map(|from| PendingSeek::new(from, saved.position));
         }
     }
 
+    pub fn save_playback(&mut self) {
+        self.record_controls();
+        let (position, seek_from) = match (self.engine.rendered_position_ms(), &self.pending_seek) {
+            (None, Some(seek)) => (seek.target, Some(seek.from)),
+            (Some(ms), _) => (ms, None),
+            _ => (self.engine.position_ms(), None),
+        };
+        // A checkpoint or sign-out may be the very first event after
+        // the callback consumed the end marker. The worker hasn't
+        // necessarily observed it or scheduled the output deadline yet.
+        let (position, seek_from) = if self.engine.finished() {
+            (0, None)
+        } else {
+            (position, seek_from)
+        };
+        let timeline = Timeline {
+            position,
+            seek_from,
+            duration_hint: self.snapshot.duration_hint,
+        };
+        self.persist(timeline);
+    }
+
     pub fn sync_queue(&mut self) {
-        self.snapshot.queue = self.queue.ordered().into();
+        self.upcoming = None;
+        self.store.queue_changed();
+        self.show_queue();
+    }
+
+    pub(super) fn show_queue(&mut self) {
+        self.snapshot.queue = self.queue.ordered();
         self.snapshot.current = self.queue.current().map(|_| self.queue.cursor);
         self.snapshot.shuffled = self.queue.shuffled;
         self.snapshot.repeat = self.queue.repeat;
@@ -185,33 +248,92 @@ impl Worker {
         }
     }
 
-    pub fn play_track(&mut self, id: &str, enqueue: bool) {
+    pub fn play_track(&mut self, row: &crate::TrackRow, enqueue: bool) {
         let tracks = if self.snapshot.detail.is_some() {
             &self.snapshot.tracks
         } else {
             &self.snapshot.results
         };
         if enqueue {
-            let Some(track) = tracks
-                .iter()
-                .chain(self.snapshot.playlists.tracks.iter())
-                .find(|t| t.id == id)
+            let Some(track) = row
+                .get(tracks)
+                .or_else(|| row.get(&self.snapshot.playlists.tracks))
             else {
                 return;
             };
+            if self.queue.current().is_none() {
+                self.snapshot.track_revision += 1;
+            }
             self.queue.append(track.clone());
             self.sync_queue();
             self.save_playback();
-        } else if let Some(index) = tracks.iter().position(|t| t.id == id) {
-            self.queue.replace(tracks.to_vec(), index);
-            self.sync_queue();
-            self.play_from(0);
+        } else if row.get(tracks).is_some() {
+            let replaced = self.queue.replace(tracks, row.index, None);
+            self.play_selection(replaced);
         }
     }
 
-    pub fn play_from(&mut self, position: u32) {
+    pub fn play_selection(&mut self, queue_replaced: bool) {
+        // A restart of the same occurrence (including Repeat One) can
+        // reuse the original. An equal ID elsewhere in the queue cannot.
+        if queue_replaced || self.snapshot.current != Some(self.queue.cursor) {
+            self.source = PlaybackSource::Original;
+            self.snapshot.duration_hint = None;
+        }
+        if queue_replaced {
+            self.sync_queue();
+        }
+        self.snapshot.track_revision += 1;
         self.supersede_seek();
-        self.load(position, true);
+        self.load(0, true);
+    }
+
+    fn retire_reader(&mut self) {
+        self.pending_start = None;
+        self.upcoming = None;
+        self.playback_epoch += 1;
+        self.draining_since = None;
+        self.output_until = None;
+        if let Some(task) = self.play_task.take() {
+            task.abort();
+        }
+    }
+
+    fn open_next(&mut self) {
+        // Only a successful decode with audio still on its way to the
+        // device can overlap the next GET. Don't act on duration estimates.
+        if !self.snapshot.playing
+            || self.engine.finished()
+            || self.engine.rendered_position_ms().is_none()
+        {
+            return;
+        }
+        let Some(index) = self
+            .queue
+            .next_index(true)
+            .filter(|&i| i != self.queue.cursor)
+        else {
+            return;
+        };
+        let (Some(track), Some(nav)) = (self.snapshot.queue.get(index), self.nav.clone()) else {
+            return;
+        };
+        self.upcoming = Some(Upcoming {
+            index,
+            track: track.clone(),
+            task: self.rt.spawn(nav.open_original(track.id.clone())),
+        });
+    }
+
+    pub(super) fn resume_after_output_change(&mut self) {
+        // The old PCM cannot be used at the new rate. Reuse the encoded
+        // source and any unconfirmed seek, preserving the active occurrence.
+        if self.snapshot.playing {
+            self.load(self.engine.position_ms(), true);
+        } else if self.ready {
+            self.retire_reader();
+            self.ready = false;
+        }
     }
 
     fn load(&mut self, position: u32, playing: bool) {
@@ -221,23 +343,20 @@ impl Worker {
         let Some(nav) = self.nav.clone() else {
             return;
         };
-        let (id, ext, art) = (
-            track.id.clone(),
-            track.suffix.clone(),
-            track.cover_art.clone(),
-        );
+        let upcoming = self.upcoming.take().filter(|opening| {
+            playing
+                && position == 0
+                && opening.index == self.queue.cursor
+                && Arc::ptr_eq(&opening.track, track)
+        });
+        let track = track.clone();
         // Starting a new stream retires a previous playback failure, but must
         // leave unrelated connection, device and storage notices visible.
-        if std::mem::take(&mut self.error_from_playback) {
-            self.snapshot.error = None;
-        }
-        self.playback_epoch += 1;
+        self.resolve(Notice::Playback);
+        self.retire_reader();
         let current = self.playback_epoch;
-        if let Some(task) = self.play_task.take() {
-            task.abort();
-        }
         let voice = self.engine.begin(position, playing);
-        let clock = self.engine.clone();
+        self.snapshot.timeline_revision += 1;
         self.snapshot.current = Some(self.queue.cursor);
         self.snapshot.playing = playing;
         self.ready = playing;
@@ -249,14 +368,33 @@ impl Worker {
             self.save_playback();
             return;
         }
+        self.covers
+            .downloads
+            .opening(matches!(self.source, PlaybackSource::Buffered(_)));
+        if self.pending_seek.is_none() {
+            self.pending_start = Some(PendingStart {
+                started: Instant::now(),
+                opened: false,
+                waiting_logged: false,
+            });
+        }
         self.journal
             .record("audio", "load_position_ms", u64::from(position));
+        let clock = self.engine.clone();
+        let input = PlaybackInput {
+            nav,
+            track: track.clone(),
+            duration: self.snapshot.duration(),
+            opening: (position == 0 && self.pending_seek.is_none()).then(|| OpeningBuffer {
+                speed: self.snapshot.speed,
+                competing_covers: self.covers.network_requests() > 1,
+            }),
+            source: self.source.clone(),
+            upcoming,
+        };
         self.play_task = Some(self.start(
-            decode(
-                nav,
+            input.decode(
                 voice,
-                id,
-                ext,
                 position,
                 move || clock.position_ms(),
                 self.playback_reporter(),
@@ -265,49 +403,16 @@ impl Worker {
                 if current != this.playback_epoch {
                     return;
                 }
-                let Err(failure) = result else { return };
-                this.observe_seek();
-                if let Some(seek) = this.pending_seek.take() {
-                    this.journal
-                        .record("audio.seek", "failed_at_ms", seek.target.into());
-                    this.engine.begin(seek.from, false);
-                    this.journal
-                        .record("audio.seek", "restored_ms", seek.from.into());
-                }
-                this.pause();
-                this.ready = false;
-                this.journal.record(
-                    "audio",
-                    "stream_failed_at_ms",
-                    this.engine.position_ms().into(),
-                );
-                match failure {
-                    PlaybackFailure::Network(error) => {
-                        this.journal.network("navidrome.stream", error);
-                        this.error(format!("Navidrome playback failed. {error}"));
-                    }
-                    PlaybackFailure::Audio(error) => {
-                        let event = match error {
-                            Error::Unsupported => "unsupported_format",
-                            Error::Stream => "decode_failed",
-                            Error::Seek => "position_unavailable",
-                            Error::Resample => "resampling_failed",
-                            Error::Disconnected => "output_unavailable",
-                            Error::Cancelled => return,
-                        };
-                        this.journal.record("audio", event, 0);
-                        this.error(error);
-                    }
-                    PlaybackFailure::Decoder => {
-                        this.journal.record("audio", "decoder_stopped", 0);
-                        this.error("The decoder stopped unexpectedly.");
-                    }
-                }
-                this.error_from_playback = true;
+                let Err(failure) = result else {
+                    this.draining_since = Some(Instant::now());
+                    this.open_next();
+                    return;
+                };
+                this.playback_failed(failure);
             },
         ));
-        if let Some(art) = art {
-            self.artwork(art);
+        if let Some(art) = &track.cover_art {
+            self.artwork(art.clone());
         }
         self.save_playback();
     }
@@ -317,8 +422,22 @@ impl Worker {
             self.journal.record("audio.seek", "no_track_ms", ms.into());
             return;
         };
-        let limit = track.duration.saturating_mul(1000).saturating_sub(1);
-        let target = if limit > 0 { ms.min(limit) } else { ms };
+        let duration = self.snapshot.duration_ms();
+        // A lock-screen seek can arrive before enough MP3 packets have
+        // arrived to disprove a bad first-frame duration. Let the decoder
+        // validate an explicit position beyond that estimate. A drag to
+        // the exact end of the slider still targets the last millisecond.
+        let beyond_mp3_estimate = ms > duration
+            && track.suffix.eq_ignore_ascii_case("mp3")
+            && !matches!(
+                self.snapshot.duration_hint,
+                Some(DurationHint::MeasuredMs(_))
+            );
+        let target = if duration == 0 || beyond_mp3_estimate {
+            ms
+        } else {
+            ms.min(duration - 1)
+        };
         let from = self.supersede_seek();
         self.journal.record("audio.seek", "from_ms", from.into());
         let event = if remote {
@@ -331,28 +450,44 @@ impl Worker {
             self.journal
                 .record("audio.seek", "clamped_ms", target.into());
         }
-        self.pending_seek = Some(PendingSeek {
-            from,
-            target,
-            started: Instant::now(),
-            waiting_logged: false,
-        });
+        self.pending_seek = Some(PendingSeek::new(from, target));
         self.load(target, self.snapshot.playing);
     }
 
     pub fn advance(&mut self, automatic: bool) {
         if self.queue.advance(automatic) {
-            self.play_from(0);
+            self.play_selection(false);
         } else if automatic {
-            self.engine.stop();
-            self.ready = false;
-            self.snapshot.playing = false;
-            self.save_playback();
+            // Render hands a buffer to the OS before it is heard. Stop the
+            // device only at the end of the queue and after that buffer has
+            // played. A new selection or seek supersedes this deadline.
+            if self.output_until.is_none() {
+                self.output_until =
+                    Some(Instant::now() + self.engine.output_tail() + self.route_delay);
+            } else {
+                self.pause();
+            }
         }
     }
 
     pub fn pause(&mut self) {
-        self.engine.set_playing(false);
+        // A tap may arrive before the next worker poll observes the first block.
+        self.observe_playback();
+        self.pending_start = None;
+        self.upcoming = None;
+        if self.engine.finished() {
+            self.output_until = None;
+            // Pause can beat the next worker poll. Account for a seek
+            // rendered in that final block before stop resets the clock.
+            self.supersede_seek();
+            self.engine.stop();
+            self.ready = false;
+        } else {
+            self.engine.set_playing(false);
+        }
+        if self.snapshot.playing {
+            self.snapshot.timeline_revision += 1;
+        }
         self.snapshot.playing = false;
         self.save_playback();
     }
@@ -361,6 +496,7 @@ impl Worker {
         match action {
             Transport::Pause => self.pause(),
             Transport::Toggle if self.snapshot.playing => self.pause(),
+            Transport::Play if self.output_until.is_some() => self.play_selection(false),
             Transport::Play | Transport::Toggle => {
                 if let Some(seek) = &mut self.pending_seek
                     && !self.snapshot.playing
@@ -377,11 +513,11 @@ impl Worker {
             }
             Transport::Previous => {
                 self.queue.previous(self.engine.position_ms());
-                self.play_from(0);
+                self.play_selection(false);
             }
             Transport::PreviousTrack => {
                 if self.queue.previous_track() {
-                    self.play_from(0);
+                    self.play_selection(false);
                 }
             }
             Transport::Next => self.advance(false),
@@ -391,6 +527,7 @@ impl Worker {
                 self.save_playback();
             }
             Transport::Repeat => {
+                self.upcoming = None;
                 self.queue.cycle_repeat();
                 self.snapshot.repeat = self.queue.repeat;
                 self.save_playback();

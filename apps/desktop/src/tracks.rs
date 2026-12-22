@@ -2,58 +2,170 @@ use super::*;
 use gpui_base::ElementExt;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tooltip::Tooltip;
-use music_core::Track;
-use std::{cell::RefCell, collections::HashSet, rc::Rc, sync::Weak};
+use music_core::{ArtworkRequest, Track};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Weak};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TrackSource {
     Library,
+    Album,
     Playlist,
     Queue,
 }
 
-// A prepaint can repeat for the same visible rows while other covers arrive.
-// Remember misses per immutable list so a failed download can't trigger a loop.
-#[derive(Default)]
-struct RequestedRows {
-    list: Option<Weak<[Track]>>,
-    indices: HashSet<usize>,
+/// A separate scroll handle keeps the chooser, each collection and the
+/// currently playing queue from inheriting one another's positions.
+pub(super) struct ListPositions {
+    pub album: UniformListScrollHandle,
+    pub playlists: UniformListScrollHandle,
+    pub chooser: UniformListScrollHandle,
+    pub playlist: UniformListScrollHandle,
+    pub queue: UniformListScrollHandle,
+    pub suggestions: gpui_base::VirtualListScrollHandle,
+    pub requests: gpui_base::VirtualListScrollHandle,
+    pub catalog: discovery::CatalogSizes,
+    pub diagnostics: UniformListScrollHandle,
 }
 
-impl RequestedRows {
-    fn first_request(&mut self, tracks: &Arc<[Track]>, index: usize) -> bool {
-        let list = Arc::downgrade(tracks);
-        if !self.list.as_ref().is_some_and(|old| old.ptr_eq(&list)) {
-            self.list = Some(list);
-            self.indices.clear();
+impl Default for ListPositions {
+    fn default() -> Self {
+        Self {
+            album: UniformListScrollHandle::new(),
+            playlists: UniformListScrollHandle::new(),
+            chooser: UniformListScrollHandle::new(),
+            playlist: UniformListScrollHandle::new(),
+            queue: UniformListScrollHandle::new(),
+            suggestions: gpui_base::VirtualListScrollHandle::new(),
+            requests: gpui_base::VirtualListScrollHandle::new(),
+            catalog: discovery::CatalogSizes::default(),
+            diagnostics: UniformListScrollHandle::new(),
         }
-        self.indices.insert(index)
     }
 }
 
-#[derive(Default)]
-pub(super) struct RowArt(Rc<RefCell<RequestedRows>>);
+fn row_visible(row: usize, top: f32, height: f32) -> bool {
+    let y = row as f32 * SONG_HEIGHT;
+    y + SONG_HEIGHT > top && y < top + height
+}
 
-impl Shell {
-    fn track_cover(&self, tracks: &Arc<[Track]>, index: usize, current: bool) -> Div {
-        let art = tracks[index]
-            .cover_art
-            .as_deref()
-            .filter(|id| !id.is_empty());
-        let file = self.state.artwork(art);
-        cover(file, 42.)
-            .when(file.is_none() && art.is_some(), |tile| {
-                let client = self.client.clone();
-                let requested = self.row_art.0.clone();
-                let tracks = tracks.clone();
+impl ListPositions {
+    pub fn follow_queue(&self, previous: &Snapshot, view: &Snapshot) {
+        let Some(current) = view.current else { return };
+        if previous.shuffled != view.shuffled {
+            // Shuffling can move the playing occurrence thousands of rows.
+            self.queue
+                .scroll_to_item_strict(current, ScrollStrategy::Center);
+        } else if let Some(old) = previous.current.filter(|old| *old != current) {
+            // Leave the viewport alone when browsing away from playback.
+            let following = {
+                let list = self.queue.0.borrow();
+                list.last_item_size.is_some_and(|size| {
+                    row_visible(
+                        old,
+                        -f32::from(list.base_handle.offset().y),
+                        size.item.height.into(),
+                    )
+                })
+            };
+            if following {
+                self.queue.scroll_to_item(current, ScrollStrategy::Nearest);
+            }
+        }
+    }
+}
+
+// Prepaint may run more than once as covers arrive. Hold one request per
+// visible row and drop it after the first frame in which the row is absent.
+struct RequestedRows<T, R = ArtworkRequest> {
+    list: Option<Weak<[T]>>,
+    requests: HashMap<usize, (R, bool)>,
+}
+
+impl<T, R> Default for RequestedRows<T, R> {
+    fn default() -> Self {
+        Self {
+            list: None,
+            requests: HashMap::new(),
+        }
+    }
+}
+
+impl<T, R> RequestedRows<T, R> {
+    fn visible(&mut self, rows: &Arc<[T]>, index: usize, start: impl FnOnce() -> R) {
+        let list = Arc::downgrade(rows);
+        if !self.list.as_ref().is_some_and(|old| old.ptr_eq(&list)) {
+            self.list = Some(list);
+            self.requests.clear();
+        }
+        self.requests
+            .entry(index)
+            .or_insert_with(|| (start(), true))
+            .1 = true;
+    }
+
+    fn finish_frame(&mut self) {
+        self.requests
+            .retain(|_, (_, visible)| std::mem::take(visible));
+    }
+}
+
+pub(super) struct RowArt<T> {
+    requested: Rc<RefCell<RequestedRows<T>>>,
+    request: fn(&Client, &Arc<[T]>, usize) -> ArtworkRequest,
+}
+
+impl<T: 'static> RowArt<T> {
+    pub fn new(request: fn(&Client, &Arc<[T]>, usize) -> ArtworkRequest) -> Self {
+        Self {
+            requested: Rc::default(),
+            request,
+        }
+    }
+
+    pub fn finish_frame(&self) {
+        self.requested.borrow_mut().finish_frame();
+    }
+
+    pub fn tile(
+        &self,
+        shell: &Shell,
+        rows: &Arc<[T]>,
+        index: usize,
+        art: Option<&str>,
+        width: f32,
+    ) -> Div {
+        let file = shell.state.artwork(art);
+        cover(file, width).when(
+            file.is_none() && art.is_some_and(|id| !id.is_empty()),
+            |tile| {
+                let client = shell.client.clone();
+                let requested = self.requested.clone();
+                let request = self.request;
+                let rows = rows.clone();
                 tile.on_prepaint(move |bounds, window, _| {
-                    if bounds.intersects(&window.content_mask().bounds)
-                        && requested.borrow_mut().first_request(&tracks, index)
-                    {
-                        client.request_track_artwork(&tracks, index);
+                    if bounds.intersects(&window.content_mask().bounds) {
+                        requested
+                            .borrow_mut()
+                            .visible(&rows, index, || request(&client, &rows, index));
                     }
                 })
-            })
+            },
+        )
+    }
+}
+
+impl Shell {
+    fn editable_playlist(&self, source: TrackSource) -> Option<&music_core::Playlist> {
+        self.state
+            .playlists
+            .selected
+            .as_ref()
+            .filter(|info| source == TrackSource::Playlist && !info.readonly)
+    }
+
+    fn track_cover(&self, tracks: &Arc<[Track]>, index: usize, current: bool) -> Div {
+        self.row_art
+            .tile(self, tracks, index, tracks[index].cover_art.as_deref(), 42.)
             .when(current, |tile| {
                 tile.child(
                     row()
@@ -66,32 +178,13 @@ impl Shell {
             })
     }
 
-    pub(super) fn track_list(
-        &self,
-        tracks: &Arc<[Track]>,
-        layout: Layout,
+    pub(super) fn scrolling_rows<R: IntoElement>(
+        id: &'static str,
+        count: usize,
+        scroll: &UniformListScrollHandle,
         cx: &Context<Self>,
+        render_row: impl Fn(&Self, usize, &Context<Self>) -> R + 'static,
     ) -> Div {
-        col().w_full().children(
-            (0..tracks.len()).map(|i| self.track_row(i, tracks, TrackSource::Library, layout, cx)),
-        )
-    }
-
-    pub(super) fn long_tracks(
-        &self,
-        source: TrackSource,
-        layout: Layout,
-        cx: &Context<Self>,
-    ) -> Div {
-        let (tracks, scroll, id) = if source == TrackSource::Queue {
-            (self.state.queue.clone(), &self.queue_scroll, "queue-songs")
-        } else {
-            (
-                self.state.playlists.tracks.clone(),
-                &self.playlist_scroll,
-                "playlist-songs",
-            )
-        };
         div()
             .w_full()
             .flex_1()
@@ -101,17 +194,89 @@ impl Shell {
             .child(
                 uniform_list(
                     id,
-                    tracks.len(),
+                    count,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        range
-                            .map(|i| this.track_row(i, &tracks, source, layout, cx))
-                            .collect()
+                        range.map(|i| render_row(this, i, cx)).collect()
                     }),
                 )
                 .size_full()
                 .track_scroll(scroll),
             )
             .vertical_scrollbar(scroll)
+    }
+
+    pub(super) fn track_list(
+        &self,
+        source: TrackSource,
+    ) -> (&Arc<[Track]>, &UniformListScrollHandle, &'static str) {
+        match source {
+            TrackSource::Library => (
+                &self.state.results,
+                &self.library_pane.songs,
+                "matching-songs",
+            ),
+            TrackSource::Album => (&self.state.tracks, &self.scroll.album, "album-songs"),
+            TrackSource::Queue => (&self.state.queue, &self.scroll.queue, "queue-songs"),
+            TrackSource::Playlist => (
+                &self.state.playlists.tracks,
+                &self.scroll.playlist,
+                "playlist-songs",
+            ),
+        }
+    }
+
+    pub(super) fn long_tracks(
+        &self,
+        source: TrackSource,
+        layout: Layout,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (tracks, scroll, id) = self.track_list(source);
+        let tracks = tracks.clone();
+        let empty = tracks.is_empty();
+        let more = source == TrackSource::Library && self.state.more_songs;
+        let count = tracks.len() + usize::from(more);
+        let rows = Self::scrolling_rows(id, count, scroll, cx, move |this, i, cx| {
+            if i == tracks.len() {
+                return row()
+                    .w_full()
+                    .h(px(SONG_HEIGHT))
+                    .child(this.more_results(true, cx));
+            }
+            this.track_row(i, &tracks, source, layout, cx)
+        });
+        let Some(width) = layout
+            .album_column()
+            .filter(|_| !empty && source != TrackSource::Album)
+        else {
+            return rows;
+        };
+        // Match the play target's insets, leaving one slot per action.
+        let buttons = 1
+            + usize::from(source != TrackSource::Queue)
+            + usize::from(self.editable_playlist(source).is_some());
+        let labels = row()
+            .w_full()
+            .flex_shrink_0()
+            .pl_2()
+            .pr(px(14. + 12. + (SONG_ACTION + 4.) * buttons as f32))
+            .gap_3()
+            .pb_2()
+            .border_b_1()
+            .border_color(rgb(LINE))
+            .when(source != TrackSource::Library, |el| {
+                el.child(secondary("#").text_center().w(px(SONG_NUMBER)))
+            })
+            .child(secondary("Song").flex_1())
+            .child(secondary("Album").w(px(width)))
+            .child(secondary("Time").text_right().w(px(SONG_TIME)));
+        col()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .gap_1()
+            .child(labels)
+            .child(rows)
     }
 
     fn track_row(
@@ -126,73 +291,85 @@ impl Shell {
         let current = match source {
             TrackSource::Queue => self.state.current == Some(i),
             TrackSource::Playlist => self.state.playlists.current == Some(i),
-            TrackSource::Library => self
+            TrackSource::Album | TrackSource::Library => self
                 .state
                 .now_playing()
                 .is_some_and(|current| current.id == t.id),
         };
-        let album = source == TrackSource::Library && self.state.detail.is_some();
+        let album = source == TrackSource::Album;
         let show_artist = !album
             || self
                 .state
                 .detail
                 .as_ref()
                 .is_some_and(|a| a.artist != t.artist);
-        let wide = layout.content >= 760.;
-        let album_column = !album && wide;
+        let album_column = layout.album_column().filter(|_| !album);
+        let multi = album && self.state.multiple_discs;
         let number = if album {
-            t.track.map_or(i + 1, |n| n as usize)
+            t.track.filter(|n| *n > 0).map_or(i + 1, |n| n as usize)
         } else {
             i + 1
         };
-        let subtitle = if !album && !album_column && !t.album.is_empty() {
+        let subtitle = if !album && album_column.is_none() && !t.album.is_empty() {
             format!("{}  ·  {}", t.artist, t.album)
         } else {
             t.artist.clone()
         };
-        let play = t.id.clone();
-        let label = format!("{} — {}", t.title, t.artist);
-        let play_target = row()
-            .id(("track", i))
-            .focusable()
-            .tab_stop(true)
+        let play = TrackRow::new(tracks, i);
+        let disc = t.disc_number.unwrap_or(1).max(1);
+        let label = if multi {
+            format!("{} — {}, disc {disc}, track {number}", t.title, t.artist)
+        } else {
+            format!("{} — {}", t.title, t.artist)
+        };
+        let play_target = self
+            .list_item(
+                row().id(("track", i)),
+                keyboard::Collection::Tracks(source),
+                i,
+                cx,
+            )
             .role(Role::Button)
-            .aria_label(format!("Play {}, {}", t.title, t.artist))
-            .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
+            .aria_label(format!("Play {label}"))
+            .border_1()
+            .border_color(rgba(0x00000000))
+            .focus_visible(|el| el.border_color(rgb(ACCENT)))
             .flex_1()
             .min_w_0()
             .h_full()
             .gap_3()
-            .pl_2()
-            .pr_3()
+            .pl(px(7.))
+            .pr(px(11.))
             .cursor_pointer()
             .rounded(px(8.))
             .on_click(cx.listener(move |this, _, _, _| {
                 this.client.send(match source {
-                    TrackSource::Queue => Command::PlayQueue(i),
-                    TrackSource::Library => Command::PlayTrack(play.clone()),
-                    TrackSource::Playlist => {
-                        let Some(list) = &this.state.playlists.selected else {
-                            return;
-                        };
-                        Command::PlayPlaylist {
-                            id: list.id.clone(),
-                            index: i,
-                        }
-                    }
+                    TrackSource::Queue => Command::PlayQueue(play.clone()),
+                    TrackSource::Album | TrackSource::Library => Command::PlayTrack(play.clone()),
+                    TrackSource::Playlist => Command::PlayPlaylist(play.clone()),
                 })
             }))
-            .when(album || source != TrackSource::Library, |item| {
+            .when(source != TrackSource::Library, |item| {
                 item.child(
                     row()
-                        .w(px(if album || !wide { 32. } else { 42. }))
+                        .w(px(if multi {
+                            52.
+                        } else if album || album_column.is_none() {
+                            32.
+                        } else {
+                            SONG_NUMBER
+                        }))
                         .flex_shrink_0()
                         .justify_center()
                         .when(album && current, |el| {
                             el.child(symbol(Glyph::AudioLines, 18.).text_color(rgb(ACCENT)))
                         })
                         .when(!(album && current), |el| {
-                            el.child(secondary(number.to_string()))
+                            el.child(secondary(if multi {
+                                format!("{disc}–{number:02}")
+                            } else {
+                                number.to_string()
+                            }))
                         }),
                 )
             })
@@ -217,39 +394,38 @@ impl Shell {
                     )
                     .when(show_artist, |col| col.child(secondary(subtitle).truncate())),
             )
-            .when(album_column, |item| {
+            .when_some(album_column, |item, width| {
                 item.child(
                     secondary(t.album.clone())
-                        .w(px((layout.content * 0.26).min(370.)))
+                        .w(px(width))
+                        .flex_shrink_0()
                         .truncate(),
                 )
             })
             .child(
                 secondary(duration(t.duration))
                     .flex_shrink_0()
-                    .w(px(52.))
+                    .w(px(SONG_TIME))
                     .text_right(),
             );
 
         let list = tracks.clone();
         row()
             .w_full()
-            .h(px(if album { 50. } else { 62. }))
-            .pr(px(if source == TrackSource::Library {
-                4.
-            } else {
-                14.
-            }))
+            .h(px(if album { 50. } else { SONG_HEIGHT }))
+            .pr(px(14.))
             .flex_shrink_0()
             .rounded(px(9.))
             .gap_1()
             .when(current, |item| item.bg(rgb(TINT)))
-            .hover(move |item| item.bg(rgb(if current { 0x492b34 } else { HOVER })))
+            .hover(move |item| item.bg(rgb(if current { TINT_HOVER } else { HOVER })))
             .child(play_target)
             .when(source != TrackSource::Queue, |item| {
-                let enqueue = t.id.clone();
+                let enqueue = TrackRow::new(tracks, i);
                 item.child(
                     icon_button(("enqueue", i), "Add to queue", Glyph::ListPlus)
+                        .size(px(SONG_ACTION))
+                        .accessibility_label(format!("Add {} to queue", t.title))
                         .text_color(rgb(MUTED))
                         .on_click(cx.listener(move |this, _, _, _| {
                             this.client.send(Command::Enqueue(enqueue.clone()))
@@ -262,43 +438,68 @@ impl Shell {
                     "Add to playlist",
                     Glyph::BookmarkPlus,
                 )
+                .size(px(SONG_ACTION))
                 .text_color(rgb(MUTED))
                 .accessibility_label(format!("Add {} to playlist", t.title))
                 .disabled(self.state.playlists.saving)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.adding = Some(list[i].clone());
-                    this.removing = None;
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.scroll.chooser = UniformListScrollHandle::new();
+                    this.adding = Some(playlists::AddSong {
+                        track: list[i].clone(),
+                        source,
+                        index: i,
+                        active: (source == TrackSource::Queue && this.state.current == Some(i))
+                            .then_some(this.state.track_revision),
+                    });
+                    if window.last_input_was_keyboard() {
+                        this.playlist_name.focus_handle(cx).focus(window, cx);
+                    }
                     this.client.send(Command::RefreshPlaylists);
                     cx.notify();
                 })),
             )
-            .when(
-                source == TrackSource::Playlist
-                    && self
-                        .state
-                        .playlists
-                        .selected
-                        .as_ref()
-                        .is_some_and(|p| !p.readonly),
-                |item| item.child(self.remove_controls(i, t, cx)),
-            )
+            .when_some(self.editable_playlist(source), |item, info| {
+                item.child(self.remove_button(i, t, info, cx).size(px(SONG_ACTION)))
+            })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, RequestedRows, Track};
+    use super::{Arc, RequestedRows, Track, row_visible};
+
+    #[test]
+    fn queue_follows_only_when_the_playing_row_is_visible() {
+        assert!(!row_visible(9, 620., 248.));
+        assert!(row_visible(10, 620., 248.));
+        assert!(row_visible(13, 620., 248.));
+        assert!(!row_visible(14, 620., 248.));
+        assert!(row_visible(14, 620.5, 248.));
+        assert!(!row_visible(4099, 620.5, 248.));
+    }
 
     #[test]
     fn prepaint_requests_once_per_row_and_retries_for_a_new_list() {
         let mut requests = RequestedRows::default();
         let tracks: Arc<[Track]> = Arc::from([Track::default(), Track::default()]);
-        assert!(requests.first_request(&tracks, 0));
-        assert!(!requests.first_request(&tracks.clone(), 0));
-        assert!(requests.first_request(&tracks, 1));
-        assert!(!requests.first_request(&tracks, 0));
+        let first = Arc::new(());
+        let second = Arc::new(());
+        requests.visible(&tracks, 0, || first.clone());
+        requests.visible(&tracks.clone(), 0, || panic!("duplicate request"));
+        requests.visible(&tracks, 1, || second.clone());
+        requests.finish_frame();
+        assert_eq!(Arc::strong_count(&first), 2);
+        requests.visible(&tracks, 1, || panic!("still visible"));
+        requests.finish_frame();
+        assert_eq!(Arc::strong_count(&first), 1);
+        assert_eq!(Arc::strong_count(&second), 2);
+        requests.visible(&tracks, 0, || first.clone());
+        requests.visible(&tracks, 1, || panic!("still visible"));
+        assert_eq!(Arc::strong_count(&first), 2);
         let replacement: Arc<[Track]> = Arc::from(tracks.as_ref());
         drop(tracks);
-        assert!(requests.first_request(&replacement, 0));
+        requests.visible(&replacement, 0, || Arc::new(()));
+        assert_eq!(Arc::strong_count(&first), 1);
+        assert_eq!(Arc::strong_count(&second), 1);
     }
 }

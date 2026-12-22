@@ -5,15 +5,18 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+httpdate = "1"
+imagesize = { version = "0.15", default-features = false, features = ["jpeg", "png", "webp"] }
 music-http.workspace = true
 rand.workspace = true
 reqwest.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+serde = { workspace = true, features = ["rc"] }
 thiserror.workspace = true
 tokio.workspace = true
 url.workspace = true
 md-5 = "0.10"
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+serde_json.workspace = true
 wiremock.workspace = true

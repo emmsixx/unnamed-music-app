@@ -4,6 +4,14 @@ use gpui_component::button::ButtonCustomVariant;
 use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
 use music_core::{DOUBLE, HALF, MAX, MIN, NORMAL, Repeat, Transport};
 
+// Include the ends of the thumb in the hit target. The indicator's measured
+// bounds stay unchanged, so dragging and keyboard steps keep their precision.
+const END_PAD: f32 = 6.;
+
+fn slider_slot() -> Div {
+    div().flex_1().min_w_0().mx(px(-END_PAD))
+}
+
 // A thin rail inside a 24px pointer target. GPUI still owns keyboard, touch,
 // dragging and accessibility. The thumb and fill share the same measured bounds.
 fn slider(
@@ -69,11 +77,20 @@ fn slider(
                 .disabled(disabled)
                 .flex()
                 .items_center()
+                .px(px(END_PAD))
                 .w_full()
                 .h(px(24.))
                 .when(!disabled, |el| el.cursor_pointer())
                 .child(rail),
         )
+}
+
+fn seek_limit(duration_ms: u32) -> f32 {
+    if duration_ms == 0 {
+        1.
+    } else {
+        duration_ms as f32 / 1000.
+    }
 }
 
 fn selected_mode(button: Button, selected: bool) -> Button {
@@ -84,19 +101,81 @@ fn selected_mode(button: Button, selected: bool) -> Button {
         .when(!selected, |b| b.text_color(rgb(0xd0d0da)))
 }
 
+// Roughly half a physical pixel per tick. The device advances source time
+// independently. Changes to playback state arrive on their own subscription.
+fn tick_interval(width: f32, seconds: u32, speed: u16, active: bool) -> Duration {
+    let ms = if !active {
+        500.
+    } else if seconds == 0 {
+        250.
+    } else {
+        (seconds as f32 * 50_000. / (width * f32::from(speed))).clamp(80., 250.)
+    };
+    Duration::from_millis(ms.round() as u64)
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Scrub {
+    #[default]
+    Idle,
+    Pressed,
+    Preview(u32),
+    // Escape can arrive between a press and GPUI starting its drag. Ignore
+    // the remaining movement from this press, even outside the slider.
+    Cancelled,
+}
+
+impl Scrub {
+    fn active(self) -> bool {
+        matches!(self, Self::Pressed | Self::Preview(_))
+    }
+
+    fn change(&mut self, seconds: f32) -> bool {
+        if *self == Self::Cancelled {
+            return false;
+        }
+        *self = Self::Preview((seconds * 1000.).round() as u32);
+        true
+    }
+
+    fn cancel(&mut self) -> bool {
+        if !self.active() {
+            return false;
+        }
+        *self = Self::Cancelled;
+        true
+    }
+
+    fn commit(&mut self) -> Option<u32> {
+        match std::mem::take(self) {
+            Self::Preview(ms) => Some(ms),
+            _ => None,
+        }
+    }
+
+    fn release_pointer(&mut self) {
+        // A real drag still needs GPUI's slider release, which is delivered
+        // after mouse-up. A thumb press without movement ends here.
+        if !matches!(self, Self::Preview(_)) {
+            *self = Self::Idle;
+        }
+    }
+}
+
 pub struct Player {
     client: Arc<Client>,
     state: Arc<Snapshot>,
     speed: Entity<SliderState>,
     volume: Entity<SliderState>,
     seek: Entity<SliderState>,
-    scrubbing: bool,
+    scrub: Scrub,
     position: u32,
+    clock: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Player {
-    pub fn new(client: Arc<Client>, cx: &mut Context<Self>) -> Self {
+    pub fn new(client: Arc<Client>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = client.snapshot();
         let speed = cx.new(|_| {
             SliderState::new()
@@ -105,7 +184,14 @@ impl Player {
                 .step(1.)
                 .default_value(state.speed as f32)
         });
-        let seek = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
+        // Real seconds for accessibility. A continuous slider keeps pointer
+        // precision and GPUI gives arrow keys 1% steps (10% for Page Up/Down).
+        let seek = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(seek_limit(state.duration_ms()))
+                .step(0.)
+        });
         let volume = cx.new(|_| {
             SliderState::new()
                 .min(0.)
@@ -118,48 +204,77 @@ impl Player {
                 this.client.send(Command::Speed(rate.round() as u16));
             }
         });
-        let s2 = cx.subscribe(&seek, |this: &mut Self, _, ev: &SliderEvent, cx| {
-            let Some(track) = this.state.now_playing().filter(|t| t.duration > 0) else {
-                this.scrubbing = false;
-                return;
-            };
-            match ev {
-                SliderEvent::Change(SliderValue::Single(f)) => {
-                    this.scrubbing = true;
-                    this.position = (f * track.duration as f32 * 1000.) as u32;
-                    cx.notify();
+        let s2 = cx.subscribe_in(
+            &seek,
+            window,
+            |this: &mut Self, _, ev: &SliderEvent, window, cx| {
+                if this.state.duration_ms() == 0 {
+                    this.scrub = Scrub::Idle;
+                    return;
                 }
-                SliderEvent::Release(SliderValue::Single(f)) if this.scrubbing => {
-                    this.scrubbing = false;
-                    this.client
-                        .send(Command::Seek((f * track.duration as f32 * 1000.) as u32));
+                match ev {
+                    SliderEvent::Change(SliderValue::Single(seconds)) => {
+                        if !this.scrub.change(*seconds) {
+                            this.tick(window, cx);
+                        }
+                        cx.notify();
+                    }
+                    SliderEvent::Release(_) => {
+                        // A duration can be corrected during a drag.
+                        // Commit exactly the time shown in the preview.
+                        if let Some(target) = this.scrub.commit() {
+                            this.position = target;
+                            this.client.send(this.state.seek(target));
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
-        });
+            },
+        );
         let s3 = cx.subscribe(&volume, |this: &mut Self, _, ev: &SliderEvent, _| {
             if let SliderEvent::Change(SliderValue::Single(level)) = ev {
                 this.client.send(Command::Volume(level.round() as u8));
             }
         });
-        Self {
+        let visibility = cx.observe_window_visibility(window, |this, _, window, cx| {
+            this.sync_clock(window, cx);
+        });
+        let focus = cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.cancel_seek(window, cx);
+            } else {
+                this.scrub.release_pointer();
+            }
+            this.sync_clock(window, cx);
+        });
+        let mut player = Self {
             state,
             client,
             speed,
             volume,
             seek,
-            scrubbing: false,
+            scrub: Scrub::Idle,
             position: 0,
-            _subscriptions: vec![s1, s2, s3],
+            clock: None,
+            _subscriptions: vec![s1, s2, s3, visibility, focus],
+        };
+        player.sync_clock(window, cx);
+        player
+    }
+
+    pub(super) fn cancel_seek(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.scrub.cancel() {
+            return false;
         }
+        cx.stop_active_drag(window);
+        self.tick(window, cx);
+        cx.notify();
+        true
     }
 
     pub fn update(&mut self, state: Arc<Snapshot>, window: &mut Window, cx: &mut Context<Self>) {
-        if !window.is_window_active()
-            || self.state.current != state.current
-            || self.state.now_playing().map(|t| &t.id) != state.now_playing().map(|t| &t.id)
-        {
-            self.scrubbing = false;
+        if !window.is_window_active() || self.state.track_revision != state.track_revision {
+            self.cancel_seek(window, cx);
         }
         if self.state.speed != state.speed {
             self.speed
@@ -170,15 +285,58 @@ impl Player {
                 slider.set_value(f32::from(state.volume.percent()), window, cx)
             });
         }
-        if !self.scrubbing {
-            self.position = self.client.position_ms();
-            let duration = state.now_playing().map_or(0, |s| s.duration);
-            let fraction = (self.position as f32 / (duration.max(1) as f32 * 1000.)).clamp(0., 1.);
-            self.seek
-                .update(cx, |s, cx| s.set_value(fraction, window, cx));
-        }
         self.state = state;
+        self.sync_clock(window, cx);
         cx.notify();
+    }
+
+    fn sync_clock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tick(window, cx);
+        if !self.state.playing || self.state.buffering || !window.is_visible() {
+            self.clock = None;
+        } else if self.clock.is_none() {
+            self.clock = Some(cx.spawn_in(window, async move |player, cx| {
+                let mut delay = Duration::from_millis(80);
+                loop {
+                    cx.background_executor().timer(delay).await;
+                    let Ok(next) = player.update_in(cx, |this, window, cx| {
+                        this.tick(window, cx);
+                        let layout = PlayerLayout::new(window.viewport_size().width.into());
+                        tick_interval(
+                            layout.seek * window.scale_factor(),
+                            this.state.duration(),
+                            this.state.speed,
+                            window.is_window_active(),
+                        )
+                    }) else {
+                        break;
+                    };
+                    delay = next;
+                }
+            }));
+        }
+    }
+
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.scrub.active() {
+            let position = self.client.position_ms();
+            let length = seek_limit(self.state.duration_ms());
+            let seconds = (position as f32 / 1000.).min(length);
+            let slider = self.seek.read(cx);
+            if slider.max_value() != length || slider.value().end() != seconds {
+                self.seek.update(cx, |s, cx| {
+                    if s.max_value() != length {
+                        s.set_max(length, window, cx);
+                    }
+                    s.set_value(seconds, window, cx);
+                });
+                cx.notify();
+            }
+            if self.position / 1_000 != position / 1_000 {
+                cx.notify();
+            }
+            self.position = position;
+        }
     }
 
     fn transport(
@@ -282,7 +440,7 @@ impl Player {
             )
     }
 
-    fn levels(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn levels(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let level = self.state.volume.percent();
         let (label, glyph) = match level {
             0 => ("Unmute", Glyph::VolumeX),
@@ -328,7 +486,7 @@ impl Player {
                     .justify_center()
                     .child(symbol(Glyph::Gauge, 16.).text_color(rgb(MUTED))),
             )
-            .child(div().flex_1().min_w_0().child(slider(
+            .child(slider_slot().child(slider(
                 &self.speed,
                 "Playback speed, percent",
                 ACCENT,
@@ -353,7 +511,7 @@ impl Player {
                     .small()
                     .on_click(cx.listener(|this, _, _, _| this.client.send(Command::ToggleMute))),
             )
-            .child(div().flex_1().min_w_0().child(slider(
+            .child(slider_slot().child(slider(
                 &self.volume,
                 "Volume, percent",
                 TEXT,
@@ -363,6 +521,19 @@ impl Player {
             )))
             .child(secondary(format!("{level}%")).w(px(51.)).text_right());
         col()
+            .id("playback-levels")
+            .when(self.state.playing, |levels| {
+                levels
+                    .on_hover(cx.listener(|this, inside, _, _| {
+                        if *inside {
+                            this.client.prepare_adjustment();
+                        }
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.client.prepare_adjustment()),
+                    )
+            })
             .w_full()
             .gap(px(2.))
             .child(presets)
@@ -375,7 +546,8 @@ impl Render for Player {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let width = f32::from(window.viewport_size().width);
         let narrow = width < 1000.;
-        let side = (width * 0.213).clamp(200., 274.);
+        let layout = PlayerLayout::new(width);
+        let side = layout.side;
         let track = self.state.now_playing();
         let info = row()
             .w(px(side))
@@ -409,7 +581,7 @@ impl Render for Player {
                     )
                     .when_some(track, |column, t| {
                         column.child(
-                            secondary(if self.client.buffering() {
+                            secondary(if self.state.buffering {
                                 "Buffering…".into()
                             } else {
                                 t.artist.clone()
@@ -418,24 +590,46 @@ impl Render for Player {
                         )
                     }),
             );
-        let length = track.map_or(0, |t| t.duration);
-        let elapsed = secondary(duration(self.position / 1000))
+        let length = self.state.duration();
+        let displayed = match self.scrub {
+            Scrub::Preview(ms) => ms,
+            _ => self.position,
+        };
+        let elapsed = secondary(duration(displayed / 1000))
             .text_xs()
-            .w(px(43.))
+            .w(px(CLOCK_WIDTH))
             .text_right();
-        let total = secondary(duration(length)).text_xs().w(px(43.));
+        let total = secondary(duration(length)).text_xs().w(px(CLOCK_WIDTH));
+        let release =
+            |this: &mut Self, event: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>| {
+                if event.button == MouseButton::Left {
+                    this.scrub.release_pointer();
+                }
+            };
         let progress = row()
             .w_full()
             .gap_3()
             .child(elapsed)
-            .child(div().min_w_0().flex_1().child(slider(
-                &self.seek,
-                "Seek",
-                ACCENT,
-                length == 0,
-                window,
-                cx,
-            )))
+            .child(
+                slider_slot()
+                    .capture_any_mouse_down(cx.listener(
+                        move |this, event: &MouseDownEvent, _, _| {
+                            if event.button == MouseButton::Left && length > 0 {
+                                this.scrub = Scrub::Pressed;
+                            }
+                        },
+                    ))
+                    .capture_any_mouse_up(cx.listener(release))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(release))
+                    .child(slider(
+                        &self.seek,
+                        "Playback position, seconds",
+                        ACCENT,
+                        length == 0,
+                        window,
+                        cx,
+                    )),
+            )
             .child(total);
         row()
             .w_full()
@@ -444,8 +638,8 @@ impl Render for Player {
             .bg(rgb(PANEL))
             .border_t_1()
             .border_color(rgb(LINE))
-            .gap(px(if narrow { 16. } else { 28. }))
-            .px(px(if narrow { 17. } else { 24. }))
+            .gap(px(layout.gap))
+            .px(px(layout.padding))
             .child(info)
             .child(
                 row().min_w_0().flex_1().justify_center().child(
@@ -463,5 +657,61 @@ impl Render for Player {
                     .flex_shrink_0()
                     .child(self.levels(window, cx)),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PlayerLayout, Scrub, seek_limit, tick_interval};
+
+    #[test]
+    fn escape_or_blur_discards_every_remaining_movement_in_a_press() {
+        for mut scrub in [Scrub::Pressed, Scrub::Preview(50_000)] {
+            assert!(scrub.cancel());
+            assert!(!scrub.active());
+            assert!(!scrub.change(60.));
+            scrub.release_pointer();
+            assert_eq!(scrub.commit(), None);
+            // Keyboard and accessibility changes need no pointer press.
+            assert!(scrub.change(1.81));
+            assert_eq!(scrub.commit(), Some(1_810));
+        }
+    }
+
+    #[test]
+    fn a_drag_only_commits_the_last_preview_once() {
+        let mut scrub = Scrub::Pressed;
+        assert!(scrub.change(106.678));
+        assert!(scrub.change(45.830));
+        scrub.release_pointer();
+        assert_eq!(scrub.commit(), Some(45_830));
+        assert_eq!(scrub.commit(), None);
+        assert!(!scrub.active());
+        let mut held = Scrub::Pressed;
+        held.release_pointer();
+        assert!(!held.active());
+        assert_eq!(held.commit(), None);
+    }
+
+    #[test]
+    fn seek_slider_maps_fractional_endpoints_to_source_milliseconds() {
+        for ms in [1, 379, 1_750, 8_855, 351_897] {
+            let mut scrub = Scrub::Pressed;
+            assert!(scrub.change(seek_limit(ms)));
+            assert_eq!(scrub.commit(), Some(ms));
+        }
+        assert!(seek_limit(0).is_finite() && seek_limit(0) > 0.);
+    }
+
+    #[test]
+    fn clock_frequency_tracks_the_visible_motion_of_the_thumb() {
+        let width = PlayerLayout::new(1190.).seek;
+        let delay = |seconds, speed| tick_interval(width, seconds, speed, true).as_millis();
+        assert_eq!(delay(20, 200), 80);
+        assert_eq!(delay(181, 50), 250);
+        assert_eq!(delay(181, 100), 193);
+        assert_eq!(delay(181, 200), 96);
+        assert_eq!(delay(0, 100), 250);
+        assert_eq!(tick_interval(width, 20, 150, false).as_millis(), 500);
     }
 }

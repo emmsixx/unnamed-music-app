@@ -28,7 +28,7 @@ Omit `--release` for faster development builds. The first build compiles GPUI an
 
 ### Windows download from GitHub Actions
 
-Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/actions/workflows/windows.yml) and choose **Run workflow** on `main`, or run `gh workflow run windows.yml --ref main`. After the volume and seek tests and release build pass, download the unsigned x64 executable from the summary. For matching Windows and iPhone downloads, use `gh workflow run ipa.yml --ref main -f windows=true`.
+Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/actions/workflows/windows.yml) and choose **Run workflow** on `main`, or run `gh workflow run windows.yml --ref main`. After the playback and artwork tests and release build pass, download the unsigned x64 executable from the summary. For matching Windows and iPhone downloads, use `gh workflow run ipa.yml --ref main -f windows=true`.
 
 ## Connect and listen
 
@@ -39,21 +39,58 @@ Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/action
 5. Drag the seek bar and release to jump. On iPhone you can also tap the bar. While paused, only the last position you choose loads when you press **Play**. If the jump fails before audio starts, the player pauses at the last point you heard.
 6. On desktop, the speaker slider below speed changes only this app's volume. Click the speaker to mute or restore the last nonzero level. The app remembers the setting for each account. Use the device's own volume controls on iPhone.
 
+If a saved connection fails when the app opens, choose **Retry saved sign-in** once Navidrome is reachable. For Lidarr, choose **Retry Lidarr** in Discover or Requests. You can keep listening while Lidarr is unavailable. **Settings** lets you retry or remove that connection separately. If the system credential store takes longer than five seconds to respond at startup, you can sign in again. You can pause or sign out while a credential save is pending. A late response cannot reopen a signed-out account.
+
 On iPhone, **swipe left** on the mini-player above the tabs for the next song or **swipe right** for the previous one. A right swipe goes back one song even after three seconds, when the **Previous** button would restart the current song. Swipes wrap around the queue only with Repeat All.
 
 Tap the artwork or title to open Now Playing. VoiceOver offers **Previous track** and **Next track** on the same control.
 
-On desktop, type in the search field above the albums and press **Enter** or click the magnifying glass. Clear the field to return to **Recently added**. The waveform marks the current album and song. Use **Tab** to focus a player slider and the arrow keys to adjust it.
+Search the library by album, artist or song. When you find both **Albums** and **Songs**, switch between them above the results. A **+** after the count means there may be more. Use **Load more albums** or **Load more songs** at the end of each list. A failed page can be retried in place. Loading more leaves the playing queue alone. Cached matches can appear while Navidrome responds. Clear your search to return to **Recently added**. A waveform marks the current album and song.
 
-The core streams originals and can ask Navidrome for MP3 when it cannot decode a format. It buffers up to 2 MiB of encoded audio in memory ahead of decoding, so speed changes stay responsive. SQLite stores account-specific metadata and player state.
+### Desktop controls
+
+| To | Use |
+| --- | --- |
+| Focus the search or filter on the current page | **Ctrl+F** on Windows and Linux, **Cmd+F** on Mac |
+| Submit a library or discovery search | **Enter** or the magnifying glass |
+| Move focus forward or back | **Tab** or **Shift+Tab** |
+| Browse album covers | Arrow keys. **Home** and **End** jump to the first and last loaded albums. |
+| Move through a song list or playlists | **Up** and **Down**, or **Home** and **End**. Press **Tab** for a song’s actions. |
+| Browse Discover results or Requests | **Up** and **Down**, or **Home** and **End**. **Enter** opens an available album or a request confirmation. **Esc** returns to the same entry. |
+| Open a focused album or playlist, or play a focused song | **Enter** |
+| Adjust a focused slider | Arrow keys. On the seek bar, arrows move 1% of the track and **Page Up** or **Page Down** move 10%. |
+| Cancel a seek while dragging | **Esc** or switch away from the window |
+| Clear a search, dismiss a dialog or go back from an album or playlist | **Esc** |
+
+### Streaming and recovery
+
+The player requests original audio and only asks Navidrome for MP3 when it cannot decode the original format. After a fallback, seeks request fresh MP3 audio directly for the rest of that queue entry. A song change or an explicit retry after a failure starts with the original again.
+
+The player buffers up to 2 MiB of encoded audio in memory. When the entire file fits and the received length matches, you can seek within it even if the proxy omits range support.
+
+On a busy connection the player gives audio priority over cover downloads. Covers already on disk can still appear while new downloads wait. A high-bitrate song at Double Time may take a little longer to start so it can play through a gap between the first packets. Seeking skips this extra startup step.
+
+To cover short delays, the player normally keeps about 160 ms of decoded music ready. It can start with about 40 ms or one device block, whichever is longer. While you adjust speed or volume, it keeps a shorter buffer so you hear changes sooner. Muting silences queued audio and the song keeps playing.
+
+While the last decoded samples play, the app can open the next queued song’s connection. The queue, clock and audio switch at the track boundary. Pausing or seeking cancels the pending request. You may see a stream request slightly before a song starts in Navidrome’s logs.
+
+If the server or proxy doesn't offer byte ranges, a jump can still require downloading the audio before the selected point. The player skips decoding earlier packets where the format allows. A known file size still helps it check MP3 duration. Small M4A files with the index at the end can take longer to start on these connections because the player waits for the original to finish downloading.
+
+For larger files, the player can reuse recent audio when the server supports byte ranges and identifies the file consistently. If you jump into that part of the song, playback can start from memory. The next download begins where the buffer ends. The player checks that the file still matches before playing any new bytes.
+
+Library listings show whole seconds. Where the audio provides a more precise length, the player and lock screen use it so you can seek through the final fraction of a second. Speed changes leave the song’s length and position in source time.
+
+For variable bitrate MP3s the player builds a seek index and can correct a bad duration as it reads the song. For large FLAC and Ogg Opus files it can jump near the target and use timestamps in the audio to find the requested sample. For single-track AAC files in MP4, the player can skip encoder delay and padding when the timing metadata agrees with the sample count. Restarting the same queue entry or using Repeat One can reuse that song’s buffer. Changing songs or signing out releases it.
+
+The app keeps metadata, thumbnails and player state in separate caches for each account. The app prioritizes the selected collection and playing track. It skips downloads for rows you scroll past and frees up space for visible covers if earlier downloads stall. When a song has no artwork of its own, it can use its album cover if Navidrome has already identified the album. A missing image leaves a record placeholder and doesn't block playback.
 
 If a stream stalls or drops, the client can reconnect at the first missing byte when Navidrome and any reverse proxy support byte ranges. It checks the returned range before continuing. The client can retry twice in a row. After a reconnect, playing through 15 seconds of the song and receiving another 64 KiB of audio restores both retries. Time spent paused or waiting for audio doesn't count.
 
-If the last connection stalls, it gets the full 20-second read timeout. If recovery fails or the stream cannot resume safely, playback pauses. Press **Play** to reload at the last position you heard. A server without range support may need to stream the beginning again to reach that point.
+When a range retry is available, the player can retry after five seconds waiting for a range response or the next audio chunk. The last attempt and sequential streams get the full 20-second read timeout. If recovery fails or the stream cannot resume safely, playback pauses. Press **Play** to reload at the last position you heard. A server without range support may need to stream the beginning again to reach that point.
 
 ## Playlists on Navidrome
 
-Open **Playlists** beside **Library**. Choose a playlist to play it from the beginning or select any song to start there. The player takes a copy of that order. Later playlist edits leave your current queue alone.
+Open **Playlists** beside **Library**. Playlists are listed alphabetically. Songs follow the order saved on Navidrome. Choose a playlist to play it from the beginning or select any song to start there. The player takes a copy of that order. Later playlist edits leave your current queue alone.
 
 - Create an empty playlist from **Playlists**, or start one with a song from an album, search results, another playlist or the queue. Use the bookmark with a plus on desktop or the song’s **…** menu on iPhone and choose **Add to Playlist**.
 - To remove a song, choose the minus button on desktop or **Remove from Playlist** on iPhone, then confirm. Only the selected occurrence is removed. Read-only playlists can be played.
@@ -63,12 +100,22 @@ The app checks the song order before removal and reads the result back after an 
 
 ## Find and request an album
 
-**Discover** searches MusicBrainz and, when linked, Lidarr. Choose one of the artists from recent additions to browse more of their releases, with missing albums first. Only submitted searches and selected artist names go to the external catalog. The app keeps listening history private.
+**Discover** searches MusicBrainz and, when linked, Lidarr. Choose an artist from recent additions to browse more releases, with missing albums first. If one service is slow, you can use the first results while more arrive. Albums already on screen keep their positions. Only submitted searches and selected artist names go to the external catalog. The app keeps listening history private.
+
+If MusicBrainz is busy, cached searches and Lidarr results stay available. When neither has results, Discover shows how long to wait before another search. In exported logs, `retry_after_seconds` follows an HTTP error and `deferred_seconds` means the app skipped a request during that wait.
 
 1. Configure Lidarr's indexers, download client, root folder and default quality and metadata profiles. Navidrome must scan the music that Lidarr imports. Each server can use a different path to the same storage.
 2. In **Settings**, enter the Lidarr base address and API key. With more than one root, enter its exact path as Lidarr sees it. With one root, leave the field blank.
-3. Search in **Discover**, request the album and confirm the artist and title. The app checks Navidrome and existing Lidarr records before adding or monitoring the selected release group. It preserves existing artist settings.
-4. Follow **Requests** through search, download, import and indexing. **Waiting for Navidrome** means Lidarr has files. **Ready** requires an album with tracks in Navidrome. Refresh if the server has just scanned the files. If a write was interrupted, check Lidarr before retrying.
+3. Search in **Discover**, request the album and confirm the artist and title. The app checks Navidrome and Lidarr first. For a new album it verifies the saved artist and album, then asks Lidarr to search for just that album. Existing artist settings stay intact.
+4. Follow **Requests** through search, download, import and indexing. **Waiting for release** means Lidarr is monitoring the album with no active search or download. **Waiting for Navidrome** means Lidarr reports an import. **Ready** requires a matching album with tracks in Navidrome.
+5. Active requests refresh about every 20 seconds while the app is in the foreground. Idle monitored albums refresh about every two minutes. Open **Requests** or refresh it for an immediate check.
+6. If an import is incomplete or a save was interrupted, check Lidarr. Refresh **Requests** after fixing it. A refresh only reads status and can recover entries marked **Needs attention**. Confirm a retry only if the album still needs a search.
+
+If the app can’t read saved requests, select **Retry** in Discover or Requests. Playback and catalog search stay available. Retry reads your history and checks existing requests without submitting an album. When some entries are damaged, the app keeps a local copy of the original history, restores the readable entries and tells you to check Lidarr for missing albums.
+
+If Discover can reach the catalog but Navidrome is unavailable, the results stay visible. **Retry** checks your library again without sending another catalog search. Requests check later Navidrome pages for albums that share a title. If a page fails, repeats, or exceeds the lookup limit, the app stops before sending anything to Lidarr.
+
+If the album details or Lidarr connection change while you’re confirming a request, the app asks you to check the selection again. If Navidrome later reports that a saved album ID is missing, opening it checks the library once for a unique replacement. This leaves your queue and saved playlists alone.
 
 Server availability, metadata, releases, download configuration and scan schedules affect when an album becomes playable. A request alone does not guarantee an import.
 
@@ -107,11 +154,47 @@ On a phone, allow local network access for LAN servers. Use the server's reachab
 
 ## Diagnostics and verification
 
-Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the sidebar. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The export includes at most 600 events with UTC timestamps. Each new startup records its release and build so sessions from different installs can be identified. Logs exclude server URLs, credentials, search text, track names and response bodies.
+Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the sidebar. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The list shows the newest events first. Search for a label like **Stream resumed** or an original event name like `resumed_at_ms`. A song position such as `1:40.571` is the same as `100571` in the text log. Processing times include the unit `ms`.
 
-For stuttering, look for `audio  underruns` (the cumulative count of times audio ran out). A `navidrome.stream.retry` entry identifies the reason for reconnecting. A subsequent `resumed_at_ms` marks the first audio received after a retry. `retries_restored_at_ms` means sustained playback restored both retries. `stream_failed_at_ms` marks a stop. Positions are milliseconds into the original song. Check the nearby service name and error type to distinguish a timeout, HTTP status, dropped response or rejected range from a decoder or output failure. Lidarr and MusicBrainz have separate entries.
+Copying or sharing always includes the full snapshot of up to 600 events in chronological order with UTC timestamps, even if a filter is active. Refresh before sharing to include events that occurred while you were reading. Each new startup records its release and build so sessions from different installs can be identified. Logs exclude server URLs, credentials, search text, track names and response bodies.
 
-For jumps, look for `audio.seek`. A slider sends `requested_ms` and the iPhone's system controls send `remote_requested_ms`. A stream can open before the device renders any samples. After two seconds without output, `waiting_at_ms` records the target. `rendered_at_ms` confirms where output reached on the new stream and `latency_ms` gives the approximate wait. `superseded_ms` means a newer action replaced the jump. On failure, check `failed_at_ms`, `restored_ms` and the adjacent error.
+If signing in is slow, `navidrome  authenticated_after_ms` measures server verification. `storage  restored_after_ms` measures opening the local database and restoring the queue and album cache. A local `storage  open_failed` can leave playback available without saved progress.
+
+For a slow start or a gap between songs, filter on `audio.start`. The `*_opened_after_ms` events measure when a stream or buffered file became available after the song was selected. `rendered_after_ms` measures when the player first observed samples leaving the audio buffer. The speaker or headphones can add their own delay. If startup takes two seconds, the player records one clue about the wait.
+
+| Event | What the player saw |
+| --- | --- |
+| `waiting_for_stream_ms` | The stream hadn’t opened yet |
+| `waiting_for_audio_ms` | The stream opened but audio was still being read, decoded or buffered |
+| `waiting_for_device_ms` | The buffer was full or the whole song was queued, waiting for output |
+
+If you see `navidrome.stream  trailer_read_ms`, the player made a separate request for metadata at the end of the file. The value measures that request alone. It can explain a delay even after the stream opened.
+
+For stuttering, check which counter increased. `audio  underruns` counts times the player ran out of decoded audio. On desktop, `audio  output_underruns` counts interruptions reported by the audio driver. On iPhone, `audio  output_latency_ms` records the estimated delay to the speaker or headphones. The player uses it to let the last notes finish before stopping the output.
+
+Playback logs `audio  output_opening` when the app asks the device to start and `audio  output_ready` when it succeeds. If decoded audio waits five seconds for the device to open, the log shows `audio  output_open_stalled_at_ms`. If the device started and then stopped consuming audio for five seconds, look for `audio  output_stalled_at_ms`. In either case the app pauses at the current position. Check your headphones or speakers and press **Play** to reopen the output. On desktop, `audio  output_rate_hz` records a change in the device sample rate. The song position and your chosen playback speed carry over.
+
+`audio  incomplete_audio` means an MP3 stopped well before its own declared frame count. Playback pauses at your last position. Press **Play** to retry. If it always stops at the same point, check the original file. Some MP3s have no frame count, so a clean response alone can’t prove the file is complete.
+
+A `navidrome.stream.retry` entry identifies the reason for reconnecting. A subsequent `resumed_at_ms` marks the first audio received after a retry. `retries_restored_at_ms` means sustained playback restored both retries. `stream_failed_at_ms` marks a stop. Positions are milliseconds into the original song. Check the nearby service name and error type to distinguish a timeout, HTTP status, dropped response or rejected range from a decoder or output failure. Lidarr and MusicBrainz have separate entries.
+
+For jumps, filter on `audio.seek`. Positions refer to the source track. Timings ending in `after_ms` and the final `latency_ms` run from the request. If the jump is paused, the timer starts again when you press Play.
+
+| Events | Meaning |
+| --- | --- |
+| `requested_ms`, `remote_requested_ms` | Target from the app or the iPhone's system controls |
+| `paused_at_ms` | The jump will load on Play |
+| `navidrome.stream  mp3_fallback` | The original could not be decoded and the app requested MP3 from Navidrome |
+| `server_offset_ms` | How far into the song Navidrome was asked to start the MP3 stream |
+| `buffered_opened_after_ms`, `source_reused_after_ms` | The player used a complete in-memory track or reopened a known source |
+| `window_reused_bytes` | How many bytes were already available from the new read position on a large track |
+| `indexed_from_ms`, `range_received_after_ms` | The starting MP3 checkpoint or the wait for a range response |
+| `waiting_at_ms` | No audio has reached the device after two seconds |
+| `rendered_at_ms`, `latency_ms` | The device rendered samples from the new position and the player recorded how long it took |
+| `superseded_ms`, `track_changed_ms` | A later action replaced the jump or the song changed before the slider was released |
+| `failed_at_ms`, `restored_ms` | The jump failed and the player returned to the last position heard. Check the nearby error. |
+
+### Local checks
 
 ```sh
 cargo fmt --all -- --check
@@ -122,7 +205,17 @@ python3 scripts/test_package.py
 
 The default tests use synthetic audio and local HTTP fixtures. The speed test checks pitch and source time at all 151 rates while a single stream stays open. Run just that test with `cargo test --locked -p music-core all_speed_steps`.
 
+Run `cargo test --locked -p music-core worker::restore` to check sign-in, sign-out and playback with a locked local database. The tests open a second SQLite connection to a disposable library and simulate a locked credential store in memory. `cargo test --locked -p music-core tests::requests` checks that an album request reaches the server only after its local record is saved.
+
 Run `cargo test --locked -p music-core tests::seeking` to verify the pitches actually rendered at different positions, including backward seeks, repeated changes while paused, replacement of a stalled seek and a proxy ignoring a byte range.
+
+With FFmpeg on your path and its libmp3lame, libopus and libvorbis encoders enabled, run `cargo test --locked -p music-core seek_formats -- --ignored`. These tests generate MP3, AAC, ALAC, Opus, Vorbis, FLAC and WAV tracks. They check pitch and compare decoded samples after each jump with uninterrupted playback through the end of the track. They also check the first audible samples and the exact output length for AAC at 44.1 and 48 kHz.
+
+On an otherwise idle machine, run `cargo test --release --locked -p music-core max_speed_stays_audible -- --ignored` to check playback at 2× while a local server stalls.
+
+With Swift and Python 3 installed on Linux or macOS, run `./scripts/test-swift.sh` to check layout, gestures and playback through the generated Swift bindings. It opens a temporary loopback library, plays the last of 180 songs and measures the rendered audio and source clock after a remote seek and a paused backward seek. A test device simulates a delayed start, headphone disconnection, route changes and failed activation. The test needs no credentials, sound device, simulator or signing identity.
+
+The desktop and iPhone packages use checked-in icons. After editing `assets/icon.svg`, run `./scripts/render-icons.sh` with librsvg and icoutils installed, then include the updated Windows and iPhone assets with the source.
 
 To exercise a disposable loopback Navidrome server, set `MUSIC_TEST_URL` to its `http://127.0.0.1:PORT` base address, then provide `MUSIC_TEST_KEY` or both `MUSIC_TEST_USER` and `MUSIC_TEST_PASSWORD` via the environment. Use a library with audible tracks and artwork. Run `cargo test --locked -p music-core local_navidrome_playback -- --ignored --nocapture`. Never put credentials in source control.
 

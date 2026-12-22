@@ -8,107 +8,257 @@ extension View {
 }
 
 struct LoginView: View {
-    @EnvironmentObject private var model: MusicModel
+    private enum Field { case server, user, secret }
+
+    @Environment(MusicModel.self) private var model
+    @FocusState private var focused: Field?
     @State private var server = ""
     @State private var user = ""
     @State private var secret = ""
     @State private var useKey = false
 
+    private var heading: some View {
+        HStack(spacing: 14) {
+            RecordSleeve()
+            Text("Connect to Navidrome")
+                .font(.title2.bold()).foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .textCase(nil)
+    }
+
     var body: some View {
+        let busy = model.state.connecting
+        let saved = model.state.canRetryLogin
         Form {
+            if saved {
+                Section {
+                    Button {
+                        focused = nil
+                        model.send(.retryLogin)
+                    } label: {
+                        Label("Retry saved sign-in", systemImage: "arrow.clockwise")
+                    }
+                    SignOutButton()
+                } header: {
+                    heading
+                }
+                .disabled(busy)
+            }
             Section {
                 TextField("https://music.example.com", text: $server)
                     .serverEntry().accessibilityLabel("Server address")
+                    .focused($focused, equals: .server)
+                    .submitLabel(.next).onSubmit { focused = useKey ? .secret : .user }
             } header: {
-                Text("Navidrome server")
+                VStack(alignment: .leading, spacing: 20) {
+                    if !saved { heading }
+                    Text("Server address")
+                }
             } footer: {
-                Text("Include the base path if your server uses one. Use HTTPS to protect your login.")
+                Text("Include any path after the server name. Use HTTPS to protect your login.")
             }
+            .disabled(busy)
             Section {
                 Picker("Sign in with", selection: $useKey) {
                     Text("Password").tag(false)
                     Text("API key").tag(true)
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: useKey) { _, _ in secret = "" }
+                .onChange(of: useKey) { _, _ in
+                    secret = ""
+                    if focused != nil && focused != .server {
+                        focused = useKey ? .secret : .user
+                    }
+                }
                 if !useKey {
                     TextField("Username", text: $user)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .textContentType(.username)
+                        .focused($focused, equals: .user)
+                        .submitLabel(.next).onSubmit { focused = .secret }
                 }
                 SecureField(useKey ? "Navidrome API key" : "Password", text: $secret)
                     .textContentType(useKey ? nil : .password)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .focused($focused, equals: .secret)
                     .submitLabel(.go).onSubmit(connect)
             }
+            .disabled(busy)
             Section {
                 Button(action: connect) {
                     HStack {
-                        if model.state.connecting { ProgressView() }
-                        Text(model.state.connecting ? "Connecting…" : "Connect")
+                        if busy { ProgressView() }
+                        Text(busy ? "Connecting…" : "Connect")
                             .fontWeight(.semibold)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 30)
                 }
-                .disabled(model.state.connecting)
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                .disabled(busy)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
             DiagnosticsSection(version: model.version)
         }
-        .navigationTitle("Connect to Navidrome")
+        .navigationTitle("Unnamed Music").navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
     }
 
     private func connect() {
         guard !model.state.connecting else { return }
+        if server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            focused = .server
+            return
+        }
+        if !useKey && user.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            focused = .user
+            return
+        }
+        if secret.isEmpty || (useKey && secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+            focused = .secret
+            return
+        }
+        focused = nil
         model.session.login(server: server, username: useKey ? nil : user, secret: secret)
         secret = ""
     }
 }
 
+private struct RecordSleeve: View {
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Circle().fill(Color(white: 0.11))
+                .overlay {
+                    ForEach(0..<6) { band in
+                        Circle().strokeBorder(.white.opacity(0.16), lineWidth: 0.5)
+                            .padding(CGFloat(2 + band * 2))
+                    }
+                    Circle().fill(.tint).frame(width: 16)
+                }
+                .frame(width: 48, height: 48)
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color(uiColor: .systemRed).gradient)
+                .overlay {
+                    Image(systemName: "waveform").font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 50, height: 50)
+                .padding(.trailing, 19)
+        }
+        .rotationEffect(.degrees(-12))
+        .frame(width: 72, height: 64)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct SignOutButton: View {
+    @Environment(MusicModel.self) private var model
+    @State private var signingOut = false
+
+    var body: some View {
+        Button("Sign out of Navidrome", role: .destructive) { signingOut = true }
+            .confirmationDialog("Sign out of Navidrome?", isPresented: $signingOut, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive) { model.send(.signOut) }
+            } message: {
+                Text(model.state.connected
+                     ? "Playback will stop and saved server credentials will be removed."
+                     : "Saved Navidrome and Lidarr credentials will be removed from this device.")
+            }
+    }
+}
+
 struct SettingsView: View {
-    @EnvironmentObject private var model: MusicModel
+    private enum Field { case server, key, root }
+
+    @Environment(MusicModel.self) private var model
+    @FocusState private var focused: Field?
     @State private var server = ""
     @State private var key = ""
     @State private var root = ""
-    @State private var signingOut = false
+    @State private var disconnecting = false
+
+    private var disconnectButton: some View {
+        let saved = model.state.canRetryLidarr
+        return Button(saved ? "Forget saved connection" : "Disconnect Lidarr", role: .destructive) {
+            disconnecting = true
+        }
+        .confirmationDialog(saved ? "Forget saved Lidarr connection?" : "Disconnect Lidarr?",
+                            isPresented: $disconnecting, titleVisibility: .visible) {
+            Button(saved ? "Forget" : "Disconnect", role: .destructive) { model.send(.disconnectLidarr) }
+        } message: {
+            Text("The saved key will be removed. Requests already sent to Lidarr will keep running.")
+        }
+    }
 
     var body: some View {
         Form {
             Section {
                 if model.state.lidarrConnected {
-                    Label("Connected to Lidarr", systemImage: "checkmark.circle")
-                    Button("Disconnect Lidarr", role: .destructive) { model.send(.disconnectLidarr) }
+                    Label("Connected to Lidarr", systemImage: "checkmark.circle.fill")
+                    disconnectButton
                 } else {
+                    if model.state.canRetryLidarr {
+                        Button {
+                            focused = nil
+                            model.send(.retryLidarr)
+                        } label: {
+                            Label("Retry saved connection", systemImage: "arrow.clockwise")
+                        }
+                        disconnectButton
+                    }
                     TextField("https://lidarr.example.com", text: $server)
                         .serverEntry().accessibilityLabel("Lidarr server address")
+                        .focused($focused, equals: .server)
+                        .submitLabel(.next).onSubmit { focused = .key }
                     SecureField("Lidarr API key", text: $key)
-                    TextField("Root folder", text: $root)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    Button(model.state.lidarrConnecting ? "Connecting…" : "Connect Lidarr") {
-                        model.session.connectLidarr(server: server, key: key, root: root)
-                        key = ""
-                    }.disabled(model.state.lidarrConnecting)
+                        .focused($focused, equals: .key)
+                        .submitLabel(.go).onSubmit(connect)
+                    TextField("Root folder (if needed)", text: $root)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .focused($focused, equals: .root)
+                        .submitLabel(.go).onSubmit(connect)
+                    Button(model.state.lidarrConnecting ? "Connecting…" : "Connect Lidarr", action: connect)
                 }
             } header: {
                 Text("Lidarr")
             } footer: {
                 if !model.state.lidarrConnected {
                     Text(
-                        "With multiple root folders, enter the full path as it appears in Lidarr. The folder’s default profiles apply to new artists."
+                        "If you have multiple root folders, enter the full path from Lidarr. New artists use that folder’s default profiles."
                     )
                 }
             }
+            .disabled(model.state.lidarrConnecting)
             DiagnosticsSection(version: model.version)
-            Section {
-                Button("Sign out of Navidrome", role: .destructive) { signingOut = true }
-            }
+            Section { SignOutButton() }
         }
         .navigationTitle("Settings")
-        .scrollDismissesKeyboard(.interactively)
-        .confirmationDialog("Sign out of Navidrome?", isPresented: $signingOut) {
-            Button("Sign out", role: .destructive) { model.send(.signOut) }
-        } message: {
-            Text("Playback will stop and saved server credentials will be removed.")
+        .onChange(of: model.state.lidarrConnected) { _, connected in
+            if connected {
+                server = ""
+                root = ""
+                key = ""
+            }
         }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func connect() {
+        guard !model.state.lidarrConnecting else { return }
+        guard !server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            focused = .server
+            return
+        }
+        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            focused = .key
+            return
+        }
+        focused = nil
+        model.session.connectLidarr(server: server, key: key, root: root)
+        key = ""
     }
 }
 
@@ -123,55 +273,6 @@ private struct DiagnosticsSection: View {
                 Label("Diagnostics", systemImage: "doc.text.magnifyingglass")
             }
             LabeledContent("Version", value: version)
-        }
-    }
-}
-
-struct DiagnosticsView: View {
-    @EnvironmentObject private var model: MusicModel
-    @State private var events = ""
-    @State private var filter = ""
-    @State private var export: URL?
-
-    private var display: String {
-        events.split(separator: "\n").dropFirst(2).reversed()
-            .filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }
-            .joined(separator: "\n")
-    }
-
-    var body: some View {
-        ScrollView {
-            Text(display).font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding()
-        }
-        .navigationTitle("Diagnostics").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $filter, prompt: "Filter events")
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
-                if let export {
-                    ShareLink(item: export) { Label("Export log", systemImage: "square.and.arrow.up") }
-                } else {
-                    ShareLink(item: events) { Label("Export log", systemImage: "square.and.arrow.up") }
-                }
-            }
-        }
-        .onAppear(perform: refresh)
-    }
-
-    private func refresh() {
-        let text = model.session.diagnostics()
-        events = text
-        let file = URL.temporaryDirectory.appendingPathComponent("Unnamed-Music-Diagnostics.txt")
-        export = nil
-        Task {
-            let saved = await Task.detached(priority: .utility) {
-                do {
-                    try text.write(to: file, atomically: true, encoding: .utf8)
-                    return true
-                } catch { return false }
-            }.value
-            if saved { export = file }
         }
     }
 }

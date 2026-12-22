@@ -7,10 +7,21 @@ pub(super) const PANEL: u32 = 0x1d1d23;
 pub(super) const HOVER: u32 = 0x25252c;
 pub(super) const ACTIVE: u32 = 0x34343e;
 pub(super) const TINT: u32 = 0x39242c;
+pub(super) const TINT_HOVER: u32 = 0x492b34;
+pub(super) const NOTICE: u32 = 0x40252b;
+pub(super) const NOTICE_TEXT: u32 = 0xffced1;
 pub(super) const TEXT: u32 = 0xf7f7f9;
 pub(super) const MUTED: u32 = 0xacaeb9;
 pub(super) const ACCENT: u32 = 0xff717e;
 pub(super) const LINE: u32 = 0x303036;
+pub(super) const SHELF_GAP: f32 = 24.;
+pub(super) const CLOCK_WIDTH: f32 = 43.;
+// Space above the title, title line height, artist line height.
+pub(super) const ALBUM_CAPTION: f32 = 9. + 20. + 19.;
+pub(super) const SONG_TIME: f32 = 52.;
+pub(super) const SONG_ACTION: f32 = 32.;
+pub(super) const SONG_NUMBER: f32 = 42.;
+pub(super) const SONG_HEIGHT: f32 = 62.;
 
 pub(super) fn install(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
@@ -37,6 +48,10 @@ pub(super) fn install(cx: &mut App) {
         c.button_primary_foreground = c.primary_foreground;
         c.button_primary_hover = c.primary_hover;
         c.button_primary_active = c.primary_active;
+        c.button_danger = rgb(NOTICE).into();
+        c.button_danger_foreground = rgb(NOTICE_TEXT).into();
+        c.button_danger_hover = rgb(TINT_HOVER).into();
+        c.button_danger_active = rgb(TINT).into();
         c.background = rgb(GROUND).into();
         c.foreground = rgb(TEXT).into();
         c.muted_foreground = rgb(MUTED).into();
@@ -108,9 +123,19 @@ pub(super) fn brand() -> Div {
         )
 }
 
-pub(super) fn play_button(id: &'static str, label: &'static str) -> Button {
+pub(super) fn primary_button(id: &'static str, disabled: bool) -> Button {
     Button::new(id)
         .primary()
+        .disabled(disabled)
+        .when(disabled, |b| {
+            b.bg(rgb(HOVER))
+                .text_color(rgb(MUTED))
+                .border_color(rgb(LINE))
+        })
+}
+
+pub(super) fn play_button(id: &'static str, label: &'static str, disabled: bool) -> Button {
+    primary_button(id, disabled)
         .h(px(38.))
         .px_4()
         .rounded(px(20.))
@@ -122,14 +147,34 @@ pub(super) fn play_button(id: &'static str, label: &'static str) -> Button {
 pub(super) fn empty_message(icon: Glyph, title: &'static str, detail: &'static str) -> Div {
     col()
         .w_full()
-        .py(px(56.))
+        .flex_1()
+        .min_h_0()
+        .justify_center()
+        .pb(px(38.))
         .items_center()
         .text_center()
         .gap_2()
-        .child(symbol(icon, 38.).mb_2().text_color(rgb(MUTED)))
+        .child(
+            row()
+                .relative()
+                .justify_center()
+                .size(px(112.))
+                .flex_shrink_0()
+                .mb_3()
+                .child(img("music/record.svg").absolute().inset_0().size_full())
+                .child(
+                    row()
+                        .relative()
+                        .justify_center()
+                        .size(px(40.))
+                        .rounded_full()
+                        .bg(rgb(ACCENT))
+                        .child(symbol(icon, 20.).text_color(rgb(GROUND))),
+                ),
+        )
         .child(
             div()
-                .text_lg()
+                .text_xl()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
@@ -162,6 +207,42 @@ pub(super) fn cover(file: Option<&str>, width: f32) -> Div {
         })
 }
 
+/// Echo the sleeve at sign-in. The jacket keeps the same width while
+/// the cover loads so the album title and Play button don't jump.
+pub(super) fn album_sleeve(file: Option<&str>, compact: bool) -> Div {
+    let side: f32 = if compact { 154. } else { 186. };
+    let show = (side * 0.39).round();
+    row()
+        .relative()
+        .flex_shrink_0()
+        .w(px(side + show))
+        .h(px(side))
+        .child(
+            img("music/record.svg")
+                .absolute()
+                .right_0()
+                .size(px(side * 0.96)),
+        )
+        .child(
+            row()
+                .size(px(side))
+                .justify_center()
+                .bg(rgb(HOVER))
+                .rounded(px(10.))
+                .shadow_lg()
+                .overflow_hidden()
+                .child(match file {
+                    Some(path) => cover(Some(path), side),
+                    None => div().child(
+                        svg()
+                            .path("music/mark.svg")
+                            .size(px(side * 0.35))
+                            .text_color(rgb(ACCENT)),
+                    ),
+                }),
+        )
+}
+
 /// Share the same measurements between the scroll viewport and its contents.
 #[derive(Clone, Copy)]
 pub(super) struct Layout {
@@ -174,7 +255,37 @@ pub(super) struct Layout {
     pub compact: bool,
 }
 
+pub(super) struct PlayerLayout {
+    pub side: f32,
+    pub padding: f32,
+    pub gap: f32,
+    pub seek: f32,
+}
+
+impl PlayerLayout {
+    pub fn new(width: f32) -> Self {
+        let side = (width * 0.213).clamp(200., 274.);
+        let (padding, gap) = if width < 1_000. {
+            (17., 16.)
+        } else {
+            (24., 28.)
+        };
+        let center = (width - 2. * (padding + side + gap)).min(700.);
+        let seek = (center - 2. * (CLOCK_WIDTH + 12.)).max(1.);
+        Self {
+            side,
+            padding,
+            gap,
+            seek,
+        }
+    }
+}
+
 impl Layout {
+    pub fn album_column(self) -> Option<f32> {
+        (self.content >= 760.).then(|| (self.content * 0.26).min(370.))
+    }
+
     pub fn new(width: f32) -> Self {
         let compact = width < 1000.;
         let (rail, margin, gap) = if compact {
