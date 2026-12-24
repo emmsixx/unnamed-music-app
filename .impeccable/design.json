@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-24T02:53:44Z",
+  "generatedAt": "2026-12-24T03:10:31Z",
   "title": "Design System: Unnamed Music App",
   "extensions": {
     "colorMeta": {
@@ -769,6 +769,11 @@
         "name": "snackbar",
         "value": "shadow_md",
         "purpose": "Lift the snackbar off scrolling rows."
+      },
+      {
+        "name": "speed-popup",
+        "value": "0 4px 16px rgb(0 0 0 / 0.24)",
+        "purpose": "Lift the speed popup off the rows and covers it opens over."
       }
     ],
     "motion": [
@@ -785,7 +790,7 @@
       {
         "name": "spring-slow-effects",
         "value": "damping 1, stiffness 80",
-        "purpose": "The player crossfading to a new cover’s colours."
+        "purpose": "The player crossfading to a new cover’s colors."
       },
       {
         "name": "page-enter",
@@ -796,6 +801,11 @@
         "name": "waiting-indicator",
         "value": "seven Material shapes at 30 fps",
         "purpose": "Waits for a page and a busy button."
+      },
+      {
+        "name": "speed-popup",
+        "value": "200ms cubic-bezier(0.05, 0.7, 0.1, 1)",
+        "purpose": "The speed popup fades in over its last 8px."
       },
       {
         "name": "snackbar",
@@ -906,12 +916,12 @@
       "css": ".ds-text{font-family:\"Google Sans Flex\",Roboto,system-ui,sans-serif;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:0;border-radius:20px;background:transparent;color:#8f4a4d;font-size:14px;font-weight:500;cursor:pointer;transition:border-radius .2s cubic-bezier(.42,1.67,.21,.9),background .15s;}.ds-text:hover{background:color-mix(in srgb,#8f4a4d 8%,transparent)}.ds-text:active{border-radius:8px;background:color-mix(in srgb,#8f4a4d 10%,transparent)}.ds-text:focus-visible{outline:3px solid #765657;outline-offset:2px;}.ds-text:disabled{background:#e9e2e1;color:rgb(34 25 25 / .38);cursor:default}"
     },
     {
-      "name": "Speed presets",
-      "kind": "chip",
-      "refersTo": "segment-selected",
-      "description": "Connected group for one choice among a few. No segment is selected between presets.",
-      "html": "<div class=\"ds-group\" role=\"group\" aria-label=\"Playback speed\"><button>HT</button><button aria-pressed=\"true\">1×</button><button>DT</button></div>",
-      "css": ".ds-group{font-family:\"Google Sans Flex\",Roboto,system-ui,sans-serif;display:flex;gap:2px;width:268px}.ds-group button{flex:1;height:32px;border:0;font:inherit;font-size:14px;font-weight:500;background:#f1c9ca;color:#733337;border-radius:8px;cursor:pointer;transition:border-radius .2s}.ds-group button:first-child{border-radius:16px 8px 8px 16px}.ds-group button:last-child{border-radius:8px 16px 16px 8px}.ds-group button[aria-pressed=true]{background:#fceae9;color:#221919;border-radius:16px}.ds-group button:active{border-radius:4px}.ds-group button:focus-visible{outline:3px solid #765657;outline-offset:2px;}"
+      "name": "Speed popup",
+      "kind": "custom",
+      "refersTo": "popup",
+      "description": "Opens above the speed button. No preset is on when the speed falls between them.",
+      "html": "<div class=\"ds-speed\" role=\"dialog\" aria-label=\"Playback speed\"><div><button aria-label=\"Slower\"><svg class=\"\" viewBox=\"0 -960 960 960\" width=\"24\" height=\"24\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M240-440q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h480q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H240Z\"/></svg></button><output>1.50×</output><button aria-label=\"Faster\"><svg class=\"\" viewBox=\"0 -960 960 960\" width=\"24\" height=\"24\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M440-440H240q-17 0-28.5-11.5T200-480q0-17 11.5-28.5T240-520h200v-200q0-17 11.5-28.5T480-760q17 0 28.5 11.5T520-720v200h200q17 0 28.5 11.5T760-480q0 17-11.5 28.5T720-440H520v200q0 17-11.5 28.5T480-200q-17 0-28.5-11.5T440-240v-200Z\"/></svg></button></div><input type=\"range\" min=\"50\" max=\"200\" value=\"150\" aria-label=\"Playback speed, percent\"><div><button>0.75×</button><button>1×</button><button>1.25×</button><button aria-pressed=\"true\">1.5×</button></div></div>",
+      "css": ".ds-speed{font-family:\"Google Sans Flex\",Roboto,system-ui,sans-serif;display:grid;gap:16px;width:320px;padding:20px;box-sizing:border-box;border-radius:28px;background:#f6e4e4;color:#221919;box-shadow:0 4px 16px rgb(0 0 0 / .24)}.ds-speed div{display:flex;align-items:center;justify-content:space-between;gap:8px}.ds-speed output{font-size:28px;font-weight:500;font-variant-numeric:tabular-nums}.ds-speed input{width:100%;margin:0;accent-color:#8f4a4d}.ds-speed button{display:grid;place-items:center;border:0;font:inherit;font-size:14px;font-weight:500;background:#ffdada;color:#5d3f40;cursor:pointer;transition:border-radius .2s}.ds-speed div:first-child button{width:40px;height:40px;border-radius:20px}.ds-speed div:last-child button{flex:1;height:32px;border-radius:16px}.ds-speed button:hover{background:#f2cece}.ds-speed div:last-child button[aria-pressed=true]{background:#8f4a4d;color:#ffffff;border-radius:12px}.ds-speed button:active{border-radius:8px}.ds-speed button:focus-visible{outline:3px solid #765657;outline-offset:2px;}"
     },
     {
       "name": "Search bar",
@@ -963,25 +973,25 @@
     }
   ],
   "narrative": {
-    "northStar": "The record colours the room it plays in",
-    "overview": "On desktop, one surface belongs to the music. The player takes its colours from the cover that is playing and changes with it. Everything else stays in a quiet, fixed Material scheme, so playback is always the thing that stands out. Covers do the rest of the work.\n\nShape and motion carry the personality. Buttons are pills that square off under the pointer. Play turns into a rounded square while music plays. The played part of the seek bar ripples and settles flat on pause. Missing covers, empty pages and waits use shapes from the Material library in place of illustrations.\n\nOn iPhone, follow a song from the library to a playlist and the player by its cover and waveform. The mini-player follows the system tab bar and opens Now Playing in a sheet.",
+    "northStar": "The record colors the room it plays in",
+    "overview": "On desktop, one surface belongs to the music. The player takes its colors from the cover that is playing and changes with it. Everything else stays in one quiet Material scheme that the listener picks, so playback is always the thing that stands out. Covers do the rest of the work.\n\nShape and motion carry the personality. Buttons are pills that square off under the pointer. Play turns into a rounded square while music plays. The played part of the seek bar ripples and settles flat on pause. Missing covers, empty pages and waits use shapes from the Material library in place of illustrations.\n\nOn iPhone, follow a song from the library to a playlist and the player by its cover and waveform. The mini-player follows the system tab bar and opens Now Playing in a sheet.",
     "keyCharacteristics": [
-      "One player coloured by its cover, above a static scheme for light and dark.",
+      "One player colored by its cover, above a scheme from the listener’s theme color for light and dark.",
       "Google Sans Flex, with rounded terminals from 22px up.",
       "Tonal containers in place of lines and shadows.",
-      "A waveform and a full container for the current song, so colour is never the only cue.",
+      "A waveform and a full container for the current song, so color is never the only cue.",
       "Equal room for Password and API key.",
       "Native iPhone forms, independent tab navigation and a player that follows the system tab bar."
     ],
     "rules": [
       {
         "name": "The Two Schemes Rule.",
-        "body": "At most two schemes share the window, the brand's and the playing cover's. The cover's colours stay inside the player.",
+        "body": "At most two schemes share the window, the theme's and the playing cover's. The cover's colors stay inside the player and the speed popup it opens.",
         "section": "colors"
       },
       {
         "name": "The Role Pair Rule.",
-        "body": "Text and symbols use the \"on\" role of the container beneath them. Every pair keeps at least 4.5:1 in both appearances, for any cover. A test holds this.",
+        "body": "Text and symbols use the \"on\" role of the container beneath them. Every pair keeps at least 4.5:1 in both appearances, for any cover and every theme color. A test holds this.",
         "section": "colors"
       },
       {
@@ -997,20 +1007,20 @@
     ],
     "dos": [
       "Do keep the cover's square footprint while artwork loads.",
-      "Do use a Material role for every desktop colour, with its \"on\" pair for content.",
+      "Do use a Material role for every desktop color, with its \"on\" pair for content.",
       "Do expose the current selection and label icon buttons for assistive technology.",
       "Do preserve the queue and playback position during playlist edits."
     ],
     "donts": [
       "Don't highlight a preset when speed falls between presets.",
       "Don't offer playback for music awaiting Navidrome indexing.",
-      "Don't colour anything outside the player from a cover.",
+      "Don't color anything but the player and its popup from a cover.",
       "Don't separate desktop surfaces with lines or shadows."
     ]
   },
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "f01afe1363752c8876b0e6f8f0ec49c788aaeee8dfc636b48848e8f6ee9012e3"
+    "digest": "56ab1a77e5fb59c570dc857b52960eb7e6f8c0e54144be3d3c09d17c621d4810"
   }
 }

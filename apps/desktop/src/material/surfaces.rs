@@ -91,7 +91,7 @@ pub fn banner_action(id: &'static str, label: &'static str, cx: &App) -> Button 
     Button::new(id, Emphasis::Plain, label).colors(on_container(s.on_error_container))
 }
 
-/// Transparent controls that take the content colour of their container.
+/// Transparent controls that take the content color of their container.
 pub fn on_container(content: Hsla) -> super::Colors {
     super::Colors {
         container: content.opacity(0.),
@@ -390,7 +390,40 @@ pub fn enter(content: Div, serial: usize, travel: Travel) -> impl IntoElement {
     )
 }
 
-/// The colour of a list item for its state.
+/// Reaches past every edge of the window behind a popup, so the press that
+/// closes it doesn't also start the song underneath.
+pub fn backdrop(window: &Window) -> Div {
+    let size = window.viewport_size();
+    div()
+        .absolute()
+        .left(-size.width)
+        .top(-size.height)
+        .w(size.width * 3.)
+        .h(size.height * 3.)
+        .occlude()
+}
+
+/// A popup above its button rises the last few pixels into place. GPUI fades
+/// a surface and its shadow separately, so the shadow waits until the surface
+/// covers it.
+pub fn rise(id: &'static str, surface: Stateful<Div>) -> impl IntoElement {
+    surface.with_animation(
+        id,
+        Animation::new(Duration::from_millis(200)).with_easing(motion::decelerate),
+        |el, t| {
+            let t = t.clamp(0., 1.);
+            el.opacity(t).top(px(8. * (1. - t))).shadow(vec![BoxShadow {
+                color: black().opacity(0.24 * t.powi(3)),
+                offset: point(px(0.), px(4.)),
+                blur_radius: px(16.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+        },
+    )
+}
+
+/// The color of a list item for its state.
 pub fn item_color(s: &Scheme, selected: bool) -> (Hsla, Hsla) {
     if selected {
         (s.secondary_container, s.on_secondary_container)

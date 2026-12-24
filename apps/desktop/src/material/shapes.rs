@@ -60,6 +60,13 @@ impl Shape {
         self.turned(size, color, 0.)
     }
 
+    /// The shape on its way out of a circle, for a choice that takes hold.
+    pub fn emerging(self, size: f32, color: Hsla, t: f32) -> impl IntoElement {
+        silhouette(size, color, 0., move |angle| {
+            1. + (self.radius(angle) - 1.) * t
+        })
+    }
+
     pub fn turned(self, size: f32, color: Hsla, turn: f32) -> impl IntoElement {
         silhouette(size, color, turn, move |angle| self.radius(angle))
     }

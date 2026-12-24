@@ -132,6 +132,8 @@ pub struct Button {
     disabled: bool,
     busy: bool,
     segment: Option<Segment>,
+    /// Set by the popup this button opens.
+    open: Option<bool>,
     tooltip: Option<SharedString>,
     accessibility_label: Option<SharedString>,
     width: Option<f32>,
@@ -159,6 +161,7 @@ impl Button {
             disabled: false,
             busy: false,
             segment: None,
+            open: None,
             tooltip: None,
             accessibility_label: None,
             width: None,
@@ -260,7 +263,7 @@ impl Button {
         self
     }
 
-    /// Share the pressed button's index so its neighbours can make room.
+    /// Share the pressed button's index so its neighbors can make room.
     pub fn pressed_in(mut self, group: &Entity<Option<usize>>, index: usize) -> Self {
         self.pressed = Some((group.clone(), index));
         self
@@ -277,6 +280,28 @@ impl Button {
     ) -> Self {
         self.on_click = Some(Box::new(handler));
         self
+    }
+}
+
+/// Lets a popup tell its button that it is open.
+impl gpui_base::Selectable for Button {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = Some(selected);
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected == Some(true)
+    }
+
+    fn open(mut self, open: bool) -> Self {
+        self.open = Some(open);
+        self.square |= open;
+        self
+    }
+
+    fn is_open(&self) -> bool {
+        self.open == Some(true)
     }
 }
 
@@ -411,7 +436,12 @@ impl RenderOnce for Button {
                         lift(&release_out, index, cx)
                     })
             })
-            .when_some(self.tooltip, |el, text| el.tooltip(tip(text)))
+            .when_some(self.open, |el, open| el.aria_expanded(open))
+            // The popup already says what its button is for.
+            .when_some(
+                self.tooltip.filter(|_| self.open != Some(true)),
+                |el, text| el.tooltip(tip(text)),
+            )
             .when_some(self.on_click, |el, handler| el.on_click(handler));
         button = match self.selected {
             Some(on) if self.toggles => button.aria_toggled(if on {
@@ -502,7 +532,7 @@ pub fn connected(buttons: impl IntoIterator<Item = (Button, bool)>) -> Div {
         )
 }
 
-/// A pressed button grows by 15% and its neighbours give up that room.
+/// A pressed button grows by 15% and its neighbors give up that room.
 pub fn group_widths<const N: usize>(base: [f32; N], pressed: Option<usize>) -> [f32; N] {
     let mut widths = base;
     if let Some(down) = pressed.filter(|down| *down < N) {

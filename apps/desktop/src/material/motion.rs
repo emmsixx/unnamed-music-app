@@ -26,7 +26,7 @@ pub fn default_spatial(id: ElementId, target: f32, window: &mut Window, cx: &mut
     spring(id, target, physics(0.8, 380., 0.1), window, cx)
 }
 
-/// Colour and opacity, normalized.
+/// Color and opacity, normalized.
 pub fn slow_effects(id: ElementId, target: f32, window: &mut Window, cx: &mut App) -> f32 {
     spring(id, target, physics(1., 80., 0.004), window, cx)
 }

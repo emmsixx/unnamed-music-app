@@ -1,4 +1,4 @@
-//! Material 3 colour roles. A scheme always comes from one source colour, so
+//! Material 3 color roles. A scheme always comes from one source color, so
 //! every pairing of a container with its "on" role keeps its contrast.
 use gpui::{App, Global, Hsla, Rgba, SharedString, rgb};
 use gpui_component::{Theme, ThemeMode};
@@ -8,13 +8,85 @@ use material_colors::{
     quantize::{Quantizer, QuantizerCelebi},
     score::Score,
 };
+use std::sync::OnceLock;
 
-/// The red of the application icon.
-const BRAND: Rgb = Rgb {
-    red: 0xd1,
-    green: 0x24,
-    blue: 0x42,
-};
+/// The color the app is themed from. A scheme keeps the hue and sets its
+/// own lightness and strength, so every choice is as readable as the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Accent {
+    /// The red of the application icon.
+    #[default]
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Teal,
+    Blue,
+    Purple,
+    Pink,
+    Gray,
+}
+
+impl Accent {
+    pub const ALL: [Self; 9] = [
+        Self::Red,
+        Self::Orange,
+        Self::Yellow,
+        Self::Green,
+        Self::Teal,
+        Self::Blue,
+        Self::Purple,
+        Self::Pink,
+        Self::Gray,
+    ];
+
+    /// Shown to the listener, and how a saved choice is recognized.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Red => "Red",
+            Self::Orange => "Orange",
+            Self::Yellow => "Yellow",
+            Self::Green => "Green",
+            Self::Teal => "Teal",
+            Self::Blue => "Blue",
+            Self::Purple => "Purple",
+            Self::Pink => "Pink",
+            Self::Gray => "Gray",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|accent| accent.name() == name)
+    }
+
+    fn source(self) -> Rgb {
+        let [red, green, blue] = match self {
+            Self::Red => [0xd1, 0x24, 0x42],
+            Self::Orange => [0xe8, 0x71, 0x0a],
+            Self::Yellow => [0xf9, 0xab, 0x00],
+            Self::Green => [0x1e, 0x8e, 0x3e],
+            Self::Teal => [0x12, 0x9e, 0xaf],
+            Self::Blue => [0x1a, 0x73, 0xe8],
+            Self::Purple => [0x84, 0x30, 0xce],
+            Self::Pink => [0xe5, 0x25, 0x92],
+            Self::Gray => [0x5f, 0x63, 0x68],
+        };
+        Rgb::new(red, green, blue)
+    }
+
+    /// Built on first use, then shared by every swatch and page.
+    pub fn palette(self) -> Palette {
+        static BUILT: [OnceLock<Palette>; Accent::ALL.len()] =
+            [const { OnceLock::new() }; Accent::ALL.len()];
+        *BUILT[self as usize].get_or_init(|| {
+            let variant = match self {
+                Self::Gray => Variant::Neutral,
+                _ => Variant::TonalSpot,
+            };
+            Palette::new(self.source(), variant)
+        })
+    }
+}
 
 macro_rules! roles {
     ($($role:ident),+ $(,)?) => {
@@ -62,7 +134,7 @@ fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     .into()
 }
 
-/// State layers: the content colour at a fixed opacity over its container.
+/// State layers: the content color at a fixed opacity over its container.
 pub const HOVER: f32 = 0.08;
 pub const PRESSED: f32 = 0.10;
 pub const DISABLED_CONTAINER: f32 = 0.10;
@@ -72,8 +144,8 @@ pub fn layer(container: Hsla, content: Hsla, opacity: f32) -> Hsla {
     container.blend(content.opacity(opacity))
 }
 
-/// Light and dark schemes of one source colour. Changing the system
-/// appearance needs no new colour extraction.
+/// Light and dark schemes of one source color. Changing the system
+/// appearance needs no new color extraction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     light: Scheme,
@@ -90,11 +162,7 @@ impl Palette {
         }
     }
 
-    pub fn brand() -> Self {
-        Self::new(BRAND, Variant::TonalSpot)
-    }
-
-    /// The colour that best represents a cover. Artwork without a usable
+    /// The color that best represents a cover. Artwork without a usable
     /// hue gets a neutral scheme instead of borrowing an unrelated one.
     pub fn from_pixels(pixels: impl Iterator<Item = [u8; 3]>) -> Self {
         const NONE: Rgb = Rgb {
@@ -112,17 +180,16 @@ impl Palette {
         }
     }
 
-    /// With nothing playing there is no record to take a colour from.
-    pub fn quiet() -> Self {
-        let brand = Self::brand();
+    /// With nothing playing there is no record to take a color from.
+    pub fn at_rest(self) -> Self {
         let rest = |s: Scheme| Scheme {
             primary_container: s.surface_container_highest,
             on_primary_container: s.on_surface,
             ..s
         };
         Self {
-            light: rest(brand.light),
-            dark: rest(brand.dark),
+            light: rest(self.light),
+            dark: rest(self.dark),
         }
     }
 
@@ -139,21 +206,26 @@ impl Palette {
 }
 
 struct Material {
-    brand: Palette,
+    accent: Accent,
     dark: bool,
 }
 
 impl Global for Material {}
 
 pub trait Tones {
+    fn accent(&self) -> Accent;
     fn scheme(&self) -> Scheme;
     fn is_dark(&self) -> bool;
 }
 
 impl Tones for App {
+    fn accent(&self) -> Accent {
+        self.global::<Material>().accent
+    }
+
     fn scheme(&self) -> Scheme {
         let material = self.global::<Material>();
-        material.brand.scheme(material.dark)
+        material.accent.palette().scheme(material.dark)
     }
 
     fn is_dark(&self) -> bool {
@@ -161,20 +233,31 @@ impl Tones for App {
     }
 }
 
-/// Follow the system appearance, and hand the same roles to the text fields,
-/// scrollbars and dialog scrim that GPUI's component layer paints.
+pub fn install(accent: Accent, mode: impl Into<ThemeMode>, cx: &mut App) {
+    let dark = mode.into() == ThemeMode::Dark;
+    cx.set_global(Material { accent, dark });
+    share_roles(cx);
+}
+
 pub fn follow_appearance(mode: impl Into<ThemeMode>, cx: &mut App) {
-    let mode = mode.into();
-    let dark = mode == ThemeMode::Dark;
-    if cx.has_global::<Material>() {
-        cx.global_mut::<Material>().dark = dark;
-    } else {
-        cx.set_global(Material {
-            brand: Palette::brand(),
-            dark,
-        });
-    }
+    cx.global_mut::<Material>().dark = mode.into() == ThemeMode::Dark;
+    share_roles(cx);
+}
+
+pub fn set_accent(accent: Accent, cx: &mut App) {
+    cx.global_mut::<Material>().accent = accent;
+    share_roles(cx);
+}
+
+/// Hand the same roles to the text fields, scrollbars and dialog scrim that
+/// GPUI's component layer paints.
+fn share_roles(cx: &mut App) {
     let s = cx.scheme();
+    let mode = if cx.is_dark() {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
     Theme::change(mode, None, cx);
     Theme::update(cx, |theme| {
         theme.font_family = SharedString::from(super::type_scale::TEXT);
@@ -199,6 +282,7 @@ pub fn follow_appearance(mode: impl Into<ThemeMode>, cx: &mut App) {
         c.scrollbar_thumb = s.on_surface_variant.opacity(0.38);
         c.scrollbar_thumb_hover = s.on_surface_variant.opacity(0.62);
     });
+    cx.refresh_windows();
 }
 
 #[cfg(test)]
@@ -227,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn text_stays_readable_for_every_kind_of_cover() {
+    fn text_stays_readable_for_every_cover_and_theme_color() {
         let covers = [
             [0xff, 0xff, 0x00],
             [0x12, 0x0a, 0x33],
@@ -237,7 +321,8 @@ mod tests {
             [0x02, 0x02, 0x02],
             [0x80, 0x80, 0x80],
         ];
-        let palettes = covers.map(flat).into_iter().chain([Palette::brand()]);
+        let accents = Accent::ALL.map(Accent::palette);
+        let palettes = covers.map(flat).into_iter().chain(accents);
         for scheme in palettes.flat_map(|p| [p.light, p.dark]) {
             for (container, content) in [
                 (scheme.primary, scheme.on_primary),
@@ -247,6 +332,7 @@ mod tests {
                 (scheme.error_container, scheme.on_error_container),
                 (scheme.surface, scheme.primary),
                 (scheme.surface, scheme.on_surface),
+                (scheme.surface_container_high, scheme.on_surface),
                 (scheme.surface_container_highest, scheme.on_surface_variant),
                 (scheme.inverse_surface, scheme.inverse_on_surface),
             ] {
@@ -257,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn grey_and_missing_pixels_do_not_invent_a_hue() {
+    fn gray_and_missing_pixels_do_not_invent_a_hue() {
         for palette in [flat([90, 90, 90]), Palette::from_pixels(std::iter::empty())] {
             let c = Rgba::from(palette.light.primary_container);
             assert!((c.r - c.g).abs() < 0.02 && (c.g - c.b).abs() < 0.02);
@@ -266,8 +352,24 @@ mod tests {
     }
 
     #[test]
+    fn theme_colors_are_distinct_and_known_by_name() {
+        for (index, accent) in Accent::ALL.into_iter().enumerate() {
+            assert_eq!(accent as usize, index);
+            assert_eq!(Accent::named(accent.name()), Some(accent));
+            for other in &Accent::ALL[index + 1..] {
+                assert_ne!(
+                    accent.palette().light.primary,
+                    other.palette().light.primary
+                );
+                assert_ne!(accent.palette().dark.primary, other.palette().dark.primary);
+            }
+        }
+        assert_eq!(Accent::named("red"), None);
+    }
+
+    #[test]
     fn a_crossfade_starts_and_ends_on_the_exact_schemes() {
-        let (from, to) = (flat([20, 60, 200]).light, Palette::brand().light);
+        let (from, to) = (flat([20, 60, 200]).light, Accent::Red.palette().light);
         let close = |a: Hsla, b: Hsla| {
             let (a, b) = (Rgba::from(a), Rgba::from(b));
             (a.r - b.r).abs() < 0.001 && (a.g - b.g).abs() < 0.001 && (a.b - b.b).abs() < 0.001

@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod appearance;
 mod artwork;
 mod browser;
 mod diagnostics;
@@ -11,6 +12,7 @@ mod material;
 mod player;
 mod playlists;
 mod sound;
+mod speed;
 mod tracks;
 
 use layout::*;
@@ -115,6 +117,7 @@ struct Shell {
     copied: bool,
     /// The listener's choice for this session.
     rail_expanded: Option<bool>,
+    appearance: appearance::Appearance,
     route: Route,
     travel: Travel,
     visits: usize,
@@ -127,6 +130,7 @@ impl Shell {
         cx: &mut Context<Self>,
         client: Arc<Client>,
         sound: sound::Sound,
+        appearance: appearance::Appearance,
     ) -> Self {
         let mut field = |name: &'static str, secure: bool| {
             cx.new(|cx| InputState::new(window, cx).placeholder(name).masked(secure))
@@ -187,6 +191,7 @@ impl Shell {
             import_art: tracks::RowArt::new(Client::request_import_artwork),
             copied: false,
             rail_expanded: None,
+            appearance,
             route: Route::SignIn,
             travel: Travel::Across,
             visits: 0,
@@ -662,12 +667,14 @@ impl Render for MusicWindow {
 fn main() -> anyhow::Result<()> {
     let dirs = ProjectDirs::from("app", "UnnamedMusic", "UnnamedMusic")
         .ok_or_else(|| anyhow::anyhow!("Could not find your application data directory."))?;
-    let (client, sound) = sound::Sound::open(dirs.data_local_dir().into());
+    let root: PathBuf = dirs.data_local_dir().into();
+    let accent = appearance::load(&root);
+    let (client, sound) = sound::Sound::open(root.clone());
     gpui_platform::application()
         .with_assets(DesktopAssets)
         .run(move |cx| {
             gpui_component::init(cx);
-            material::install(cx);
+            material::install(accent, cx);
             let session = client.clone();
             cx.on_app_quit(move |_| {
                 let session = session.clone();
@@ -695,7 +702,9 @@ fn main() -> anyhow::Result<()> {
                     ..Default::default()
                 },
                 move |window, cx| {
-                    let view = cx.new(|cx| Shell::new(window, cx, client, sound));
+                    let view = cx.new(|cx| {
+                        Shell::new(window, cx, client, sound, appearance::Appearance::new(root))
+                    });
                     let app = cx.new(|cx| {
                         cx.observe_window_appearance(window, |_, window, cx| {
                             follow_appearance(window.appearance(), cx);

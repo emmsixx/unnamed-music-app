@@ -1,6 +1,6 @@
 use super::*;
 use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
-use music_core::{DOUBLE, HALF, MAX, MIN, NORMAL, Repeat, Transport};
+use music_core::{MAX, MIN, Repeat, Transport};
 use std::path::Path;
 
 fn slider_slot() -> Div {
@@ -76,8 +76,8 @@ impl Scrub {
     }
 }
 
-/// What the player's colours come from. A cover that is still loading keeps
-/// the previous colours, so quick skips don't flash the app's own.
+/// What the player's colors come from. A cover that is still loading keeps
+/// the previous colors, so quick skips don't flash the app's own.
 #[derive(Clone, PartialEq, Eq)]
 enum Source {
     Nothing,
@@ -111,11 +111,11 @@ struct Tint {
 }
 
 impl Tint {
-    fn new() -> Self {
+    fn new(rest: Palette) -> Self {
         Self {
             source: Source::Nothing,
-            from: Palette::quiet(),
-            to: Palette::quiet(),
+            from: rest,
+            to: rest,
             shown: 1.,
             changes: 0,
             read: None,
@@ -134,7 +134,7 @@ impl Tint {
 
     fn scheme(&mut self, window: &mut Window, cx: &mut App) -> Scheme {
         // Every change moves the spring by one, so a skip during a fade
-        // continues from the colours on screen.
+        // continues from the colors on screen.
         let spring = slow_effects("tint".into(), self.changes as f32, window, cx);
         self.shown = (spring + 1. - self.changes as f32).clamp(0., 1.);
         let dark = cx.is_dark();
@@ -150,6 +150,7 @@ pub struct Player {
     client: Arc<Client>,
     state: Arc<Snapshot>,
     speed: Entity<SliderState>,
+    speed_focus: FocusHandle,
     volume: Entity<SliderState>,
     seek: Entity<SliderState>,
     scrub: Scrub,
@@ -236,10 +237,11 @@ impl Player {
             state,
             client,
             speed,
+            speed_focus: cx.focus_handle(),
             volume,
             seek,
             scrub: Scrub::Idle,
-            tint: Tint::new(),
+            tint: Tint::new(cx.accent().palette().at_rest()),
             position: 0,
             clock: None,
             _subscriptions: vec![s1, s2, s3, visibility, focus],
@@ -278,6 +280,13 @@ impl Player {
         cx.notify();
     }
 
+    /// Without a cover to follow, the player wears the theme color.
+    pub fn follow_accent(&mut self, cx: &mut Context<Self>) {
+        self.tint.source = Source::Loading;
+        self.follow_cover(cx);
+        cx.notify();
+    }
+
     fn follow_cover(&mut self, cx: &mut Context<Self>) {
         let source = Source::of(&self.state);
         if source == self.tint.source {
@@ -286,14 +295,15 @@ impl Player {
         self.tint.source = source.clone();
         self.tint.read = None;
         match source {
-            Source::Nothing => self.tint.show(Palette::quiet()),
-            Source::Plain => self.tint.show(Palette::brand()),
+            Source::Nothing => self.tint.show(cx.accent().palette().at_rest()),
+            Source::Plain => self.tint.show(cx.accent().palette()),
             Source::Loading => {}
             Source::Cover(path) => {
                 let palette = cx.background_spawn(artwork::read_palette(path));
                 self.tint.read = Some(cx.spawn(async move |player, cx| {
-                    let palette = palette.await.unwrap_or_else(Palette::brand);
+                    let palette = palette.await;
                     let _ = player.update(cx, |player, cx| {
+                        let palette = palette.unwrap_or_else(|| cx.accent().palette());
                         player.tint.show(palette);
                         cx.notify();
                     });
@@ -370,7 +380,7 @@ impl Player {
     }
 
     /// A standard button group: a pressed button borrows width from its
-    /// neighbours and the group itself stays put.
+    /// neighbors and the group itself stays put.
     fn controls(&self, s: &Scheme, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let repeat = self.state.repeat;
         let playing = self.state.playing;
@@ -461,6 +471,7 @@ impl Player {
     fn levels(
         &self,
         s: &Scheme,
+        narrow: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -471,32 +482,6 @@ impl Player {
             _ => ("Mute", Symbol::VolumeUp),
         };
         let ink = s.on_primary_container;
-        let tonal = layer(s.primary_container, ink, 0.1);
-        let colors = Colors {
-            container: tonal,
-            content: ink,
-            selected_container: s.surface_container,
-            selected_content: s.on_surface,
-        };
-        let presets = connected(
-            [
-                (HALF, "HT", "Half Time"),
-                (NORMAL, "1×", "Normal speed"),
-                (DOUBLE, "DT", "Double Time"),
-            ]
-            .map(|(rate, label, name)| {
-                let button = Button::new(label, Emphasis::Tonal, label)
-                    .scale(Scale::Xs)
-                    .colors(colors)
-                    .fill()
-                    .tooltip(name)
-                    .accessibility_label(name)
-                    .on_click(
-                        cx.listener(move |this, _, _, _| this.client.send(Command::Speed(rate))),
-                    );
-                (button, self.state.speed == rate)
-            }),
-        );
         let look = Look {
             active: s.primary,
             inactive: layer(s.primary_container, ink, 0.18),
@@ -504,54 +489,21 @@ impl Player {
             track: 12.,
             handle: 28.,
             wave: 0.,
+            bubble: Some(Bubble {
+                unit: "%",
+                container: s.inverse_surface,
+                content: s.inverse_on_surface,
+            }),
         };
-        let value = |text: String| {
-            div()
-                .w(px(44.))
-                .flex_shrink_0()
-                .text_right()
-                .type_style(Type::LabelLarge)
-                .tabular()
-                .child(text)
-        };
-        let speed = row()
-            .w_full()
-            .gap_2()
-            .child(
-                row()
-                    .size(px(32.))
-                    .flex_shrink_0()
-                    .justify_center()
-                    .child(Symbol::Speed.el(20.).text_color(ink)),
-            )
-            .child(slider_slot().child(slider(
-                &self.speed,
-                "Playback speed, percent",
-                look,
-                false,
-                window,
-                cx,
-            )))
-            .child(value(format!("{:.2}×", self.state.speed as f32 / 100.)));
-        let volume = row()
-            .w_full()
-            .gap_2()
-            .child(
-                Button::icon_only("mute", icon, label)
-                    .scale(Scale::Xs)
-                    .colors(on_container(ink))
-                    .on_click(cx.listener(|this, _, _, _| this.client.send(Command::ToggleMute))),
-            )
-            .child(slider_slot().child(slider(
-                &self.volume,
-                "Volume, percent",
-                look,
-                false,
-                window,
-                cx,
-            )))
-            .child(value(format!("{level}%")));
-        col()
+        let speed = speed::speed_button(
+            &self.client,
+            &self.speed,
+            &self.speed_focus,
+            self.state.speed,
+            narrow,
+            *s,
+        );
+        row()
             .id("playback-levels")
             .when(self.state.playing, |levels| {
                 levels
@@ -566,9 +518,23 @@ impl Player {
                     )
             })
             .w_full()
-            .child(presets.mb(px(4.)))
+            .gap_1()
             .child(speed)
-            .child(volume)
+            .child(
+                Button::icon_only("mute", icon, label)
+                    .scale(Scale::Xs)
+                    .colors(on_container(ink))
+                    .on_click(cx.listener(|this, _, _, _| this.client.send(Command::ToggleMute))),
+            )
+            .child(slider_slot().ml_0().child(slider(
+                &self.volume,
+                "Volume, percent",
+                look,
+                None,
+                false,
+                window,
+                cx,
+            )))
     }
 
     fn progress(&self, s: &Scheme, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -602,6 +568,7 @@ impl Player {
             track: 4.,
             handle: 24.,
             wave: wave.max(0.001),
+            bubble: None,
         };
         row()
             .w_full()
@@ -622,6 +589,7 @@ impl Player {
                         &self.seek,
                         "Playback position, seconds",
                         look,
+                        None,
                         length == 0,
                         window,
                         cx,
@@ -710,12 +678,12 @@ impl Render for Player {
                         .child(self.progress(&s, window, cx)),
                 ),
             )
-            .child(
-                div()
-                    .w(px(layout.side))
-                    .flex_shrink_0()
-                    .child(self.levels(&s, window, cx)),
-            )
+            .child(div().w(px(layout.side)).flex_shrink_0().child(self.levels(
+                &s,
+                layout.narrow,
+                window,
+                cx,
+            )))
     }
 }
 

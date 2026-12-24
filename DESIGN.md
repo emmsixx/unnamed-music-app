@@ -1,6 +1,6 @@
 ---
 name: Unnamed Music App
-description: A Material 3 desktop player coloured by the record it plays, and its native iPhone companion.
+description: A Material 3 desktop player colored by the record it plays, and its native iPhone companion.
 colors:
   primary: "#8f4a4d"
   on-primary: "#ffffff"
@@ -91,6 +91,7 @@ components:
   list-item-selected: { backgroundColor: "{colors.secondary-container}", textColor: "{colors.on-secondary-container}", rounded: "{rounded.lg}" }
   content-pane: { backgroundColor: "{colors.surface}", rounded: "{rounded.xl}", padding: "20px 24px" }
   player: { backgroundColor: "{colors.primary-container}", textColor: "{colors.on-primary-container}", rounded: "{rounded.xl}", height: "120px", padding: "0 24px" }
+  popup: { backgroundColor: "{colors.surface-container-high}", textColor: "{colors.on-surface}", rounded: "{rounded.xl}", padding: "20px", width: "320px" }
   dialog: { backgroundColor: "{colors.surface-container-high}", textColor: "{colors.on-surface}", rounded: "{rounded.xl}", padding: "24px", width: "400px" }
   banner: { backgroundColor: "{colors.error-container}", textColor: "{colors.on-error-container}", rounded: "{rounded.lg}", height: "56px" }
   snackbar: { backgroundColor: "{colors.inverse-surface}", textColor: "{colors.inverse-on-surface}", rounded: "{rounded.xs}", height: "48px" }
@@ -103,9 +104,9 @@ The desktop app follows [Material 3](https://m3.material.io) with its expressive
 
 ## Overview
 
-**Creative North Star: "The record colours the room it plays in"**
+**Creative North Star: "The record colors the room it plays in"**
 
-On desktop, one surface belongs to the music. The player takes its colours from the cover that is playing and changes with it. Everything else stays in a quiet, fixed Material scheme, so playback is always the thing that stands out. Covers do the rest of the work.
+On desktop, one surface belongs to the music. The player takes its colors from the cover that is playing and changes with it. Everything else stays in one quiet Material scheme that the listener picks, so playback is always the thing that stands out. Covers do the rest of the work.
 
 Shape and motion carry the personality. Buttons are pills that square off under the pointer. Play turns into a rounded square while music plays. The played part of the seek bar ripples and settles flat on pause. Missing covers, empty pages and waits use shapes from the Material library in place of illustrations.
 
@@ -113,10 +114,10 @@ On iPhone, follow a song from the library to a playlist and the player by its co
 
 **Key characteristics**
 
-- One player coloured by its cover, above a static scheme for light and dark.
+- One player colored by its cover, above a scheme from the listener’s theme color for light and dark.
 - Google Sans Flex, with rounded terminals from 22px up.
 - Tonal containers in place of lines and shadows.
-- A waveform and a full container for the current song, so colour is never the only cue.
+- A waveform and a full container for the current song, so color is never the only cue.
 - Equal room for Password and API key.
 - Native iPhone forms, independent tab navigation and a player that follows the system tab bar.
 
@@ -124,18 +125,18 @@ On iPhone, follow a song from the library to a playlist and the player by its co
 
 ### Desktop
 
-`apps/desktop/src/material/color.rs` builds every scheme from one source colour with the TonalSpot variant. Use roles in views, never raw colours. Follow the system's light or dark appearance, and switch live when it changes.
+`apps/desktop/src/material/color.rs` builds every scheme from one source color with the TonalSpot variant. Use roles in views, never raw colors. Follow the system's light or dark appearance, and switch live when it changes.
 
-- **Brand scheme.** The source is the red of the app icon (`#d12442`). Primary marks the main action of a page, links and the current field. Secondary container marks selection in the rail, lists and groups.
-- **Player scheme.** The source is the best-scoring colour of the playing cover. A grey cover gets a monochrome scheme. A cover that is missing uses the brand scheme. With nothing playing the player rests on surface container highest.
+- **Theme scheme.** The source is the theme color from Settings. The default is the red of the app icon (`#d12442`), and the tokens above show it. The others are orange, yellow, green, teal, blue, purple, pink and gray. TonalSpot keeps the hue and sets the lightness, so every choice reads the same. Gray uses the Neutral variant. Primary marks the main action of a page, links and the current field. Secondary container marks selection in the rail, lists and groups.
+- **Player scheme.** The source is the best-scoring color of the playing cover. A gray cover gets a monochrome scheme. A cover that is missing uses the theme scheme. With nothing playing the player rests on surface container highest.
 - **Surfaces.** Surface container is the window ground, behind the rail. Surface is the content pane. Surface container low holds list items, high holds the search bar and dialogs, highest holds text fields and empty artwork.
 - **Error.** Error container holds failures beside the content they belong to. Never use it for a destructive choice in a dialog.
 
-**The Two Schemes Rule.** At most two schemes share the window, the brand's and the playing cover's. The cover's colours stay inside the player.
+**The Two Schemes Rule.** At most two schemes share the window, the theme's and the playing cover's. The cover's colors stay inside the player and the speed popup it opens.
 
-**The Role Pair Rule.** Text and symbols use the "on" role of the container beneath them. Every pair keeps at least 4.5:1 in both appearances, for any cover. A test holds this.
+**The Role Pair Rule.** Text and symbols use the "on" role of the container beneath them. Every pair keeps at least 4.5:1 in both appearances, for any cover and every theme color. A test holds this.
 
-State layers put the content colour over its container at 8% for hover and 10% for press. Disabled content sits at 38% on a 10% container.
+State layers put the content color over its container at 8% for hover and 10% for press. Disabled content sits at 38% on a 10% container.
 
 ### iPhone
 
@@ -187,7 +188,7 @@ Order tabs Library, Playlists, Discover, Requests, Settings. Use a navigation st
 
 ## Elevation & Depth
 
-Desktop is flat. Tone separates surfaces and nothing has a border except an outlined button. The snackbar carries a small shadow because it floats over scrolling rows. Dialogs dim the window with a 32% scrim.
+Desktop is flat. Tone separates surfaces and nothing has a border except an outlined button. The snackbar and the speed popup carry a small shadow because they float over scrolling rows. Dialogs dim the window with a 32% scrim.
 
 On iPhone, SwiftUI supplies the tab accessory background. Use system bar material for the fallback player and error notice.
 
@@ -222,9 +223,11 @@ Desktop symbols are Material Symbols Rounded, stored in `apps/desktop/assets/sym
 `apps/desktop/src/material` owns every component. GPUI keeps activation, focus and accessibility.
 
 - **Buttons** come at 32, 40 and 56px. Use one filled button per page for its main action, tonal for the next one, outlined for a choice that ends something and text in dialogs. Each icon button names itself in a tooltip.
-- **Connected groups** hold one choice among a few, such as the sign-in method, result type and speed presets. When speed falls between presets, none is selected.
-- **Transport** is a standard button group. The pressed button grows by 15% and its neighbours give up the room, so the group stays put. Shuffle and Repeat fill when on.
-- **Sliders** split at a 4px handle with a 6px gap on both sides. The handle narrows to 2px while it is held or focused. Speed and volume use 12px tracks. The seek bar uses a 4px track with a 3px wave on the played part, one crest every 40px.
+- **Connected groups** hold one choice among a few, such as the sign-in method and result type.
+- **Transport** is a standard button group. The pressed button grows by 15% and its neighbors give up the room, so the group stays put. Shuffle and Repeat fill when on.
+- **Sliders** split at a 4px handle with a 6px gap on both sides. The handle narrows to 2px while it is held or focused. Volume uses a 12px track and speed a 16px one. Volume shows its value in a bubble above the handle while it is held or focused. The seek bar uses a 4px track with a 3px wave on the played part, one crest every 40px.
+- **Popups** rise 8px above the button that opened them, on surface container high with 28px corners. The button squares off while its popup is open. Focus starts on the main control and returns to the button. Escape or a press anywhere outside closes the popup, and that press does nothing else.
+- **Theme swatches** are 40px circles in each theme’s own primary. The chosen one turns into a cookie with a check, so color is never the only cue. Arrow keys move the choice.
 - **Text fields** keep a small label above the value. A secret has a Show button. Search bars hold their submit button in front and Clear behind.
 - **Focus** is a 3px secondary outline, 2px clear of the control. Rows draw it inside. Show it only after keyboard input.
 - **Dialogs** state the action in the title, the consequence below it and name the confirming button after the action.
@@ -232,7 +235,7 @@ Desktop symbols are Material Symbols Rounded, stored in `apps/desktop/assets/sym
 
 ### Motion
 
-Desktop uses the Material spring tokens. Corners, widths and handles use the fast spatial spring (damping 0.6, stiffness 800). Pages fade in over 280ms on the emphasized decelerate curve. Opening a collection or going back also slides it 30px. The player crossfades to a new cover's colours. Waits show the shape indicator at 30 frames a second. When the system asks for reduced motion, all of it stops.
+Desktop uses the Material spring tokens. Corners, widths and handles use the fast spatial spring (damping 0.6, stiffness 800). Pages fade in over 280ms on the emphasized decelerate curve. Opening a collection or going back also slides it 30px. The player crossfades to a new cover's colors. Waits show the shape indicator at 30 frames a second. When the system asks for reduced motion, all of it stops.
 
 Keep the wave still while a song plays. Its crests appear as the song passes them, so playback asks for no frames beyond the clock.
 
@@ -274,11 +277,13 @@ Use arrow keys to browse album covers, songs, playlists, Discover results and Re
 
 ### Playback
 
-**The desktop player** is a docked toolbar with three columns. The cover, title and artist stand at the left and the title may take two lines. Transport sits above seek in the center. Presets, speed and app volume stack at the right. With no song, disable transport and seek and keep speed and volume available. Hover over the current song for its full title and artist.
+**The desktop player** is a docked toolbar with three columns. The cover, title and artist stand at the left and the title may take two lines. Transport sits above seek in the center. The speed button and app volume share one line at the right. With no song, disable transport and seek and keep speed and volume available. Hover over the current song for its full title and artist.
 
 **Transport** disables Next when the queue has no following song. Keep Previous available to restart the current song. Preserve the artist through short waits and show Buffering… only after 500ms on the same timeline. Clear it as soon as audio resumes.
 
 **Volume** runs from 0 to 100% beside a speaker that changes to Unmute at zero.
+
+**Desktop speed** sits behind one 32px button that names the current speed as briefly as it can (1×, 1.5×, 1.23×). At 1× it has no container. At any other speed it fills like Shuffle and Repeat, so a changed speed never goes unnoticed. The popup shows two decimals between Slower and Faster, which step to the next multiple of 0.05×. The slider sits below, then presets at 0.75×, 1×, 1.25× and 1.5×.
 
 The **iPhone mini-player** uses the system tab accessory on iOS 26.1 and later. Center a 30pt cover in the 48pt accessory with a 16pt leading inset. Leave 8pt on either side of the text and 8pt after the two 44pt transport targets. Give the bold caption title the entire first line. Pair the artist at 88% of the primary foreground with a monospaced nonstandard speed on the second line. Let a long artist truncate first. Keep a single title at XXX Large and accessibility sizes. Inline, use 12pt and 6pt outer insets, a 28pt cover, title and transport. On older systems use a bar above the tabs with 16pt and 12pt outer insets.
 
@@ -288,7 +293,7 @@ Tap the artwork or song text to open Now Playing. On iOS 18 and later use the sy
 
 **iPhone player sheet** shows artwork up to 360pt wide, a leading title and artist, elapsed and remaining time and centered transport. At standard text sizes reserve two lines each for the title and artist. Center them vertically as one group without an empty line between them. Keep the seek bar and controls in place when either wraps. In landscape at 520pt wide or more, position the artwork beside the controls. Stack them at accessibility text sizes and in portrait. Give transport buttons at least 44 × 44pt and tint active modes. Open speed in an adjustable sheet. Push the queue as a list positioned at the current occurrence, then let the listener scroll freely. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release. Discard the preview if the track changes.
 
-**Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. Select HT at 0.75×, 1× at 1.00× and DT at 1.50×. Show two decimals in the full player. The mini-player shows speed only away from 1.00×.
+**Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. On iPhone, select HT at 0.75×, 1× at 1.00× and DT at 1.50× and show two decimals in the full player. The mini-player shows speed only away from 1.00×.
 
 ### Requests
 
@@ -301,7 +306,7 @@ On desktop, give each row one focus target. Focus Request album or Retry directl
 ### Do
 
 - **Do** keep the cover's square footprint while artwork loads.
-- **Do** use a Material role for every desktop colour, with its "on" pair for content.
+- **Do** use a Material role for every desktop color, with its "on" pair for content.
 - **Do** expose the current selection and label icon buttons for assistive technology.
 - **Do** preserve the queue and playback position during playlist edits.
 
@@ -309,5 +314,5 @@ On desktop, give each row one focus target. Focus Request album or Retry directl
 
 - **Don't** highlight a preset when speed falls between presets.
 - **Don't** offer playback for music awaiting Navidrome indexing.
-- **Don't** colour anything outside the player from a cover.
+- **Don't** color anything but the player and its popup from a cover.
 - **Don't** separate desktop surfaces with lines or shadows.

@@ -77,7 +77,7 @@ fn decode(bytes: &[u8]) -> Loaded {
     Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
 }
 
-/// Colours for the player, from the cover it shows. Shares the decoder limit
+/// Colors for the player, from the cover it shows. Shares the decoder limit
 /// with the thumbnails and works on roughly 100 × 100 samples.
 pub(super) async fn read_palette(path: Arc<Path>) -> Option<Palette> {
     let image = read_thumbnail(path).await.ok()?;
@@ -89,7 +89,7 @@ pub(super) async fn read_palette(path: Arc<Path>) -> Option<Palette> {
         .chunks(width)
         .step_by(step)
         .flat_map(|line| line.iter().step_by(step))
-        // Stored as BGRA. Transparent pixels show no colour of their own.
+        // Stored as BGRA. Transparent pixels show no color of their own.
         .filter(|pixel| pixel[3] > 127)
         .map(|pixel| [pixel[2], pixel[1], pixel[0]]);
     Some(Palette::from_pixels(samples))

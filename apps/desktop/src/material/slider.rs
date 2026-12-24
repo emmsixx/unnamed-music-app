@@ -1,6 +1,6 @@
 //! The M3 slider: a track split by a handle, with a gap on both sides. The
 //! seek bar uses the wavy form for the part that has been played.
-use super::{button::focus_ring, motion};
+use super::{Type, TypeScale, button::focus_ring, motion};
 use gpui::{prelude::*, *};
 use gpui_base::{LogicalStyledExt, Slider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_component::slider::SliderState;
@@ -21,25 +21,38 @@ pub struct Look {
     pub handle: f32,
     /// Zero draws a plain track.
     pub wave: f32,
+    pub bubble: Option<Bubble>,
+}
+
+/// The value above the handle, shown while the listener holds it.
+#[derive(Clone, Copy)]
+pub struct Bubble {
+    pub unit: &'static str,
+    pub container: Hsla,
+    pub content: Hsla,
 }
 
 /// GPUI owns keyboard, touch, dragging and accessibility. The handle and both
-/// halves of the track share the same measured bounds.
+/// halves of the track share the same measured bounds. A `focus` lets a popup
+/// open with the keyboard already on its slider.
 pub fn slider(
     state: &Entity<SliderState>,
     label: &'static str,
     look: Look,
+    focus: Option<FocusHandle>,
     disabled: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     let key = ElementId::from(("range", state.entity_id()));
-    let focus = window
-        .use_keyed_state(motion::channel(&key, "focus"), cx, |_, cx| {
-            cx.focus_handle()
-        })
-        .read(cx)
-        .clone();
+    let focus = focus.unwrap_or_else(|| {
+        window
+            .use_keyed_state(motion::channel(&key, "focus"), cx, |_, cx| {
+                cx.focus_handle()
+            })
+            .read(cx)
+            .clone()
+    });
     let held = window.use_keyed_state(motion::channel(&key, "held"), cx, |_, _| false);
     let focused = focus.is_focused(window) && window.last_input_was_keyboard();
     // The handle narrows while it has the pointer or the keyboard.
@@ -121,6 +134,10 @@ pub fn slider(
                     .justify_center()
                     .items_center()
                     .cursor_pointer()
+                    .when_some(look.bubble.filter(|_| slim), |thumb, bubble| {
+                        let value = state.read(cx).value().end().round();
+                        thumb.child(value_bubble(bubble, value, look.handle))
+                    })
                     .child(
                         div()
                             .relative()
@@ -172,6 +189,25 @@ pub fn slider(
                         .child(rail),
                 ),
         )
+}
+
+fn value_bubble(look: Bubble, value: f32, handle: f32) -> Div {
+    const WIDTH: f32 = 52.;
+    div()
+        .absolute()
+        .bottom(px(handle + 4.))
+        .left(px((20. - WIDTH) / 2.))
+        .w(px(WIDTH))
+        .h(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(look.container)
+        .text_color(look.content)
+        .type_style(Type::LabelLarge)
+        .tabular()
+        .child(format!("{value}{}", look.unit))
 }
 
 const WAVELENGTH: f32 = 40.;

@@ -186,7 +186,15 @@ impl Shell {
             }))
     }
 
-    fn settings(&self, window: &Window, cx: &Context<Self>) -> Div {
+    fn settings(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let choose = cx.listener(|this, accent: &Accent, _, cx| this.choose_accent(*accent, cx));
+        let colors = swatches(
+            "Theme color",
+            cx.accent(),
+            move |accent, window, cx| choose(&accent, window, cx),
+            window,
+            cx,
+        );
         let s = cx.scheme();
         let segment = |first, last| {
             segment_corners(col().w_full().p_4().bg(s.surface_container), first, last)
@@ -212,6 +220,11 @@ impl Shell {
                         .child(supporting(detail, cx)),
                 )
         };
+        let theme = service(
+            Symbol::Palette,
+            "Theme color",
+            "The player follows the cover that is playing.",
+        );
         let account = service(
             Symbol::LibraryFill,
             "Navidrome",
@@ -282,6 +295,7 @@ impl Shell {
                     .child(Self::heading("Settings"))
                     .child(supporting(music_core::version(), cx).tabular()),
             )
+            .child(segment(true, true).gap_4().child(theme).child(colors))
             .child(segment(true, true).child(account));
         if connected {
             return body.child(segment(true, true).child(lidarr));
