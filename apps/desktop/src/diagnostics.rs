@@ -49,13 +49,21 @@ impl Shell {
                 layout.rail
             };
         let compact = available < 780.;
+        let refresh = icon_button("refresh-diagnostics", "Refresh events", Glyph::RefreshCw)
+            .text_color(rgb(colors(cx).on_surface_variant))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.scroll.diagnostics = UniformListScrollHandle::new();
+                cx.notify();
+            }));
+        let filter = search_input(cx, &self.log_filter, "Filter events")
+            .prefix(symbol(Glyph::Search, 24.).text_color(rgb(colors(cx).on_surface_variant)));
         col()
             .gap_3()
             .w_full()
             .when(!self.state.connected, |el| {
                 el.child(
                     row().child(
-                        Button::new("back-login")
+                        action_button("back-login")
                             .ghost()
                             .label("Back to sign in")
                             .icon(Icon::new(Glyph::ArrowLeft))
@@ -68,30 +76,15 @@ impl Shell {
             .child(
                 row()
                     .justify_between()
-                    .child(row().gap_2().child(Self::heading("Diagnostics"))
-                        .child(icon_button("refresh-diagnostics", "Refresh events", Glyph::RefreshCw)
-                            .text_color(rgb(MUTED))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.scroll.diagnostics = UniformListScrollHandle::new();
-                                cx.notify();
-                            }))))
-                    .child(div().w(px(if compact { 280. } else { 378. })).child(
-                        Input::new(&self.log_filter)
-                            .aria_label("Filter events")
-                            .min_h(px(38.))
-                            .rounded(px(12.))
-                            .bg(rgb(HOVER))
-                            .border_color(rgb(LINE))
-                            .prefix(Icon::new(Glyph::Search).text_color(rgb(MUTED)))
-                            .cleanable(true),
-                    )),
+                    .child(row().gap_2().child(Self::heading("Diagnostics")).child(refresh))
+                    .child(div().w(px(if compact { 280. } else { 378. })).child(filter)),
             )
             .child(
                 row().justify_between().gap_3()
-                    .child(secondary(version).flex_1().min_w_0().truncate())
-                    .child(secondary(count))
+                    .child(secondary(cx, version).flex_1().min_w_0().truncate())
+                    .child(secondary(cx, count))
                     .child(
-                        Button::new("copy-log")
+                        action_button("copy-log")
                             .label(if self.copied { "Copied" } else { "Copy log" })
                             .tooltip("Copy all events without server addresses, credentials or track names")
                             .icon(Icon::new(Glyph::Copy))
@@ -112,7 +105,7 @@ impl Shell {
             )
             .child(log_row(None, compact, cx))
             .when(events.visible.is_empty(), |body| {
-                body.child(secondary("No matching events."))
+                body.child(secondary(cx, "No matching events."))
             })
             .child(Self::scrolling_rows(
                 "events",
@@ -145,25 +138,28 @@ fn log_row(row_data: Option<&DiagnosticEvent>, compact: bool, cx: &App) -> Div {
         .pr(px(16.))
         .gap_3()
         .h(px(if is_header {
-            28.
+            40.
         } else if compact {
-            52.
+            56.
         } else {
-            36.
+            48.
         }))
         .flex_shrink_0()
         .border_b_1()
-        .border_color(rgb(LINE))
-        .text_size(px(13.))
-        .when(is_header, |el| el.font_weight(FontWeight::SEMIBOLD))
+        .border_color(rgb(colors(cx).outline_variant))
+        .text_size(px(14.))
+        .when(is_header, |el| {
+            el.font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(colors(cx).primary))
+        })
         .child(
             label(&timestamp)
                 .w(px(if compact { 98. } else { 184. }))
                 .flex_shrink_0()
                 .when(!is_header, |el| {
-                    el.font_family(Theme::global(cx).mono_font_family.clone())
+                    el.font_features(tabular_numbers())
                         .text_size(px(12.))
-                        .text_color(rgb(MUTED))
+                        .text_color(rgb(colors(cx).on_surface_variant))
                 }),
         )
         .when(compact, |el| {
@@ -174,12 +170,18 @@ fn log_row(row_data: Option<&DiagnosticEvent>, compact: bool, cx: &App) -> Div {
                     .flex_1()
                     .min_w_0()
                     .child(label(event).truncate())
-                    .child(secondary(component.to_owned()).truncate())
+                    .child(secondary(cx, component.to_owned()).truncate())
             })
         })
         .when(!compact, |el| {
             el.child(label(component).w(px(170.)).truncate())
                 .child(label(event).flex_1().truncate())
         })
-        .child(label(value).text_right().w(px(148.)).line_clamp(2))
+        .child(
+            label(value)
+                .font_features(tabular_numbers())
+                .text_right()
+                .w(px(148.))
+                .line_clamp(2),
+        )
 }

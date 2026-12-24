@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only needed when changing assets/icon.svg. Both native projects use
+# The desktop and iPhone designs have separate source vectors. Both use
 # the checked-in output so release builds need no extra graphics tools.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +13,7 @@ done
 # Render each Windows shell size directly from the vector artwork.
 frames=()
 for size in 16 20 24 32 40 48 64 96 128 256; do
-    rsvg-convert -w "$size" -h "$size" -o "$tmp/$size.png" assets/icon.svg
+    rsvg-convert -w "$size" -h "$size" -o "$tmp/$size.png" apps/desktop/assets/icon.svg
     frames+=("--raw=$tmp/$size.png")
 done
 icotool --create --output="$tmp/icon.ico" "${frames[@]}"

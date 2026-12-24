@@ -128,6 +128,7 @@ impl<T: 'static> RowArt<T> {
 
     pub fn tile(
         &self,
+        cx: &App,
         shell: &Shell,
         rows: &Arc<[T]>,
         index: usize,
@@ -135,7 +136,7 @@ impl<T: 'static> RowArt<T> {
         width: f32,
     ) -> Div {
         let file = shell.state.artwork(art);
-        cover(file, width).when(
+        cover(cx, file, width).when(
             file.is_none() && art.is_some_and(|id| !id.is_empty()),
             |tile| {
                 let client = shell.client.clone();
@@ -163,17 +164,25 @@ impl Shell {
             .filter(|info| source == TrackSource::Playlist && !info.readonly)
     }
 
-    fn track_cover(&self, tracks: &Arc<[Track]>, index: usize, current: bool) -> Div {
+    fn track_cover(&self, cx: &App, tracks: &Arc<[Track]>, index: usize, current: bool) -> Div {
         self.row_art
-            .tile(self, tracks, index, tracks[index].cover_art.as_deref(), 42.)
+            .tile(
+                cx,
+                self,
+                tracks,
+                index,
+                tracks[index].cover_art.as_deref(),
+                48.,
+            )
             .when(current, |tile| {
                 tile.child(
                     row()
                         .absolute()
                         .inset_0()
                         .justify_center()
-                        .bg(rgba(0x101014b5))
-                        .child(symbol(Glyph::AudioLines, 22.).text_color(rgb(ACCENT))),
+                        .rounded(px(8.))
+                        .bg(rgba(0x1b1038b5))
+                        .child(symbol(Glyph::AudioLines, 24.).text_color(rgb(0xffffff))),
                 )
             })
     }
@@ -225,6 +234,65 @@ impl Shell {
         }
     }
 
+    /// The same controls and virtual list survive both orientations. A
+    /// shorter window always keeps actions above the scrollable track list.
+    pub(super) fn collection(
+        &self,
+        source: TrackSource,
+        layout: Layout,
+        file: Option<&str>,
+        metadata: Div,
+        messages: Div,
+        cx: &Context<Self>,
+    ) -> Div {
+        let side = layout.collection_side();
+        let width = side.unwrap_or(if layout.compact { 160. } else { 192. });
+        let artwork = cover(cx, file, width);
+        let tracks = |layout| {
+            messages
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .child(self.long_tracks(source, layout, cx))
+        };
+        if let Some(side) = side {
+            let list = Layout {
+                content: layout.content - side - 32.,
+                ..layout
+            };
+            div()
+                .flex()
+                .w_full()
+                .min_h_0()
+                .flex_1()
+                .gap_8()
+                .child(
+                    div()
+                        .id("collection-info")
+                        .w(px(side))
+                        .flex_shrink_0()
+                        .h_full()
+                        .overflow_y_scrollbar()
+                        .child(col().gap_4().child(artwork).child(metadata)),
+                )
+                .child(tracks(list))
+        } else {
+            col()
+                .w_full()
+                .min_h_0()
+                .flex_1()
+                .gap_4()
+                .child(
+                    row()
+                        .flex_shrink_0()
+                        .gap_6()
+                        .child(artwork)
+                        .child(metadata.flex_1()),
+                )
+                .child(tracks(layout))
+        }
+    }
+
     pub(super) fn long_tracks(
         &self,
         source: TrackSource,
@@ -263,13 +331,13 @@ impl Shell {
             .gap_3()
             .pb_2()
             .border_b_1()
-            .border_color(rgb(LINE))
+            .border_color(rgb(colors(cx).outline_variant))
             .when(source != TrackSource::Library, |el| {
-                el.child(secondary("#").text_center().w(px(SONG_NUMBER)))
+                el.child(secondary(cx, "#").text_center().w(px(SONG_NUMBER)))
             })
-            .child(secondary("Song").flex_1())
-            .child(secondary("Album").w(px(width)))
-            .child(secondary("Time").text_right().w(px(SONG_TIME)));
+            .child(secondary(cx, "Song").flex_1())
+            .child(secondary(cx, "Album").w(px(width)))
+            .child(secondary(cx, "Time").text_right().w(px(SONG_TIME)));
         col()
             .w_full()
             .flex_1()
@@ -287,6 +355,7 @@ impl Shell {
         layout: Layout,
         cx: &Context<Self>,
     ) -> Div {
+        let p = colors(cx);
         let t = &tracks[i];
         let current = match source {
             TrackSource::Queue => self.state.current == Some(i),
@@ -327,15 +396,15 @@ impl Shell {
             .list_target(row().id(("track", i)), collection, i)
             .role(Role::Button)
             .aria_label(format!("Play {label}"))
-            .border_1()
+            .border(px(FOCUS_RING))
             .border_color(rgba(0x00000000))
-            .focus_visible(|el| el.border_color(rgb(ACCENT)))
+            .focus_visible(|el| el.border_color(rgb(colors(cx).primary)))
             .flex_1()
             .min_w_0()
             .h_full()
             .gap_3()
-            .pl(px(7.))
-            .pr(px(11.))
+            .pl(px(8. - FOCUS_RING))
+            .pr(px(12. - FOCUS_RING))
             .cursor_pointer()
             .rounded(px(8.))
             .on_click(cx.listener(move |this, _, _, _| {
@@ -358,19 +427,24 @@ impl Shell {
                         .flex_shrink_0()
                         .justify_center()
                         .when(album && current, |el| {
-                            el.child(symbol(Glyph::AudioLines, 18.).text_color(rgb(ACCENT)))
+                            el.child(
+                                symbol(Glyph::AudioLines, 18.).text_color(rgb(colors(cx).primary)),
+                            )
                         })
                         .when(!(album && current), |el| {
-                            el.child(secondary(if multi {
-                                format!("{disc}–{number:02}")
-                            } else {
-                                number.to_string()
-                            }))
+                            el.child(secondary(
+                                cx,
+                                if multi {
+                                    format!("{disc}–{number:02}")
+                                } else {
+                                    number.to_string()
+                                },
+                            ))
                         }),
                 )
             })
             .when(!album, |item| {
-                item.child(self.track_cover(tracks, i, current))
+                item.child(self.track_cover(cx, tracks, i, current))
             })
             .child(
                 col()
@@ -380,26 +454,31 @@ impl Shell {
                     .child(
                         div()
                             .id("track-title")
+                            .text_size(px(16.))
+                            .line_height(px(24.))
                             .truncate()
                             .tooltip(move |window, cx| {
                                 Tooltip::new(label.clone()).build(window, cx)
                             })
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .when(current, |el| el.text_color(rgb(ACCENT)))
+                            .font_weight(FontWeight::MEDIUM)
+                            .when(current, |el| el.text_color(rgb(p.on_secondary_container)))
                             .child(t.title.clone()),
                     )
-                    .when(show_artist, |col| col.child(secondary(subtitle).truncate())),
+                    .when(show_artist, |col| {
+                        col.child(secondary(cx, subtitle).truncate())
+                    }),
             )
             .when_some(album_column, |item, width| {
                 item.child(
-                    secondary(t.album.clone())
+                    secondary(cx, t.album.clone())
                         .w(px(width))
                         .flex_shrink_0()
                         .truncate(),
                 )
             })
             .child(
-                secondary(duration(t.duration))
+                secondary(cx, duration(t.duration))
+                    .font_features(tabular_numbers())
                     .flex_shrink_0()
                     .w(px(SONG_TIME))
                     .text_right(),
@@ -409,13 +488,19 @@ impl Shell {
         // Listen on the row so list navigation also works from its buttons.
         self.list_keys(row(), collection, i, cx)
             .w_full()
-            .h(px(if album { 50. } else { SONG_HEIGHT }))
+            .h(px(if album { 56. } else { SONG_HEIGHT }))
             .pr(px(14.))
             .flex_shrink_0()
-            .rounded(px(9.))
+            .rounded(px(16.))
             .gap_1()
-            .when(current, |item| item.bg(rgb(TINT)))
-            .hover(move |item| item.bg(rgb(if current { TINT_HOVER } else { HOVER })))
+            .when(current, |item| item.bg(rgb(colors(cx).secondary_container)))
+            .hover(move |item| {
+                item.bg(if current {
+                    p.selected_hover()
+                } else {
+                    p.hover()
+                })
+            })
             .child(play_target)
             .when(source != TrackSource::Queue, |item| {
                 let enqueue = TrackRow::new(tracks, i);
@@ -423,7 +508,7 @@ impl Shell {
                     icon_button(("enqueue", i), "Add to queue", Glyph::ListPlus)
                         .size(px(SONG_ACTION))
                         .accessibility_label(format!("Add {} to queue", t.title))
-                        .text_color(rgb(MUTED))
+                        .text_color(rgb(colors(cx).on_surface_variant))
                         .on_click(cx.listener(move |this, _, _, _| {
                             this.client.send(Command::Enqueue(enqueue.clone()))
                         })),
@@ -436,7 +521,9 @@ impl Shell {
                     Glyph::BookmarkPlus,
                 )
                 .size(px(SONG_ACTION))
-                .text_color(rgb(MUTED))
+                .when(!self.state.playlists.saving, |button| {
+                    button.text_color(rgb(p.on_surface_variant))
+                })
                 .accessibility_label(format!("Add {} to playlist", t.title))
                 .disabled(self.state.playlists.saving)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -463,16 +550,18 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, RequestedRows, Track, row_visible};
+    use super::{Arc, RequestedRows, SONG_HEIGHT, Track, row_visible};
 
     #[test]
     fn queue_follows_only_when_the_playing_row_is_visible() {
-        assert!(!row_visible(9, 620., 248.));
-        assert!(row_visible(10, 620., 248.));
-        assert!(row_visible(13, 620., 248.));
-        assert!(!row_visible(14, 620., 248.));
-        assert!(row_visible(14, 620.5, 248.));
-        assert!(!row_visible(4099, 620.5, 248.));
+        let top = 10. * SONG_HEIGHT;
+        let height = 4. * SONG_HEIGHT;
+        assert!(!row_visible(9, top, height));
+        assert!(row_visible(10, top, height));
+        assert!(row_visible(13, top, height));
+        assert!(!row_visible(14, top, height));
+        assert!(row_visible(14, top + 0.5, height));
+        assert!(!row_visible(4099, top + 0.5, height));
     }
 
     #[test]

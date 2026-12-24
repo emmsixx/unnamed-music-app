@@ -127,9 +127,10 @@ impl Shell {
         };
         let art = resolved.and_then(|a| a.cover_art.as_deref());
         let sleeve = if source == Catalog::Requests {
-            self.import_art.tile(self, &s.requests, i, art, 52.)
+            self.import_art.tile(cx, self, &s.requests, i, art, 56.)
         } else {
-            self.suggestion_art.tile(self, &s.suggestions, i, art, 52.)
+            self.suggestion_art
+                .tile(cx, self, &s.suggestions, i, art, 56.)
         };
         let stage = request.map(|r| r.stage);
         let can_request = resolved.is_none()
@@ -139,12 +140,17 @@ impl Shell {
         let status = if resolved.is_some() {
             row()
                 .gap_2()
-                .child(secondary(if source == Catalog::Requests {
-                    "Open album"
-                } else {
-                    "In library"
-                }))
-                .child(symbol(Glyph::ChevronRight, 17.).text_color(rgb(MUTED)))
+                .child(secondary(
+                    cx,
+                    if source == Catalog::Requests {
+                        "Open album"
+                    } else {
+                        "In library"
+                    },
+                ))
+                .child(
+                    symbol(Glyph::ChevronRight, 17.).text_color(rgb(colors(cx).on_surface_variant)),
+                )
                 .into_any_element()
         } else if let Some(stage) = stage
             && stage != Stage::Attention
@@ -160,10 +166,14 @@ impl Shell {
                 Stage::Attention => Glyph::CircleAlert,
             };
             row()
+                .rounded(px(12.))
+                .bg(rgb(colors(cx).high))
+                .px_3()
+                .py_2()
                 .gap_2()
                 .flex_shrink_0()
-                .child(symbol(icon, 16.).text_color(rgb(ACCENT)))
-                .child(secondary(stage.label()).text_color(rgb(TEXT)))
+                .child(symbol(icon, 20.).text_color(rgb(colors(cx).primary)))
+                .child(secondary(cx, stage.label()).text_color(rgb(colors(cx).on_surface)))
                 .into_any_element()
         } else if can_request {
             let target = visible.target(i);
@@ -171,7 +181,7 @@ impl Shell {
                 "Lidarr will monitor and search for “{}” by {}.",
                 item.title, item.artist
             );
-            Button::new(("request", i))
+            action_button(("request", i))
                 .when_some(self.row_focus(list, i), |button, focus| {
                     button.track_focus(focus)
                 })
@@ -185,11 +195,10 @@ impl Shell {
                     let client = this.client.clone();
                     let target = target.clone();
                     let detail = detail.clone();
-                    window.open_alert_dialog(cx, move |dialog, _, _| {
+                    window.open_alert_dialog(cx, move |dialog, _, cx| {
                         let client = client.clone();
                         let target = target.clone();
-                        dialog
-                            .confirm()
+                        confirmation(dialog, cx)
                             .title("Request this album?")
                             .description(detail.clone())
                             .ok_text("Send to Lidarr")
@@ -215,12 +224,14 @@ impl Shell {
             self.list_keys(base, list, i, cx)
         } else {
             self.list_item(base, list, i, cx)
-                .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
+                .border(px(FOCUS_RING))
+                .border_color(transparent_black())
+                .focus_visible(|el| el.border_color(rgb(colors(cx).primary)))
         };
         let content = content
             .w_full()
             .h_full()
-            .rounded(px(9.))
+            .rounded(px(16.))
             .pl_2()
             .pr(px(16.))
             .gap_3()
@@ -237,7 +248,7 @@ impl Shell {
                 el.role(Role::Button)
                     .aria_label(format!("Open {} by {} in library", item.title, item.artist))
                     .cursor_pointer()
-                    .hover(|el| el.bg(rgb(HOVER)))
+                    .hover(|el| el.bg(colors(cx).hover()))
                     .on_click(cx.listener(move |this, _, _, _| {
                         this.navigation.catalog = Some(CatalogOrigin {
                             index: i,
@@ -256,15 +267,17 @@ impl Shell {
                         div()
                             .id(("catalog-name", i))
                             .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(16.))
+                            .line_height(px(24.))
+                            .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(item.title.clone()),
                     )
-                    .child(secondary(by).truncate())
+                    .child(secondary(cx, by).truncate())
                     .when_some(detail, |body, msg| {
                         body.child(
-                            secondary(msg.clone())
-                                .text_color(rgb(ACCENT))
+                            secondary(cx, msg.clone())
+                                .text_color(rgb(colors(cx).primary))
                                 .line_clamp(3)
                                 .text_ellipsis(),
                         )
@@ -306,7 +319,7 @@ impl Shell {
     }
 
     fn setup_lidarr(&self, cx: &Context<Self>) -> Button {
-        let button = Button::new("setup-lidarr");
+        let button = action_button("setup-lidarr");
         if self.state.lidarr_connecting {
             button.label("Connecting…").disabled(true)
         } else if self.state.can_retry_lidarr {
@@ -334,7 +347,7 @@ impl Shell {
                         .gap_3()
                         .child(Self::heading("Discover"))
                         .when(s.discovering && !s.suggestions.is_empty(), |bar| {
-                            bar.child(secondary("Checking…"))
+                            bar.child(secondary(cx, "Checking…"))
                         }),
                 )
                 .child(self.search_bar(Page::Discover, cx)),
@@ -345,11 +358,14 @@ impl Shell {
                     .gap_3()
                     .flex_shrink_0()
                     .child(
-                        secondary(if s.discovery_query.is_empty() {
-                            "Only searches and artists you choose are sent to MusicBrainz."
-                        } else {
-                            "Connect Lidarr to request albums."
-                        })
+                        secondary(
+                            cx,
+                            if s.discovery_query.is_empty() {
+                                "Only searches and artists you choose are sent to MusicBrainz."
+                            } else {
+                                "Connect Lidarr to request albums."
+                            },
+                        )
                         .min_w_0()
                         .flex_1(),
                     )
@@ -360,12 +376,12 @@ impl Shell {
             body = body.child(self.requests_failure(cx));
         }
         if s.discovering && s.suggestions.is_empty() {
-            return body.child(secondary("Looking for albums…"));
+            return body.child(secondary(cx, "Looking for albums…"));
         }
         if let Some(message) = &s.discovery_error {
             body = body.child(
-                notice_bar(message.clone()).child(
-                    Button::new("retry-discovery")
+                notice_bar(cx, message.clone()).child(
+                    action_button("retry-discovery")
                         .label("Retry")
                         .disabled(s.discovering)
                         .on_click(
@@ -380,6 +396,7 @@ impl Shell {
         if !s.discovery_query.is_empty() {
             if s.suggestions.is_empty() {
                 return body.child(empty_message(
+                    cx,
                     Glyph::Search,
                     "No albums found",
                     "Try another title or the artist’s full name.",
@@ -389,6 +406,7 @@ impl Shell {
         }
         if s.artist_seeds.is_empty() {
             return body.child(empty_message(
+                cx,
                 Glyph::Compass,
                 "Find music",
                 "Search for an artist or album to explore the catalog.",
@@ -405,10 +423,7 @@ impl Shell {
                         let index = r * layout.columns + i;
                         let artist = album.artist.clone();
                         let hover = format!("More from {artist}");
-                        col()
-                            .id(("by-artist", index))
-                            .w(px(layout.sleeve))
-                            .flex_shrink_0()
+                        cover_target(col().id(("by-artist", index)), layout.sleeve, cx)
                             .focusable()
                             .tab_stop(true)
                             .role(Role::Button)
@@ -416,33 +431,36 @@ impl Shell {
                             .tooltip(move |window, cx| {
                                 Tooltip::new(hover.clone()).build(window, cx)
                             })
-                            .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
-                            .cursor_pointer()
-                            .rounded(px(10.))
-                            .hover(|el| el.text_color(rgb(ACCENT)))
                             .child(self.album_art.tile(
+                                cx,
                                 self,
                                 &s.artist_seeds,
                                 index,
                                 album.cover_art.as_deref(),
-                                layout.sleeve,
+                                layout.sleeve - 2. * FOCUS_RING,
                             ))
                             .child(
                                 row()
                                     .w_full()
-                                    .mt(px(9.))
+                                    .mt_2()
+                                    .px_1()
                                     .gap_1()
                                     .child(
                                         div()
                                             .flex_1()
                                             .min_w_0()
                                             .truncate()
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_size(px(16.))
+                                            .line_height(px(24.))
+                                            .font_weight(FontWeight::MEDIUM)
                                             .child(artist.clone()),
                                     )
-                                    .child(symbol(Glyph::ChevronRight, 15.).text_color(rgb(MUTED))),
+                                    .child(
+                                        symbol(Glyph::ChevronRight, 20.)
+                                            .text_color(rgb(colors(cx).on_surface_variant)),
+                                    ),
                             )
-                            .child(secondary(album.name.clone()).truncate())
+                            .child(secondary(cx, album.name.clone()).mx_1().mb_1().truncate())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.discover_term(artist.clone(), true, window, cx)
                             }))
@@ -460,8 +478,9 @@ impl Shell {
                         .pb_5()
                         .child(
                             div()
-                                .text_xl()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(22.))
+                                .line_height(px(28.))
+                                .font_weight(FontWeight::MEDIUM)
                                 .child("More from artists in your library"),
                         )
                         .children(artists),
@@ -471,8 +490,12 @@ impl Shell {
 
     fn requests_failure(&self, cx: &Context<Self>) -> Div {
         let checking = self.state.refreshing_requests;
-        notice_bar("Couldn’t load saved requests. Retry before adding an album.".into()).child(
-            Button::new("retry-request-history")
+        notice_bar(
+            cx,
+            "Couldn’t load saved requests. Retry before adding an album.".into(),
+        )
+        .child(
+            action_button("retry-request-history")
                 .label(if checking { "Checking…" } else { "Retry" })
                 .disabled(checking)
                 .on_click(cx.listener(|this, _, _, _| this.client.send(Command::RefreshRequests))),
@@ -490,13 +513,13 @@ impl Shell {
                     bar.child(
                         icon_button("check", "Refresh requests", Glyph::RefreshCw)
                             .disabled(s.refreshing_requests)
-                            .text_color(rgb(MUTED))
+                            .text_color(rgb(colors(cx).on_surface_variant))
                             .on_click(cx.listener(|this, _, _, _| {
                                 this.client.send(Command::RefreshRequests)
                             })),
                     )
                     .when(s.refreshing_requests, |bar| {
-                        bar.child(secondary("Checking…"))
+                        bar.child(secondary(cx, "Checking…"))
                     })
                 }),
         );
@@ -506,24 +529,27 @@ impl Shell {
         if s.requests.is_empty() {
             return body.child(if s.lidarr_connected {
                 empty_message(
+                    cx,
                     Glyph::CloudDownload,
                     "No requests yet",
                     "Request an album in Discover to follow its progress here.",
                 )
                 .child(
-                    Button::new("browse-discover")
+                    action_button("browse-discover")
                         .mt_3()
                         .label("Discover music")
                         .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Discover, cx))),
                 )
             } else if s.lidarr_connecting {
                 empty_message(
+                    cx,
                     Glyph::CloudDownload,
                     "Connecting to Lidarr…",
                     "Your request status will appear here.",
                 )
             } else if s.can_retry_lidarr {
                 empty_message(
+                    cx,
                     Glyph::CloudDownload,
                     "Lidarr unavailable",
                     "Reconnect to check your album requests.",
@@ -531,6 +557,7 @@ impl Shell {
                 .child(self.setup_lidarr(cx).mt_3().primary())
             } else {
                 empty_message(
+                    cx,
                     Glyph::CloudDownload,
                     "Connect Lidarr",
                     "Request albums from Discover and follow them into your library.",
@@ -543,7 +570,7 @@ impl Shell {
 }
 
 fn row_height(has_detail: bool) -> f32 {
-    if has_detail { 122. } else { 78. }
+    if has_detail { 136. } else { 80. }
 }
 
 #[cfg(test)]
@@ -578,7 +605,7 @@ mod tests {
         let mut sizes = CatalogSizes::default();
         let suggestions = sizes.get(Catalog::Suggestions, &state);
         let requests = sizes.get(Catalog::Requests, &state);
-        assert_eq!(suggestions[0].height, px(78.));
+        assert_eq!(suggestions[0].height, px(80.));
         let previous = state.clone();
         state.speed = 150;
         state.art.insert("art".into(), "path".into());
@@ -592,9 +619,9 @@ mod tests {
         let previous = state.clone();
         Arc::make_mut(&mut state.requests)[0].detail = Some("Check your connection.".into());
         sizes.update(&previous, &state);
-        assert_eq!(sizes.get(Catalog::Suggestions, &state)[0].height, px(122.));
+        assert_eq!(sizes.get(Catalog::Suggestions, &state)[0].height, px(136.));
         let larger = sizes.get(Catalog::Requests, &state);
-        assert_eq!(larger[0].height, px(122.));
+        assert_eq!(larger[0].height, px(136.));
         let previous = state.clone();
         state.suggestions = Arc::default();
         sizes.update(&previous, &state);

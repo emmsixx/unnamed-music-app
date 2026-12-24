@@ -10,7 +10,7 @@ pub(super) struct AddSong {
     pub active: Option<u64>,
 }
 
-fn summary(info: &Playlist) -> Div {
+fn summary(cx: &App, info: &Playlist) -> Div {
     let mut parts = vec![match info.song_count {
         1 => "1 song".into(),
         n => format!("{n} songs"),
@@ -25,9 +25,9 @@ fn summary(info: &Playlist) -> Div {
         .min_w_0()
         .gap_2()
         .when(info.readonly, |line| {
-            line.child(secondary("Read-only  ·").flex_shrink_0())
+            line.child(secondary(cx, "Read-only  ·").flex_shrink_0())
         })
-        .child(secondary(parts.join("  ·  ")).min_w_0().truncate())
+        .child(secondary(cx, parts.join("  ·  ")).min_w_0().truncate())
 }
 
 impl Shell {
@@ -61,7 +61,7 @@ impl Shell {
         };
         icon_button("refresh-playlists", label, Glyph::RefreshCw)
             .loading(lists.saving || lists.loading)
-            .text_color(rgb(MUTED))
+            .text_color(rgb(colors(cx).on_surface_variant))
             .on_click(cx.listener(|this, _, _, _| this.refresh_playlists()))
     }
 
@@ -77,8 +77,8 @@ impl Shell {
 
     fn playlist_error(&self, error: &str, cx: &Context<Self>) -> Div {
         let lists = &self.state.playlists;
-        notice_bar(error.to_owned()).mb_3().child(
-            Button::new("playlist-error-refresh")
+        notice_bar(cx, error.to_owned()).mb_3().child(
+            action_button("playlist-error-refresh")
                 .label("Refresh")
                 .disabled(lists.loading || lists.saving)
                 .on_click(cx.listener(|this, _, _, _| this.refresh_playlists())),
@@ -97,8 +97,10 @@ impl Shell {
                 div().flex_1().min_w_0().child(
                     Input::new(&self.playlist_name)
                         .aria_label("Playlist name")
-                        .min_h(px(38.))
-                        .bg(rgb(HOVER))
+                        .large()
+                        .min_h(px(48.))
+                        .rounded(px(8.))
+                        .bg(rgb(colors(cx).surface))
                         .disabled(lists.saving),
                 ),
             )
@@ -107,7 +109,7 @@ impl Shell {
                     "create-playlist",
                     busy || self.playlist_name.read(cx).value().trim().is_empty(),
                 )
-                .h(px(38.))
+                .h(px(40.))
                 .px_3()
                 .icon(Icon::new(Glyph::Plus))
                 .label(if adding {
@@ -129,7 +131,7 @@ impl Shell {
             .child(div().flex_1())
             .when(adding, |bar| {
                 bar.child(
-                    Button::new("cancel-add")
+                    action_button("cancel-add")
                         .label("Cancel")
                         .disabled(lists.saving)
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -147,7 +149,11 @@ impl Shell {
             body = body.child(
                 row()
                     .gap_3()
-                    .child(cover(self.state.artwork(track.cover_art.as_deref()), 42.))
+                    .child(cover(
+                        cx,
+                        self.state.artwork(track.cover_art.as_deref()),
+                        48.,
+                    ))
                     .child(
                         col()
                             .flex_1()
@@ -155,10 +161,12 @@ impl Shell {
                             .child(
                                 div()
                                     .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(16.))
+                                    .line_height(px(24.))
+                                    .font_weight(FontWeight::MEDIUM)
                                     .child(track.title.clone()),
                             )
-                            .child(secondary(track.artist.clone()).truncate()),
+                            .child(secondary(cx, track.artist.clone()).truncate()),
                     ),
             );
         }
@@ -172,6 +180,7 @@ impl Shell {
             !busy && lists.items.is_empty() && lists.error.is_none(),
             |el| {
                 el.child(empty_message(
+                    cx,
                     Glyph::ListMusic,
                     "No playlists yet",
                     "Give your first playlist a name to save it on Navidrome.",
@@ -216,11 +225,11 @@ impl Shell {
             .id((ElementId::from("playlist"), id.clone()))
             .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
             .w_full()
-            .h(px(78.))
+            .h(px(80.))
             .pl_2()
             .pr(px(16.))
             .gap_3()
-            .rounded_md()
+            .rounded(px(16.))
             .role(if disabled {
                 Role::ListItem
             } else {
@@ -229,13 +238,14 @@ impl Shell {
             .aria_label(label)
             .when(!disabled, |item| {
                 self.list_item(item, keyboard::Collection::Playlists, i, cx)
-                    .border_1()
-                    .border_color(rgba(0x00000000))
-                    .pl(px(7.))
-                    .pr(px(15.))
+                    .border(px(FOCUS_RING))
+                    .border_color(transparent_black())
+                    .pl(px(8. - FOCUS_RING))
+                    .pr(px(16. - FOCUS_RING))
                     .cursor_pointer()
-                    .hover(|el| el.bg(rgb(HOVER)))
-                    .focus_visible(|el| el.border_color(rgb(ACCENT)))
+                    .hover(|el| el.bg(colors(cx).hover()))
+                    .active(|el| el.bg(colors(cx).pressed()))
+                    .focus_visible(|el| el.border_color(rgb(colors(cx).primary)))
                     .on_click(cx.listener(move |this, _, _, _| {
                         if let Some(song) = &this.adding {
                             this.client.send(Command::EditPlaylist(PlaylistAction::Add {
@@ -250,7 +260,7 @@ impl Shell {
             })
             .child(
                 self.playlist_art
-                    .tile(self, items, i, info.cover_art.as_deref(), 56.),
+                    .tile(cx, self, items, i, info.cover_art.as_deref(), 56.),
             )
             .child(
                 col()
@@ -259,11 +269,13 @@ impl Shell {
                     .gap_1()
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(16.))
+                            .line_height(px(24.))
+                            .font_weight(FontWeight::MEDIUM)
                             .truncate()
                             .child(info.name.clone()),
                     )
-                    .child(summary(info)),
+                    .child(summary(cx, info)),
             )
             .child(
                 symbol(
@@ -276,7 +288,11 @@ impl Shell {
                     },
                     17.,
                 )
-                .text_color(rgb(if adding && !disabled { ACCENT } else { MUTED })),
+                .text_color(rgb(if adding && !disabled {
+                    colors(cx).primary
+                } else {
+                    colors(cx).on_surface_variant
+                })),
             )
     }
 
@@ -289,6 +305,37 @@ impl Shell {
         let lists = &self.state.playlists;
         let play = TrackRow::new(&lists.tracks, 0);
         let title = info.name.clone();
+        let metadata = col()
+            .min_w_0()
+            .gap_2()
+            .child(
+                Self::heading(info.name.clone())
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .id("playlist-title")
+                    .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx)),
+            )
+            .child(summary(cx, info))
+            .child(row().mt_1().child(
+                play_button("play-playlist", "Play playlist", lists.tracks.is_empty()).on_click(
+                    cx.listener(move |this, _, _, _| {
+                        this.client.send(Command::PlayPlaylist(play.clone()))
+                    }),
+                ),
+            ));
+        let messages = col().gap_3().when(
+            lists.tracks.is_empty() && !lists.loading && lists.error.is_none(),
+            |el| {
+                el.child(secondary(
+                    cx,
+                    if info.readonly {
+                        "This playlist is empty."
+                    } else {
+                        "Choose Add to playlist beside a song in your library or queue."
+                    },
+                ))
+            },
+        );
         col()
             .gap_4()
             .w_full()
@@ -296,7 +343,7 @@ impl Shell {
                 row()
                     .justify_between()
                     .child(
-                        Button::new("back-playlists")
+                        action_button("back-playlists")
                             .track_focus(&self.navigation.back)
                             .ghost()
                             .label("Playlists")
@@ -307,56 +354,14 @@ impl Shell {
                     )
                     .child(self.playlist_refresh("Refresh playlist", cx)),
             )
-            .child(
-                row()
-                    .gap_5()
-                    .flex_shrink_0()
-                    .child(cover(
-                        self.state.artwork(info.cover_art.as_deref()),
-                        if layout.compact { 120. } else { 156. },
-                    ))
-                    .child(
-                        col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .child(
-                                Self::heading(info.name.clone())
-                                    .line_clamp(2)
-                                    .text_ellipsis()
-                                    .id("playlist-title")
-                                    .tooltip(move |window, cx| {
-                                        Tooltip::new(title.clone()).build(window, cx)
-                                    }),
-                            )
-                            .child(summary(info))
-                            .child(
-                                row().mt_1().child(
-                                    play_button(
-                                        "play-playlist",
-                                        "Play playlist",
-                                        lists.tracks.is_empty(),
-                                    )
-                                    .on_click(cx.listener(
-                                        move |this, _, _, _| {
-                                            this.client.send(Command::PlayPlaylist(play.clone()))
-                                        },
-                                    )),
-                                ),
-                            ),
-                    ),
-            )
-            .when(
-                lists.tracks.is_empty() && !lists.loading && lists.error.is_none(),
-                |el| {
-                    el.child(secondary(if info.readonly {
-                        "This playlist is empty."
-                    } else {
-                        "Choose Add to playlist beside a song in your library or queue."
-                    }))
-                },
-            )
-            .child(self.long_tracks(TrackSource::Playlist, layout, cx))
+            .child(self.collection(
+                TrackSource::Playlist,
+                layout,
+                self.state.artwork(info.cover_art.as_deref()),
+                metadata,
+                messages,
+                cx,
+            ))
             .when_some(lists.error.as_deref(), |body, error| {
                 body.child(self.playlist_error(error, cx))
             })
@@ -377,7 +382,7 @@ impl Shell {
             "Remove from playlist",
             Glyph::CircleMinus,
         )
-        .text_color(rgb(MUTED))
+        .text_color(rgb(colors(cx).on_surface_variant))
         .accessibility_label(format!(
             "Remove song {}, {}, from playlist",
             index + 1,
@@ -405,12 +410,11 @@ impl Shell {
             let client = this.client.clone();
             let id = id.clone();
             let visible = visible.clone();
-            window.open_alert_dialog(cx, move |dialog, _, _| {
+            window.open_alert_dialog(cx, move |dialog, _, cx| {
                 let client = client.clone();
                 let id = id.clone();
                 let visible = visible.clone();
-                dialog
-                    .confirm()
+                confirmation(dialog, cx)
                     .title(title.clone())
                     .description(detail.clone())
                     .ok_text("Remove")

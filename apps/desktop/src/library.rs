@@ -11,8 +11,8 @@ impl Shell {
         retry: impl Fn() -> Command + 'static,
         cx: &Context<Self>,
     ) -> Div {
-        notice_bar(message.to_owned()).child(
-            Button::new("retry-browse")
+        notice_bar(cx, message.to_owned()).child(
+            action_button("retry-browse")
                 .label("Retry")
                 .on_click(cx.listener(move |this, _, _, _| this.client.send(retry()))),
         )
@@ -46,7 +46,8 @@ impl Shell {
                         Glyph::ArrowLeft
                     },
                 )
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors(cx).on_surface_variant))
+                .loading(self.state.busy)
                 .disabled(self.state.busy)
                 .on_click(cx.listener(|this, _, window, cx| {
                     // Updating InputState programmatically doesn't emit Change.
@@ -73,11 +74,12 @@ impl Shell {
         let artwork = self
             .album_art
             .tile(
+                cx,
                 self,
                 &self.state.albums,
                 index,
                 album.cover_art.as_deref(),
-                width,
+                width - 2. * FOCUS_RING,
             )
             .when(on_deck, |art| {
                 art.child(
@@ -85,45 +87,42 @@ impl Shell {
                         .absolute()
                         .bottom_2()
                         .left_2()
-                        .size(px(30.))
+                        .size(px(36.))
                         .rounded_full()
                         .justify_center()
-                        .bg(rgba(0x111116e8))
-                        .child(symbol(Glyph::AudioLines, 17.).text_color(rgb(ACCENT))),
+                        .bg(rgb(colors(cx).primary))
+                        .child(
+                            symbol(Glyph::AudioLines, 22.).text_color(rgb(colors(cx).on_primary)),
+                        ),
                 )
             });
         let caption = format!("{} — {}", album.name, album.artist);
-        self.list_item(
+        let target = self.list_item(
             col().id(("album", index)),
             keyboard::Collection::Albums,
             index,
             cx,
-        )
-        .role(Role::Button)
-        .aria_label(format!("Open {}, {}", album.name, album.artist))
-        .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
-        .w(px(width))
-        .rounded(px(10.))
-        .flex_shrink_0()
-        .cursor_pointer()
-        .hover(|item| item.text_color(rgb(ACCENT)))
-        .tooltip(move |window, cx| {
-            gpui_component::tooltip::Tooltip::new(caption.clone()).build(window, cx)
-        })
-        .on_click(cx.listener(move |this, _, _, _| this.client.send(Command::Album(id.clone()))))
-        .child(artwork)
-        .child(
-            div()
-                .mx(px(6.))
-                .mt(px(9.))
-                .text_size(px(14.))
-                .line_height(px(20.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .truncate()
-                .child(album.name.clone()),
-        )
-        .child(secondary(album.artist.clone()).mx(px(6.)).truncate())
-        .pb(px(6.))
+        );
+        cover_target(target, width, cx)
+            .role(Role::Button)
+            .aria_label(format!("Open {}, {}", album.name, album.artist))
+            .tooltip(move |window, cx| Tooltip::new(caption.clone()).build(window, cx))
+            .on_click(
+                cx.listener(move |this, _, _, _| this.client.send(Command::Album(id.clone()))),
+            )
+            .child(artwork)
+            .child(
+                div()
+                    .mx(px(4.))
+                    .mt(px(8.))
+                    .text_size(px(16.))
+                    .line_height(px(24.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate()
+                    .child(album.name.clone()),
+            )
+            .child(secondary(cx, album.artist.clone()).mx(px(4.)).truncate())
+            .pb(px(4.))
     }
 
     pub(super) fn album(&self, album: &Album, layout: Layout, cx: &Context<Self>) -> Div {
@@ -145,83 +144,49 @@ impl Shell {
             }
         }
         let first = TrackRow::new(&self.state.tracks, 0);
-        col()
-            .w_full()
-            .gap_4()
+        let metadata = col()
+            .min_w_0()
+            .gap_2()
             .child(
-                row().flex_shrink_0().child(
-                    Button::new("return")
-                        .track_focus(&self.navigation.back)
-                        .ghost()
-                        .icon(Icon::new(Glyph::ArrowLeft))
-                        .label("Back")
-                        .on_click(
-                            cx.listener(|this, _, _, _| this.client.send(Command::CloseAlbum)),
-                        ),
-                ),
+                Self::heading(album.name.clone())
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .id("album-title")
+                    .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx)),
             )
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .truncate()
+                    .text_color(rgb(colors(cx).primary))
+                    .child(album.artist.clone()),
+            )
+            .when(!summary.is_empty(), |body| {
+                body.child(secondary(cx, summary.join("  ·  ")))
+            })
             .child(
                 row()
-                    .gap_6()
-                    .flex_shrink_0()
-                    .child(album_sleeve(
-                        self.state.artwork(album.cover_art.as_deref()),
-                        layout.compact,
-                    ))
+                    .mt_2()
+                    .gap_2()
                     .child(
-                        col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .child(
-                                Self::heading(album.name.clone())
-                                    .line_clamp(2)
-                                    .text_ellipsis()
-                                    .id("album-title")
-                                    .tooltip(move |window, cx| {
-                                        Tooltip::new(title.clone()).build(window, cx)
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(16.))
-                                    .truncate()
-                                    .text_color(rgb(ACCENT))
-                                    .child(album.artist.clone()),
-                            )
-                            .when(!summary.is_empty(), |body| {
-                                body.child(secondary(summary.join("  ·  ")))
-                            })
-                            .child(
-                                row()
-                                    .mt_2()
-                                    .gap_2()
-                                    .child(
-                                        play_button(
-                                            "play-album",
-                                            "Play album",
-                                            self.state.tracks.is_empty(),
-                                        )
-                                        .on_click(
-                                            cx.listener(move |this, _, _, _| {
-                                                this.client.send(Command::PlayTrack(first.clone()));
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        Button::new("artist-releases")
-                                            .h(px(38.))
-                                            .rounded(px(20.))
-                                            .px_4()
-                                            .label("More by this artist")
-                                            .disabled(artist.is_empty())
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.discover_term(artist.clone(), true, window, cx)
-                                            })),
-                                    ),
-                            ),
+                        play_button("play-album", "Play album", self.state.tracks.is_empty())
+                            .on_click(cx.listener(move |this, _, _, _| {
+                                this.client.send(Command::PlayTrack(first.clone()));
+                            })),
+                    )
+                    .child(
+                        action_button("artist-releases")
+                            .h(px(48.))
+                            .rounded(px(24.))
+                            .label("More by this artist")
+                            .disabled(artist.is_empty())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.discover_term(artist.clone(), true, window, cx)
+                            })),
                     ),
-            )
+            );
+        let messages = col()
+            .gap_3()
             .when_some(self.state.album_error.as_deref(), |content, message| {
                 let id = album.id.clone();
                 content.child(Self::retry_notice(
@@ -234,9 +199,31 @@ impl Shell {
                 !self.state.busy
                     && self.state.tracks.is_empty()
                     && self.state.album_error.is_none(),
-                |content| content.child(secondary("No songs are available on this album.")),
+                |content| content.child(secondary(cx, "No songs are available on this album.")),
+            );
+        col()
+            .w_full()
+            .gap_4()
+            .child(
+                row().flex_shrink_0().child(
+                    action_button("return")
+                        .track_focus(&self.navigation.back)
+                        .ghost()
+                        .icon(Icon::new(Glyph::ArrowLeft))
+                        .label("Back")
+                        .on_click(
+                            cx.listener(|this, _, _, _| this.client.send(Command::CloseAlbum)),
+                        ),
+                ),
             )
-            .child(self.long_tracks(TrackSource::Album, layout, cx))
+            .child(self.collection(
+                TrackSource::Album,
+                layout,
+                self.state.artwork(album.cover_art.as_deref()),
+                metadata,
+                messages,
+                cx,
+            ))
     }
 }
 
@@ -331,7 +318,7 @@ impl Shell {
         } else {
             (&self.state.more_error, "Load more albums")
         };
-        let button = Button::new("more")
+        let button = action_button("more")
             .track_focus(&self.navigation.more)
             .label(if self.state.busy {
                 "Loading…"
@@ -349,7 +336,7 @@ impl Shell {
                 })
             }));
         if let Some(message) = error {
-            notice_bar(message.clone()).child(button)
+            notice_bar(cx, message.clone()).child(button)
         } else {
             row().w_full().justify_center().child(button)
         }
@@ -411,44 +398,34 @@ impl Shell {
                 (false, "Albums", s.albums.len(), s.more),
                 (true, "Songs", s.results.len(), s.more_songs),
             ];
-            bar = bar.child(
-                row()
-                    .gap_1()
-                    .p_1()
-                    .rounded(px(11.))
-                    .bg(rgb(PANEL))
-                    .children(tabs.map(|(songs, category, count, more)| {
-                        let suffix = if more { "+" } else { "" };
-                        let active = self.library_pane.show_songs == songs;
-                        Button::new(category)
-                            .ghost()
-                            .h(px(30.))
-                            .px_3()
-                            .label(format!("{category}  {count}{suffix}"))
-                            .accessibility_label(format!(
-                                "Show {count}{suffix} {}",
-                                category.to_lowercase()
-                            ))
-                            .selected(active)
-                            .aria_selected(active)
-                            .when(active, |b| b.bg(rgb(ACTIVE)).text_color(rgb(TEXT)))
-                            .when(!active, |b| b.text_color(rgb(MUTED)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.library_pane.show_songs = songs;
-                                cx.notify();
-                            }))
-                    })),
-            );
+            bar = bar.child(row().gap(px(2.)).children(tabs.map(
+                |(songs, category, count, more)| {
+                    let suffix = if more { "+" } else { "" };
+                    let active = self.library_pane.show_songs == songs;
+                    segment(cx, category, active, !songs)
+                        .flex_none()
+                        .px_3()
+                        .label(format!("{category}  {count}{suffix}"))
+                        .accessibility_label(format!(
+                            "Show {count}{suffix} {}",
+                            category.to_lowercase()
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.library_pane.show_songs = songs;
+                            cx.notify();
+                        }))
+                },
+            )));
         } else {
             let label = if s.busy {
                 format!("Searching for “{}”…", s.query)
             } else {
                 format!("Results for “{}”", s.query)
             };
-            bar = bar.child(secondary(label).flex_1().min_w_0().truncate());
+            bar = bar.child(secondary(cx, label).flex_1().min_w_0().truncate());
         }
         bar.child(
-            Button::new("discover-more")
+            action_button("discover-more")
                 .ghost()
                 .icon(Icon::new(Glyph::Compass))
                 .label("Search outside my library")
@@ -476,7 +453,7 @@ impl Shell {
         if s.albums.is_empty() && s.results.is_empty() {
             if s.busy {
                 if recent {
-                    body = body.child(secondary("Loading albums…"));
+                    body = body.child(secondary(cx, "Loading albums…"));
                 }
                 return body;
             }
@@ -485,12 +462,14 @@ impl Shell {
             }
             return body.child(if recent {
                 empty_message(
+                    cx,
                     Glyph::Library,
                     "No albums yet",
                     "Check your Navidrome library, then refresh.",
                 )
             } else {
                 empty_message(
+                    cx,
                     Glyph::Search,
                     "No matches in your library",
                     "Try a different title or artist.",
@@ -519,9 +498,9 @@ mod tests {
 
     #[test]
     fn resizing_the_grid_keeps_the_first_visible_cover_in_view() {
-        let wide = GridShape::new(Layout::new(1190.), 121, true);
-        let compact = GridShape::new(Layout::new(850.), 121, true);
-        assert_eq!((wide.rows, compact.rows), (31, 41));
+        let wide = GridShape::new(Layout::new(1190., 800.), 121, true);
+        let compact = GridShape::new(Layout::new(850., 640.), 121, true);
+        assert_eq!((wide.rows, compact.rows), (25, 41));
         for row in 0..wide.rows {
             let offset = compact.offset_after_resize(wide, (row as f32 + 0.25) * wide.height);
             let after = offset / compact.height;

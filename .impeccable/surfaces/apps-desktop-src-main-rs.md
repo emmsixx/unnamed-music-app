@@ -2,29 +2,23 @@
 version: 1
 slug: "apps-desktop-src-main-rs"
 primary_target: "apps/desktop/src/main.rs"
-related_targets: ["apps/ios/Music"]
+related_targets: []
 ---
 
-# Music library and player
+# Desktop listening
 
-Mode is Operate. A desktop listener browses a Navidrome collection, switches speed, and edits playlists while music continues. Use native controls on each platform.
+Mode is Operate. A listener searches a self-hosted library, plays an album and manages a queue while browsing. Keep the GPUI input, audio and accessibility behavior across Windows, macOS and Linux.
 
 ## Direction contract
 
-**Thesis**. Make the playing song easy to recognize everywhere. Carry artwork from shelf to playlist to the player, keeping the listener's place.
+**Thesis**. One continuous listening space. A sculpted play control and a shared equalizer motif follow the current song through the library and queue.
 
-**Own-world**. Dark charcoal, a red sleeve, bright coral states and quieter secondary text. Use two short lines beneath each cover and a record with fine grooves when a cover is missing.
+**Own-world**. Google Sans Flex, rounded Material Symbols, violet primary and lavender surface tones in both system appearances. Pink and peach shapes accompany the first connection.
 
-**Story**. Connect with either method, search or pick a sleeve, play a record, then jump through the queue or save a song without losing playback.
+**Story**. Connect with either method. Find a cover, open the track list, play and adjust speed. Queue a song or save it to a playlist while listening.
 
-**First viewport**. A compact navigation rail sits beside a wide shelf. Search shares a line with Recently added. The full-width player centers Play between equal sides, with speed and volume on the right.
+**First viewport**. A labeled navigation rail anchors a rounded library pane. Recently added and a wide search bar sit above the artwork. A permanent lower player centers Play between the song and levels.
 
-**Form**. Jewel case and red spine, fifth direction, seed:35d823f6316e27f6. Keep the desktop controls native to GPUI.
+**Form**. seed: none (pinned). The listener requested “completely redesign the desktop app to follow google's material 3” and “Google Sans Flex”. The desktop instructions in `AGENTS.md` specify “Open on recently added albums and search” and “keep search above the scrolling album grid and center transport between equal columns”.
 
-**Finish**. unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
-
-## Desktop implementation
-
-Use the desktop defaults in `DESIGN.md` for measurements, colors and control states. Keep the responsive layout in `apps/desktop/src/style.rs` and the shared song rows in `apps/desktop/src/tracks.rs`.
-
-Use `sleeve.svg` at sign-in and `record.svg` when artwork is unavailable. Album art comes from the listener’s server. Leave the full player visible when a listener opens a playlist or changes the queue.
+**Finish**. Check both appearances and both rail widths in the native app. Record the finish review verdict, document the desktop system in `DESIGN.md` and keep the source of each shipped image with the asset.

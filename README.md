@@ -1,10 +1,23 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="apps/desktop/assets/icon.svg" width="64" height="64" alt="">
 
 # Unnamed Music
 
 A native Navidrome client with pitch-following speed controls and optional single-album requests through Lidarr. The desktop app uses Rust, GPUI and CPAL. The iPhone app uses SwiftUI and AVAudioEngine. Both use the same Rust library, queue, discovery and audio code.
 
 ## Run on desktop
+
+The desktop player follows the system’s light or dark appearance. It includes [Google Sans Flex and Material Symbols](apps/desktop/assets/README.md). Widen the window to expand the navigation rail. When there’s room, albums and playlists show their artwork beside the song list.
+
+<details>
+<summary>See the desktop player with a sample library</summary>
+
+These native Linux screenshots use fictional albums and artwork from a local test server.
+
+![Light appearance with recently added albums, search and playback controls](docs/desktop/library.png)
+
+![Dark appearance with album details beside the track list](docs/desktop/album.png)
+
+</details>
 
 Install stable Rust with rustup, a C/C++ toolchain and CMake. For CMake 4, set the environment variable `CMAKE_POLICY_VERSION_MINIMUM=3.5` if the bundled Opus build needs it.
 
@@ -224,7 +237,7 @@ Run `./scripts/generate-swift.sh` and `python3 scripts/package-ui-checks.py` fro
 
 The UI tests compile the SwiftUI screens with a sample session and cover artwork. They run without a network, keychain access or audio hardware. They cannot change your server data. The test app checks light and dark appearances without changing the simulator’s settings. Check real audio, Bluetooth and lock-screen behavior separately on an iPhone.
 
-The desktop and iPhone packages use checked-in icons. After editing `assets/icon.svg`, run `./scripts/render-icons.sh` with librsvg and icoutils installed, then include the updated Windows and iPhone assets with the source.
+The desktop and iPhone packages use checked-in icons. The desktop icon comes from `apps/desktop/assets/icon.svg` and the iPhone icon comes from `assets/icon.svg`. After editing either vector, run `./scripts/render-icons.sh` with librsvg and icoutils installed and commit the updated output.
 
 To exercise a disposable loopback Navidrome server, set `MUSIC_TEST_URL` to its `http://127.0.0.1:PORT` base address, then provide `MUSIC_TEST_KEY` or both `MUSIC_TEST_USER` and `MUSIC_TEST_PASSWORD` via the environment. Use a library with audible tracks and artwork. Run `cargo test --locked -p music-core local_navidrome_playback -- --ignored --nocapture`. Never put credentials in source control.
 

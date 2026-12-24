@@ -1,24 +1,23 @@
 use super::*;
 use gpui_base::{LogicalStyledExt, Slider, SliderIndicator, SliderThumb, SliderTrack};
-use gpui_component::button::ButtonCustomVariant;
 use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_component::tooltip::Tooltip;
 use music_core::{DOUBLE, HALF, MAX, MIN, NORMAL, Repeat, Transport};
 
 // Include the ends of the thumb in the hit target. The indicator's measured
 // bounds stay unchanged, so dragging and keyboard steps keep their precision.
-const END_PAD: f32 = 6.;
+const END_PAD: f32 = 12.;
 
 fn slider_slot() -> Div {
     div().flex_1().min_w_0().mx(px(-END_PAD))
 }
 
-// A thin rail inside a 24px pointer target. GPUI still owns keyboard, touch,
+// Split the painted track at the handle. GPUI still owns keyboard, touch,
 // dragging and accessibility. The thumb and fill share the same measured bounds.
 fn slider(
     state: &Entity<SliderState>,
     label: &'static str,
-    color: u32,
+    timeline: bool,
     disabled: bool,
     window: &mut Window,
     cx: &mut App,
@@ -31,12 +30,22 @@ fn slider(
         .clone();
     let focused = focus.is_focused(window) && window.last_input_was_keyboard();
     let fraction = state.read(cx).percentage().end;
+    let p = colors(cx);
+    let (height, handle, target) = if timeline {
+        (16., 44., 48.)
+    } else {
+        (8., 24., 32.)
+    };
     let rail = SliderIndicator::new(state)
         .relative()
         .w_full()
-        .h(px(4.))
+        .h(px(height))
         .rounded_full()
-        .bg(rgb(if disabled { ACTIVE } else { 0x494952 }))
+        .bg(rgb(if disabled {
+            p.high
+        } else {
+            p.secondary_container
+        }))
         .when(!disabled, |rail| {
             rail.child(
                 div()
@@ -45,23 +54,43 @@ fn slider(
                     .rounded_full()
                     .inset_s(px(0.), cx)
                     .w(relative(fraction))
-                    .bg(rgb(color)),
+                    .bg(rgb(p.primary)),
             )
+            .when(fraction < 0.95, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .inset_e(px(4.), cx)
+                        .top(px(height / 2. - 2.))
+                        .size(px(4.))
+                        .rounded_full()
+                        .bg(rgb(p.on_secondary_container)),
+                )
+            })
             .child(
                 SliderThumb::new(state)
                     .inset_s(relative(fraction), cx)
-                    .ms(px(-9.), cx)
+                    .ms(px(-12.), cx)
                     .absolute()
-                    .top(px(-7.))
-                    .size(px(18.))
+                    .top(px((height - target) / 2.))
+                    .w(px(24.))
+                    .h(px(target))
                     .rounded_full()
                     .flex()
                     .justify_center()
                     .items_center()
                     .cursor_pointer()
-                    .when(focused, |el| el.border_2().border_color(rgb(ACCENT)))
-                    .hover(|el| el.bg(rgba(0xffffff42)))
-                    .child(div().size(px(10.)).rounded_full().bg(rgb(TEXT))),
+                    .when(focused, |el| el.border_2().border_color(rgb(p.primary)))
+                    .hover(|el| el.bg(p.hover()))
+                    .child(
+                        row()
+                            .w(px(12.))
+                            .h(px(handle))
+                            .justify_center()
+                            .bg(rgb(p.container))
+                            .rounded_full()
+                            .child(div().w(px(4.)).h_full().rounded_full().bg(rgb(p.primary))),
+                    ),
             )
         });
     Slider::new(state)
@@ -80,7 +109,7 @@ fn slider(
                 .items_center()
                 .px(px(END_PAD))
                 .w_full()
-                .h(px(24.))
+                .h(px(target))
                 .when(!disabled, |el| el.cursor_pointer())
                 .child(rail),
         )
@@ -94,12 +123,8 @@ fn seek_limit(duration_ms: u32) -> f32 {
     }
 }
 
-fn selected_mode(button: Button, selected: bool) -> Button {
-    button
-        .ghost()
-        .selected(selected)
-        .when(selected, |b| b.bg(rgb(ACCENT)).text_color(rgb(GROUND)))
-        .when(!selected, |b| b.text_color(rgb(0xd0d0da)))
+fn mode_button(button: Button, selected: bool) -> Button {
+    button.when(selected, |b| b.secondary()).toggled(selected)
 }
 
 // Roughly half a physical pixel per tick. The device advances source time
@@ -351,7 +376,9 @@ impl Player {
         Button::new(id)
             .ghost()
             .icon(icon)
-            .rounded(px(30.))
+            .with_size(px(32.))
+            .size(px(44.))
+            .rounded(px(22.))
             .accessibility_label(label)
             .tooltip(label)
             .disabled(
@@ -365,48 +392,42 @@ impl Player {
 
     fn controls(&self, cx: &Context<Self>) -> Div {
         let repeat = self.state.repeat;
-        let (title, glyph) = if self.state.playing {
-            ("Pause", "music/pause.svg")
+        let playing = self.state.playing;
+        let (title, glyph) = if playing {
+            ("Pause", Glyph::Pause)
         } else {
-            ("Play", "music/play.svg")
+            ("Play", Glyph::Play)
         };
-        let active = self.state.current.is_some();
         let play = self
-            .transport(
-                "play",
-                title,
-                Icon::default().path(glyph),
-                Transport::Toggle,
-                cx,
-            )
-            .custom(
-                ButtonCustomVariant::new(cx)
-                    .foreground(rgb(GROUND).into())
-                    .hover(rgb(0xffffff).into())
-                    .active(rgb(0xdadbe0).into()),
-            )
-            .with_size(px(32.))
-            .size(px(44.))
-            .bg(rgb(if active { TEXT } else { 0x45454f }))
-            .text_color(rgb(if active { GROUND } else { MUTED }));
+            .transport("play", title, Icon::new(glyph), Transport::Toggle, cx)
+            .primary()
+            .with_size(px(44.))
+            .w(px(88.))
+            .h(px(56.))
+            .active(|button| button.rounded(px(12.)))
+            .with_spring(
+                "transport-shape",
+                shape_motion(if playing { 16. } else { 28. }),
+                |button, radius| button.rounded(px(radius.min(28.))),
+            );
         let prev = self.transport(
             "previous",
             "Previous track",
-            Icon::default().path("music/previous.svg"),
+            Icon::new(Glyph::Previous),
             Transport::Previous,
             cx,
         );
         let next = self.transport(
             "next",
             "Next track",
-            Icon::default().path("music/next.svg"),
+            Icon::new(Glyph::Next),
             Transport::Next,
             cx,
         );
         let shuffle = self.transport(
             "shuffle",
             "Shuffle",
-            Icon::new(Glyph::Shuffle).size(px(18.)),
+            Icon::new(Glyph::Shuffle),
             Transport::Shuffle,
             cx,
         );
@@ -421,27 +442,18 @@ impl Player {
                 Glyph::Repeat1
             } else {
                 Glyph::Repeat
-            })
-            .size(px(18.)),
+            }),
             Transport::Repeat,
             cx,
         );
         row()
             .justify_center()
-            .gap_3()
-            .child(
-                selected_mode(shuffle, self.state.shuffled)
-                    .toggled(self.state.shuffled)
-                    .when(!active, |el| el.text_color(rgb(0x666672))),
-            )
-            .child(prev.with_size(px(28.)).size(px(34.)))
+            .gap_2()
+            .child(mode_button(shuffle, self.state.shuffled))
+            .child(prev.with_size(px(40.)).size(px(48.)).rounded(px(24.)))
             .child(play)
-            .child(next.with_size(px(28.)).size(px(34.)))
-            .child(
-                selected_mode(repeat_button, repeat != Repeat::Off)
-                    .toggled(repeat != Repeat::Off)
-                    .when(!active, |el| el.text_color(rgb(0x666672))),
-            )
+            .child(next.with_size(px(40.)).size(px(48.)).rounded(px(24.)))
+            .child(mode_button(repeat_button, repeat != Repeat::Off))
     }
 
     fn levels(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -451,79 +463,73 @@ impl Player {
             1..=49 => ("Mute", Glyph::Volume1),
             _ => ("Mute", Glyph::Volume2),
         };
-        let presets = row()
-            .w_full()
-            .gap(px(3.))
-            .bg(rgb(GROUND))
-            .rounded(px(9.))
-            .p(px(3.))
-            .children(
-                [
-                    (HALF, "HT", "Half Time"),
-                    (NORMAL, "1×", "Normal speed"),
-                    (DOUBLE, "DT", "Double Time"),
-                ]
-                .map(|(rate, label, name)| {
-                    let on = self.state.speed == rate;
-                    selected_mode(
-                        Button::new(label)
-                            .small()
-                            .flex_1()
-                            .rounded(px(6.))
-                            .label(label)
-                            .tooltip(name)
-                            .accessibility_label(name),
-                        on,
-                    )
+        let presets = row().w_full().gap(px(2.)).children(
+            [
+                (HALF, "HT", "Half Time"),
+                (NORMAL, "1×", "Normal speed"),
+                (DOUBLE, "DT", "Double Time"),
+            ]
+            .map(|(rate, label, name)| {
+                let on = self.state.speed == rate;
+                Button::new(label)
+                    .when(on, |el| el.primary())
+                    .when(!on, |el| el.ghost().bg(rgb(colors(cx).high)))
+                    .h(px(32.))
+                    .flex_1()
+                    .rounded(px(if on { 16. } else { 6. }))
+                    .when(rate == HALF, |el| el.rounded_l(px(16.)))
+                    .when(rate == DOUBLE, |el| el.rounded_r(px(16.)))
+                    .label(label)
+                    .tooltip(name)
+                    .accessibility_label(name)
                     .aria_selected(on)
                     .on_click(
                         cx.listener(move |this, _, _, _| this.client.send(Command::Speed(rate))),
                     )
-                }),
-            );
-        let speed = row()
-            .w_full()
-            .gap_2()
-            .child(
-                row()
-                    .size(px(24.))
-                    .justify_center()
-                    .child(symbol(Glyph::Gauge, 16.).text_color(rgb(MUTED))),
-            )
-            .child(slider_slot().child(slider(
-                &self.speed,
-                "Playback speed, percent",
-                ACCENT,
-                false,
-                window,
-                cx,
-            )))
-            .child(
-                div()
-                    .w(px(51.))
-                    .text_size(px(13.))
-                    .text_color(rgb(ACCENT))
-                    .text_right()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{:.2}×", self.state.speed as f32 / 100.)),
-            );
+            }),
+        );
+        let speed =
+            row()
+                .w_full()
+                .gap_2()
+                .child(row().size(px(32.)).justify_center().child(
+                    symbol(Glyph::Gauge, 20.).text_color(rgb(colors(cx).on_surface_variant)),
+                ))
+                .child(slider_slot().child(slider(
+                    &self.speed,
+                    "Playback speed, percent",
+                    false,
+                    false,
+                    window,
+                    cx,
+                )))
+                .child(
+                    div()
+                        .w(px(51.))
+                        .text_size(px(14.))
+                        .text_color(rgb(colors(cx).primary))
+                        .text_right()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(format!("{:.2}×", self.state.speed as f32 / 100.)),
+                );
         let volume = row()
             .w_full()
             .gap_2()
             .child(
                 icon_button("mute", label, glyph)
-                    .small()
+                    .with_size(px(28.))
+                    .size(px(32.))
                     .on_click(cx.listener(|this, _, _, _| this.client.send(Command::ToggleMute))),
             )
             .child(slider_slot().child(slider(
                 &self.volume,
                 "Volume, percent",
-                TEXT,
+                false,
                 false,
                 window,
                 cx,
             )))
-            .child(secondary(format!("{level}%")).w(px(51.)).text_right());
+            .child(secondary(cx, format!("{level}%")).w(px(51.)).text_right());
         col()
             .id("playback-levels")
             .when(self.state.playing, |levels| {
@@ -540,6 +546,7 @@ impl Player {
             })
             .w_full()
             .gap(px(2.))
+            .font_features(tabular_numbers())
             .child(presets)
             .child(speed)
             .child(volume)
@@ -573,9 +580,10 @@ impl Render for Player {
             .min_w_0()
             .gap_3()
             .child(cover(
+                cx,
                 self.state
                     .artwork(track.and_then(|t| t.cover_art.as_deref())),
-                if narrow { 54. } else { 64. },
+                if narrow { 64. } else { 80. },
             ))
             .child(
                 col()
@@ -585,11 +593,12 @@ impl Render for Player {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(if narrow { 14. } else { 15. }))
+                            .text_size(px(if narrow { 14. } else { 16. }))
                             .line_height(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .when(track.is_none(), |el| {
-                                el.text_color(rgb(MUTED)).font_weight(FontWeight::MEDIUM)
+                                el.text_color(rgb(colors(cx).on_surface_variant))
+                                    .font_weight(FontWeight::MEDIUM)
                             })
                             .child(
                                 track
@@ -599,11 +608,14 @@ impl Render for Player {
                     )
                     .when_some(track, |column, t| {
                         column.child(
-                            secondary(if self.state.show_buffering {
-                                "Buffering…".into()
-                            } else {
-                                t.artist.clone()
-                            })
+                            secondary(
+                                cx,
+                                if self.state.show_buffering {
+                                    "Buffering…".into()
+                                } else {
+                                    t.artist.clone()
+                                },
+                            )
                             .truncate(),
                         )
                     }),
@@ -613,11 +625,11 @@ impl Render for Player {
             Scrub::Preview(ms) => ms,
             _ => self.position,
         };
-        let elapsed = secondary(duration(displayed / 1000))
+        let elapsed = secondary(cx, duration(displayed / 1000))
             .text_xs()
             .w(px(CLOCK_WIDTH))
             .text_right();
-        let total = secondary(duration(length)).text_xs().w(px(CLOCK_WIDTH));
+        let total = secondary(cx, duration(length)).text_xs().w(px(CLOCK_WIDTH));
         let release =
             |this: &mut Self, event: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>| {
                 if event.button == MouseButton::Left {
@@ -626,6 +638,7 @@ impl Render for Player {
             };
         let progress = row()
             .w_full()
+            .font_features(tabular_numbers())
             .gap_3()
             .child(elapsed)
             .child(
@@ -642,7 +655,7 @@ impl Render for Player {
                     .child(slider(
                         &self.seek,
                         "Playback position, seconds",
-                        ACCENT,
+                        true,
                         length == 0,
                         window,
                         cx,
@@ -652,10 +665,8 @@ impl Render for Player {
         row()
             .w_full()
             .flex_shrink_0()
-            .h(px(108.))
-            .bg(rgb(PANEL))
-            .border_t_1()
-            .border_color(rgb(LINE))
+            .h(px(PLAYER_HEIGHT))
+            .bg(rgb(colors(cx).container))
             .gap(px(layout.gap))
             .px(px(layout.padding))
             .child(info)
@@ -664,7 +675,7 @@ impl Render for Player {
                     col()
                         .w_full()
                         .max_w(px(700.))
-                        .gap(px(7.))
+                        .gap(px(4.))
                         .child(self.controls(cx))
                         .child(progress),
                 ),

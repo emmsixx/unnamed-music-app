@@ -10,18 +10,20 @@ mod player;
 mod playlists;
 mod sound;
 mod style;
+mod symbols;
 mod tracks;
 
 use style::*;
+use symbols::{DesktopAssets, Glyph};
 
 use directories::ProjectDirs;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    Disableable, Icon, Root, Selectable, Sizable, Theme, ThemeMode, WindowExt,
+    Disableable, Icon, Root, Sizable, Theme, WindowExt,
     button::{Button, ButtonVariants},
     input::{Input, InputEvent, InputState},
 };
-use gpui_kit_assets::{AllAssets, IconName as Glyph};
+use gpui_kit_assets::{AllAssets, IconNamed};
 use music_core::{Client, Command, Connection, Credentials, LidarrConnection, Snapshot, TrackRow};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -31,11 +33,11 @@ fn row() -> Div {
 fn col() -> Div {
     div().flex().flex_col()
 }
-fn secondary(text: impl Into<SharedString>) -> Div {
+fn secondary(cx: &App, text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(13.))
-        .line_height(px(19.))
-        .text_color(rgb(MUTED))
+        .text_size(px(14.))
+        .line_height(px(20.))
+        .text_color(rgb(colors(cx).on_surface_variant))
         .child(text.into())
 }
 fn symbol(icon: Glyph, size: f32) -> Svg {
@@ -44,22 +46,25 @@ fn symbol(icon: Glyph, size: f32) -> Svg {
 fn icon_button(id: impl Into<ElementId>, name: &'static str, icon: Glyph) -> Button {
     Button::new(id)
         .ghost()
-        .icon(Icon::new(icon).size(px(17.)))
+        .with_size(px(32.))
+        .size(px(40.))
+        .rounded(px(20.))
+        .icon(Icon::new(icon))
         .tooltip(name)
         .accessibility_label(name)
 }
-fn notice_bar(message: String) -> Div {
+fn notice_bar(cx: &App, message: String) -> Div {
     row()
         .w_full()
         .flex_shrink_0()
         .gap_2()
         .px_3()
         .py_2()
-        .bg(rgb(NOTICE))
-        .rounded_md()
+        .bg(rgb(colors(cx).error_container))
+        .rounded(px(16.))
         .text_sm()
-        .text_color(rgb(NOTICE_TEXT))
-        .child(symbol(Glyph::CircleAlert, 17.).text_color(rgb(NOTICE_TEXT)))
+        .text_color(rgb(colors(cx).on_error_container))
+        .child(symbol(Glyph::CircleAlert, 24.).text_color(rgb(colors(cx).on_error_container)))
         .child(div().flex_1().min_w_0().whitespace_normal().child(message))
 }
 
@@ -370,7 +375,13 @@ impl Shell {
         cx.notify();
     }
 
-    fn field(&self, title: &'static str, input: &Entity<InputState>, secure: bool) -> Div {
+    fn field(
+        &self,
+        cx: &App,
+        title: &'static str,
+        input: &Entity<InputState>,
+        secure: bool,
+    ) -> Div {
         col()
             .gap_1p5()
             .child(div().font_weight(FontWeight::MEDIUM).text_sm().child(title))
@@ -379,8 +390,9 @@ impl Shell {
                     .aria_label(title)
                     .disabled(self.state.connecting || self.state.lidarr_connecting)
                     .large()
-                    .bg(rgb(HOVER))
-                    .rounded(px(9.))
+                    .min_h(px(48.))
+                    .bg(rgb(colors(cx).surface))
+                    .rounded(px(8.))
                     .when(secure, |input| input.mask_toggle()),
             )
     }
@@ -388,9 +400,9 @@ impl Shell {
         let Some(message) = self.state.error.clone() else {
             return div();
         };
-        notice_bar(message).child(
+        notice_bar(cx, message).child(
             icon_button("dismiss", "Dismiss", Glyph::X)
-                .small()
+                .text_color(rgb(colors(cx).on_error_container))
                 .flex_shrink_0()
                 .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
         )
@@ -399,27 +411,13 @@ impl Shell {
         let pending = self.state.connecting;
         let saved = self.state.can_retry_login;
         let selector = row()
-            .gap_1()
-            .p_1()
-            .rounded(px(11.))
-            .bg(rgb(PANEL))
+            .gap(px(2.))
             .children(
                 [(false, "Password"), (true, "API key")].map(|(key, label)| {
                     let selected = self.key_auth == key;
-                    Button::new(label)
+                    segment(cx, label, selected, !key)
                         .label(label)
-                        .ghost()
-                        .flex_1()
-                        .h(px(34.))
-                        .when(selected, |button| {
-                            button
-                                .bg(rgb(ACTIVE))
-                                .text_color(rgb(TEXT))
-                                .icon(Icon::new(Glyph::Check).text_color(rgb(ACCENT)))
-                        })
-                        .when(!selected, |button| button.text_color(rgb(MUTED)))
-                        .selected(selected)
-                        .aria_selected(selected)
+                        .when(selected, |b| b.icon(Icon::new(Glyph::Check)))
                         .disabled(pending)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if this.key_auth != key {
@@ -432,7 +430,8 @@ impl Shell {
             );
         col()
             .w_full()
-            .max_w(px(384.))
+            .max_w(px(400.))
+            .min_h(px(480.))
             .gap_4()
             .child(
                 col()
@@ -440,7 +439,7 @@ impl Shell {
                     .when(!saved, |header| header.mb_2())
                     .child(Self::heading("Connect to Navidrome"))
                     .child(
-                        secondary("Use HTTPS and include any path after the server name.")
+                        secondary(cx, "Use HTTPS and include any path after the server name.")
                             .whitespace_normal(),
                     ),
             )
@@ -450,8 +449,10 @@ impl Shell {
                         row()
                             .h(px(40.))
                             .gap_2()
-                            .child(symbol(Glyph::RefreshCw, 16.).text_color(rgb(ACCENT)))
-                            .child(secondary("Connecting to Navidrome…")),
+                            .child(
+                                symbol(Glyph::RefreshCw, 16.).text_color(rgb(colors(cx).primary)),
+                            )
+                            .child(secondary(cx, "Connecting to Navidrome…")),
                     )
                 })
                 .when(self.state.error.is_some(), |body| {
@@ -462,8 +463,10 @@ impl Shell {
                         .w_full()
                         .gap_2()
                         .child(
-                            Button::new("retry-saved-login")
-                                .icon(Icon::new(Glyph::RefreshCw).text_color(rgb(ACCENT)))
+                            action_button("retry-saved-login")
+                                .icon(
+                                    Icon::new(Glyph::RefreshCw).text_color(rgb(colors(cx).primary)),
+                                )
                                 .label("Retry saved sign-in")
                                 .flex_1()
                                 .disabled(pending)
@@ -474,12 +477,13 @@ impl Shell {
                         .child(self.sign_out_button(cx)),
                 )
             })
-            .child(self.field("Server address", &self.server, false))
+            .child(self.field(cx, "Server address", &self.server, false))
             .child(selector)
             .when(!self.key_auth, |body| {
-                body.child(self.field("Username", &self.username, false))
+                body.child(self.field(cx, "Username", &self.username, false))
             })
             .child(self.field(
+                cx,
                 if self.key_auth {
                     "Navidrome API key"
                 } else {
@@ -494,26 +498,27 @@ impl Shell {
             .child(
                 primary_button("connect", pending)
                     .w_full()
-                    .h(px(44.))
+                    .h(px(48.))
+                    .rounded(px(24.))
                     .mt_1()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(FontWeight::MEDIUM)
                     .label(if pending { "Connecting…" } else { "Connect" })
                     .on_click(cx.listener(|this, _, window, cx| this.login(window, cx))),
             )
     }
 
     fn login_form(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let diagnostics = row().px_6().child(
-            Button::new("show-logs")
+        let diagnostics = row().child(
+            action_button("show-logs")
                 .tab_index(1)
                 .ghost()
-                .text_color(rgb(MUTED))
+                .text_color(rgb(colors(cx).on_surface_variant))
                 .icon(Icon::new(Glyph::FileText))
                 .label("Diagnostics")
                 .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Diagnostics, cx))),
         );
         // A manual sign-in always has an address. Keep its fields in place.
-        // A saved login needs no inputs or asynchronous sleeve illustration.
+        // A saved login needs no inputs or illustration.
         if self.state.connecting
             && !self.state.can_retry_login
             && self.server.read(cx).value().is_empty()
@@ -527,8 +532,8 @@ impl Shell {
                         .items_center()
                         .justify_center()
                         .gap_3()
-                        .child(brand())
-                        .child(secondary("Connecting to Navidrome…"))
+                        .child(brand(cx))
+                        .child(secondary(cx, "Connecting to Navidrome…"))
                         .when(self.state.error.is_some(), |body| {
                             body.child(self.notice(cx))
                         }),
@@ -536,34 +541,52 @@ impl Shell {
                 .child(diagnostics);
         }
         let size = window.viewport_size();
-        let art_width = (f32::from(size.width) * 0.46)
-            .min(f32::from(size.height) * 0.83)
-            .min(760.);
-        let form = self.login_fields(cx);
+        let width = f32::from(size.width);
+        let height = f32::from(size.height);
+        let margin = if width < 1000. { 24. } else { 48. };
+        let panel_width = (width - 2. * margin).min(1080.);
+        let panel_height = (height - 48.).min(680.);
+        let art = (panel_width * 0.46).min(panel_height - 140.);
         let illustration = col()
             .w(relative(0.46))
             .h_full()
             .flex_shrink_0()
-            .bg(rgb(RAIL))
-            .py(px(30.))
-            .child(div().px_8().child(brand()))
+            .justify_between()
+            .items_start()
+            .py_6()
+            .pl_6()
+            .child(brand(cx))
             .child(
-                row().w_full().flex_1().min_h_0().justify_center().child(
-                    img("music/sleeve.svg")
-                        .w(px(art_width))
-                        .h(px(art_width * 0.9))
+                row().w_full().justify_center().child(
+                    img("music/turntable.svg")
+                        .size(px(art))
                         .object_fit(ObjectFit::Contain),
                 ),
             )
             .child(diagnostics);
-        row().size_full().child(illustration).child(
-            div()
-                .id("sign-in")
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_y_scroll()
-                .child(row().min_h(size.height).justify_center().p_8().child(form)),
+        row().size_full().justify_center().child(
+            row()
+                .w(px(panel_width))
+                .h(px(panel_height))
+                .rounded(px(36.))
+                .bg(rgb(colors(cx).surface))
+                .child(illustration)
+                .child(
+                    div()
+                        .id("sign-in")
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_y_scroll()
+                        .child(
+                            row()
+                                .min_h(px(panel_height))
+                                .justify_center()
+                                .px(px(if width < 1000. { 24. } else { 40. }))
+                                .py_6()
+                                .child(self.login_fields(cx)),
+                        ),
+                ),
         )
     }
 }
@@ -593,8 +616,8 @@ impl Render for MusicWindow {
         col()
             .image_cache(shell.images.clone())
             .size_full()
-            .bg(rgb(GROUND))
-            .text_color(rgb(TEXT))
+            .bg(rgb(colors(cx).container))
+            .text_color(rgb(colors(cx).on_surface))
             .text_sm()
             .child(
                 self.0
@@ -641,6 +664,10 @@ fn main() -> anyhow::Result<()> {
                     ..Default::default()
                 },
                 move |window, cx| {
+                    style::apply_appearance(window, cx);
+                    window
+                        .observe_window_appearance(style::apply_appearance)
+                        .detach();
                     let view = cx.new(|cx| Shell::new(window, cx, client, sound));
                     let app = cx.new(|_| MusicWindow(view));
                     cx.new(|cx| Root::new(app, window, cx))
