@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-24T02:34:09Z",
+  "generatedAt": "2026-12-24T02:52:14Z",
   "title": "Design System: Unnamed Music App",
   "extensions": {
     "colorMeta": {
@@ -551,7 +551,7 @@
       {
         "name": "desktop",
         "value": "none",
-        "purpose": "Use tonal separation for the desktop pane, album covers and lists. Keep the native shadow on confirmations."
+        "purpose": "Use tonal separation for the pane, album covers and lists. Elevate the speed popover and confirmation dialogs."
       },
       {
         "name": "iphone-playing",
@@ -758,6 +758,30 @@
           "landscapeMinWidth": "520pt",
           "transportTargetMin": "44pt"
         }
+      },
+      "speed": {
+        "triggerHeight": "36px",
+        "offset": "8px",
+        "alignment": "bottom right of the panel to top right of the trigger",
+        "width": "360px",
+        "radius": "24px",
+        "padding": "12px",
+        "stepTarget": "40px",
+        "readout": "32px / 40px Medium",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.01,
+        "shortcutInterval": 0.25,
+        "reset": 1,
+        "inactiveTrack": "outline-variant",
+        "focus": "Focus the slider on open. Dismiss on Escape, outside click or focus leaving the popover."
+      },
+      "themePicker": {
+        "default": "Violet",
+        "swatch": "24px",
+        "buttonHeight": "40px",
+        "shortSettingsGap": "10px",
+        "selection": "Show the name, a check on the swatch and a tonal fill. Follow system appearance and save the choice on this computer."
       }
     }
   },
@@ -835,12 +859,12 @@
       "css": ".ds-sample{--ds-container:#f1edfa;--ds-on-primary:#ffffff;--ds-on-surface:#1d1a23;--ds-primary:#6641b6;}@media(prefers-color-scheme:dark){.ds-sample{--ds-container:#131119;--ds-on-primary:#381182;--ds-on-surface:#e9e4ee;--ds-primary:#cfbaff;}}.ds-sample{display:flex;align-items:center;justify-content:center;background:var(--ds-container);padding:12px;color:var(--ds-on-surface);font:400 14px/20px \"Google Sans Flex\",sans-serif}.ds-sample button,.ds-sample input{font:inherit;color:inherit;box-sizing:border-box}.ds-sample button{border:0;cursor:pointer}.ds-sample svg{display:block;flex-shrink:0}.ds-toggle{display:grid;position:relative;place-items:center;width:88px;height:56px;border-radius:28px;background:var(--ds-primary);color:var(--ds-on-primary)}.ds-toggle input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}.ds-toggle:has(:checked){border-radius:16px}.ds-toggle input:checked~.ds-play,.ds-toggle input:not(:checked)~.ds-pause{display:none}.ds-toggle:hover{background:color-mix(in srgb,var(--ds-primary) 92%,var(--ds-on-primary))}.ds-toggle:has(:focus-visible){outline:2px solid var(--ds-primary);outline-offset:2px}.ds-toggle:active,.ds-toggle:has(:active){border-radius:12px;background:color-mix(in srgb,var(--ds-primary) 88%,var(--ds-on-primary))}"
     },
     {
-      "name": "Speed presets",
+      "name": "Theme color",
       "kind": "chip",
-      "refersTo": "button-mode-selected",
-      "description": "Select the exact presets at 0.75×, 1.00× and 1.50×.",
-      "html": "<div class=\"ds-sample\"><div class=\"ds-presets\" role=\"radiogroup\" aria-label=\"Playback speed\"><label class=\"ds-seg\"><input type=\"radio\" name=\"ds-rate\" aria-label=\"Half Time\" value=\"75\">HT</label><label class=\"ds-seg\"><input type=\"radio\" name=\"ds-rate\" aria-label=\"Normal speed\" value=\"100\" checked>1×</label><label class=\"ds-seg\"><input type=\"radio\" name=\"ds-rate\" aria-label=\"Double Time\" value=\"150\">DT</label></div></div>",
-      "css": ".ds-sample{--ds-container:#f1edfa;--ds-high:#eae5f3;--ds-on-primary:#ffffff;--ds-on-surface:#1d1a23;--ds-primary:#6641b6;}@media(prefers-color-scheme:dark){.ds-sample{--ds-container:#131119;--ds-high:#2c2934;--ds-on-primary:#381182;--ds-on-surface:#e9e4ee;--ds-primary:#cfbaff;}}.ds-sample{display:flex;align-items:center;justify-content:center;background:var(--ds-container);padding:12px;color:var(--ds-on-surface);font:400 14px/20px \"Google Sans Flex\",sans-serif}.ds-sample button,.ds-sample input{font:inherit;color:inherit;box-sizing:border-box}.ds-sample button{border:0;cursor:pointer}.ds-sample svg{display:block;flex-shrink:0}.ds-presets{display:flex;gap:2px;width:100%;max-width:274px}.ds-seg{position:relative;display:grid;place-items:center;background:var(--ds-high);flex:1;height:32px;border-radius:6px}.ds-seg:first-child{border-radius:16px 6px 6px 16px}.ds-seg:last-child{border-radius:6px 16px 16px 6px}.ds-seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.ds-seg:has(:checked){background:var(--ds-primary);color:var(--ds-on-primary);border-radius:16px}.ds-seg:hover{background:color-mix(in srgb,var(--ds-high) 92%,var(--ds-on-surface))}.ds-seg:has(:checked):hover{background:color-mix(in srgb,var(--ds-primary) 92%,var(--ds-on-primary))}.ds-seg:has(:focus-visible){outline:2px solid var(--ds-primary);outline-offset:2px}.ds-seg:active{background:color-mix(in srgb,var(--ds-high) 88%,var(--ds-on-surface))}.ds-seg:has(:checked):active{background:color-mix(in srgb,var(--ds-primary) 88%,var(--ds-on-primary))}"
+      "refersTo": "theme-selected",
+      "description": "Choose a theme color. The checked swatch and tonal fill identify the selection in either system appearance.",
+      "html": "<div class=\"ds-colors\" role=\"radiogroup\" aria-label=\"Theme color\"><label class=\"ds-pick ds-violet\"><input type=\"radio\" name=\"ds-theme\" value=\"Violet\" checked><span class=\"ds-dot\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 -960 960 960\" fill=\"currentColor\"><path d=\"m382-354 339-339q12-12 28-12t28 12q12 12 12 28.5T777-636L410-268q-12 12-28 12t-28-12L182-440q-12-12-11.5-28.5T183-497q12-12 28.5-12t28.5 12l142 143Z\"/></svg></span>Violet</label><label class=\"ds-pick ds-blue\"><input type=\"radio\" name=\"ds-theme\" value=\"Blue\"><span class=\"ds-dot\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 -960 960 960\" fill=\"currentColor\"><path d=\"m382-354 339-339q12-12 28-12t28 12q12 12 12 28.5T777-636L410-268q-12 12-28 12t-28-12L182-440q-12-12-11.5-28.5T183-497q12-12 28.5-12t28.5 12l142 143Z\"/></svg></span>Blue</label><label class=\"ds-pick ds-teal\"><input type=\"radio\" name=\"ds-theme\" value=\"Teal\"><span class=\"ds-dot\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 -960 960 960\" fill=\"currentColor\"><path d=\"m382-354 339-339q12-12 28-12t28 12q12 12 12 28.5T777-636L410-268q-12 12-28 12t-28-12L182-440q-12-12-11.5-28.5T183-497q12-12 28.5-12t28.5 12l142 143Z\"/></svg></span>Teal</label><label class=\"ds-pick ds-amber\"><input type=\"radio\" name=\"ds-theme\" value=\"Amber\"><span class=\"ds-dot\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 -960 960 960\" fill=\"currentColor\"><path d=\"m382-354 339-339q12-12 28-12t28 12q12 12 12 28.5T777-636L410-268q-12 12-28 12t-28-12L182-440q-12-12-11.5-28.5T183-497q12-12 28.5-12t28.5 12l142 143Z\"/></svg></span>Amber</label><label class=\"ds-pick ds-rose\"><input type=\"radio\" name=\"ds-theme\" value=\"Rose\"><span class=\"ds-dot\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 -960 960 960\" fill=\"currentColor\"><path d=\"m382-354 339-339q12-12 28-12t28 12q12 12 12 28.5T777-636L410-268q-12 12-28 12t-28-12L182-440q-12-12-11.5-28.5T183-497q12-12 28.5-12t28.5 12l142 143Z\"/></svg></span>Rose</label></div>",
+      "css": ".ds-violet{--ds-primary:#6641b6;--ds-ink:#ffffff;--ds-tonal:#e4dbf6;--ds-selected:#443b58;}.ds-blue{--ds-primary:#005ba4;--ds-ink:#ffffff;--ds-tonal:#d3e0f8;--ds-selected:#323e51;}.ds-teal{--ds-primary:#00655a;--ds-ink:#ffffff;--ds-tonal:#c6e6df;--ds-selected:#26433e;}.ds-amber{--ds-primary:#7d5000;--ds-ink:#ffffff;--ds-tonal:#fbdab5;--ds-selected:#4f3a1f;}.ds-rose{--ds-primary:#993462;--ds-ink:#ffffff;--ds-tonal:#ffd5e1;--ds-selected:#523540;}@media(prefers-color-scheme:dark){.ds-violet{--ds-primary:#cfbaff;--ds-ink:#381182;--ds-tonal:#4b415f;--ds-selected:#eadfff;}.ds-blue{--ds-primary:#a4c9ff;--ds-ink:#00315d;--ds-tonal:#384558;--ds-selected:#d6e3fb;}.ds-teal{--ds-primary:#7cd6c7;--ds-ink:#003731;--ds-tonal:#2d4a44;--ds-selected:#c9e9e2;}.ds-amber{--ds-primary:#ffb95a;--ds-ink:#462a00;--ds-tonal:#564125;--ds-selected:#feddb7;}.ds-rose{--ds-primary:#ffb0cc;--ds-ink:#630338;--ds-tonal:#5a3c46;--ds-selected:#ffd9e4;}}.ds-colors{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font:500 14px \"Google Sans Flex\",sans-serif}.ds-pick{display:flex;align-items:center;position:relative;gap:8px;padding:0 12px;height:40px;border-radius:20px;cursor:pointer}.ds-pick input{position:absolute;opacity:0;width:1px;height:1px}.ds-dot{display:grid;place-items:center;width:24px;height:24px;background:var(--ds-primary);color:var(--ds-ink);border-radius:50%}.ds-pick input:not(:checked)+.ds-dot svg{visibility:hidden}.ds-pick:has(input:checked){background:var(--ds-tonal);color:var(--ds-selected)}.ds-pick:hover{background:color-mix(in srgb,var(--ds-primary) 10%,transparent)}.ds-pick:has(input:focus-visible){outline:2px solid var(--ds-primary);outline-offset:2px}.ds-pick:active{background:color-mix(in srgb,var(--ds-primary) 18%,transparent)}"
     }
   ],
   "narrative": {
@@ -850,7 +874,7 @@
       "Square artwork with a stable footprint while images load.",
       "A labeled rail, persistent search above the library and centered transport.",
       "Equal space for Password and API key.",
-      "A visible selection for each active mode and exact speed preset.",
+      "A compact speed readout above volume, with precise adjustments in a popover.",
       "Native iPhone forms, independent tab navigation and a player that follows the system tab bar."
     ],
     "rules": [
@@ -866,8 +890,13 @@
       "Do preserve the queue and playback position during playlist edits."
     ],
     "donts": [
-      "Don't highlight a preset when speed falls between presets.",
+      "Don't show speed adjustment controls in the desktop player while the popover is closed.",
       "Don't offer playback for music awaiting Navidrome indexing."
     ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "2a467dc62bc9d5cd81fc10292a170b731dabcb33f899ba6811c8c97b7b6d3a56"
   }
 }

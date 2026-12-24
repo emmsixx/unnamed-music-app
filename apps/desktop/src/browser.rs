@@ -315,13 +315,14 @@ impl Shell {
             .w_full()
             .max_w(px(760.))
             .mx_auto()
-            .gap(px(if short { 12. } else { 16. }))
+            .gap(px(if short { 10. } else { 16. }))
             .child(
                 row()
                     .justify_between()
                     .child(Self::heading("Settings"))
                     .child(secondary(cx, music_core::version())),
             )
+            .child(theme_picker(cx))
             .child(
                 account
                     .when(!short, |el| el.mt_2())

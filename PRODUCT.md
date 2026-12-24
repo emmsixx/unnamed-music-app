@@ -28,5 +28,6 @@ A song can go into the current queue or a saved playlist. Read-only playlists re
 - Save playlists on Navidrome. Let people play, create and edit them without disrupting the current queue.
 - Distinguish music available to play from requests awaiting import and indexing.
 - Let pitch follow speed from 0.50× to 2.00×. Keep switching to normal speed easy.
-- Keep desktop app volume beside the speed controls. Restore volume and mute with the listening session. On iPhone, use system volume.
+- On desktop show the speed above app volume. Open the speed control for precise adjustment, numeric shortcuts and Reset. Restore volume and mute with the listening session. On iPhone, use system volume.
+- Let listeners choose a theme color in desktop Settings. Start with Violet, follow system appearance and remember the color across accounts on this device.
 - Use the listener's own server metadata and artwork. A permanent product name is undecided.

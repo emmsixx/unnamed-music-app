@@ -6,7 +6,7 @@ A native Navidrome client with pitch-following speed controls and optional singl
 
 ## Run on desktop
 
-The desktop player follows the system’s light or dark appearance. It includes [Google Sans Flex and Material Symbols](apps/desktop/assets/README.md). Widen the window to expand the navigation rail. When there’s room, albums and playlists show their artwork beside the song list.
+The desktop player follows the system’s light or dark appearance. In **Settings → Theme color**, choose Violet (the default), Blue, Teal, Amber or Rose. The app remembers your choice on this computer. It includes [Google Sans Flex and Material Symbols](apps/desktop/assets/README.md). Widen the window to expand the navigation rail. When there’s room, albums and playlists show their artwork beside the song list.
 
 <details>
 <summary>See the desktop player with a sample library</summary>
@@ -16,6 +16,8 @@ These native Linux screenshots use fictional albums and artwork from a local tes
 ![Light appearance with recently added albums, search and playback controls](docs/desktop/library.png)
 
 ![Dark appearance with album details beside the track list](docs/desktop/album.png)
+
+![Playback speed popover with the Teal theme selected in Settings](docs/desktop/controls.png)
 
 </details>
 
@@ -48,7 +50,7 @@ Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/action
 1. Enter the Navidrome base address, including any reverse-proxy path, such as `https://music.example.com/navidrome`. Use the final address without `/rest`, a query, or embedded credentials. The client rejects redirects. Use trusted HTTPS because plain HTTP exposes traffic to the network.
 2. Choose **Password** or **API key**. The latter requires a server that accepts OpenSubsonic API keys. A regular listener account is enough. If the OS credential store is unavailable, the connection lasts for this session.
 3. Open a recently added album or search the library. Play an album, pick an individual track or add it to the queue. The app restores the queue, position, repeat, shuffle and speed paused on the next connection to that account.
-4. Use **HT** for 0.75×, **1×** to reset, or **DT** for 1.50×. Adjust from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. The seek bar stays in the track's original time.
+4. On desktop, click the speed above the volume slider. Drag to adjust, select a number for a quick jump or use the arrow keys and **−** or **+** for 0.01× steps. **Reset** returns to 1.00×. Press Escape or click outside to close. Speed ranges from 0.50× to 2.00× on both platforms. Pitch follows speed. The seek bar stays in the track’s original time.
 5. Drag the seek bar and release to jump. On iPhone you can also tap the bar. While paused, only the last position you choose loads when you press **Play**. If the jump fails before audio starts, the player pauses at the last point you heard.
 6. On desktop, the speaker slider below speed changes only this app's volume. Click the speaker to mute or restore the last nonzero level. The app remembers the setting for each account. Use the device's own volume controls on iPhone.
 

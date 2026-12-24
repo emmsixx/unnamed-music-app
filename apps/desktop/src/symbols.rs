@@ -47,6 +47,7 @@ symbols! {
     ListOrdered => "list_alt",
     ListPlus => "playlist_add",
     Lock => "lock",
+    Minus => "remove",
     Plus => "add",
     RefreshCw => "refresh",
     Repeat => "repeat",

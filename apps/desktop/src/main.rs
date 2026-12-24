@@ -631,12 +631,13 @@ impl Render for MusicWindow {
 fn main() -> anyhow::Result<()> {
     let dirs = ProjectDirs::from("app", "UnnamedMusic", "UnnamedMusic")
         .ok_or_else(|| anyhow::anyhow!("Could not find your application data directory."))?;
+    let theme_color = ThemeColor::load(dirs.config_dir().join("theme-color"));
     let (client, sound) = sound::Sound::open(dirs.data_local_dir().into());
     gpui_platform::application()
         .with_assets(DesktopAssets)
         .run(move |cx| {
             gpui_component::init(cx);
-            style::install(cx);
+            style::install(theme_color, cx);
             let session = client.clone();
             cx.on_app_quit(move |_| {
                 let session = session.clone();

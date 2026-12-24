@@ -74,7 +74,9 @@ components:
   button-transport: { backgroundColor: "{colors.primary}", textColor: "{colors.on-primary}", width: "88px", height: "56px", rounded: "{rounded.pane}" }
   button-transport-playing: { rounded: "{rounded.row}" }
   button-transport-pressed: { rounded: "{rounded.status}" }
-  button-mode-selected: { backgroundColor: "{colors.primary}", textColor: "{colors.on-primary}", rounded: "{rounded.row}", height: "32px" }
+  button-speed: { textColor: "{colors.on-surface-variant}", rounded: "{rounded.control}", height: "36px", padding: "0 12px" }
+  speed-popover: { backgroundColor: "{colors.high}", textColor: "{colors.on-surface}", rounded: "{rounded.action}", width: "360px", padding: "12px" }
+  theme-selected: { backgroundColor: "{colors.secondary-container}", textColor: "{colors.on-secondary-container}", rounded: "{rounded.control}", height: "40px", padding: "0 12px" }
   sign-in-method: { backgroundColor: "{colors.high}", textColor: "{colors.on-surface-variant}", height: "40px" }
   sign-in-method-selected: { backgroundColor: "{colors.primary}", textColor: "{colors.on-primary}", rounded: "{rounded.control}", height: "40px" }
   field: { backgroundColor: "{colors.surface}", textColor: "{colors.on-surface}", rounded: "{rounded.field}", height: "48px" }
@@ -108,17 +110,17 @@ The equalizer marks the current album and song. Play changes shape in place whil
 - Square artwork with a stable footprint while images load.
 - A labeled rail, persistent search above the library and centered transport.
 - Equal space for Password and API key.
-- A visible selection for each active mode and exact speed preset.
+- A compact speed readout above volume, with precise adjustments in a popover.
 - Native iPhone forms, independent tab navigation and a player that follows the system tab bar.
 
 ## Colors
 
-The desktop follows the window’s system appearance at launch and as it changes. The tokens above use the role names in `apps/desktop/src/style.rs`. In dark mode, substitute the corresponding `dark-` role throughout each component, including text and icons.
+The desktop follows system appearance at launch and as it changes. The tokens above describe the default Violet palette. Blue, Teal, Amber and Rose supply the same roles in `apps/desktop/src/style/palettes.rs`. Use the matching light or dark scheme throughout, including text, icons, selection and focus indicators. Keep error colors consistent across palettes.
 
 ### Primary and secondary
 
-- **Violet** fills primary actions, exact presets, the active slider track and its handle. Use the matching on-primary color for labels. The primary container holds artwork placeholders, empty states and focused album tiles.
-- **Lavender** in the secondary container marks the current song, active navigation, enabled shuffle and repeat, tonal actions and the remaining slider track. Pair it with on-secondary-container text and symbols.
+- **Primary** fills the main action, active slider track and handle. Use the matching on-primary color for labels. The primary container holds artwork placeholders, empty states and focused album tiles.
+- **Secondary container** marks the current song, active navigation, enabled shuffle and repeat, tonal actions, the selected theme and the remaining seek and volume tracks. Pair it with on-secondary-container text and symbols. In the speed popover, use outline-variant for the remaining track against the high surface.
 
 **The Playback Selection Rule.** Keep the current song’s equalizer and row fill visible after the pointer leaves. Give keyboard focus its own outline so browsing keeps the playing song recognizable.
 
@@ -126,7 +128,7 @@ The desktop follows the window’s system appearance at launch and as it changes
 
 - **Surface** carries the main pane and outlined fields. **Container** backs the rail, player and Settings service rows. **High** fills search, inactive segments, status labels, popovers and confirmations.
 - **On-surface** carries titles. **On-surface-variant** carries metadata, clocks and secondary symbols. Use outline for field edges and outline-variant for table rules.
-- **Error container** pairs with on-error-container for notices and destructive confirmations. Keep errors separate from the violet selection states.
+- **Error container** pairs with on-error-container for notices and destructive confirmations. Use an icon and text to distinguish errors from selection.
 
 ### iPhone
 
@@ -201,7 +203,7 @@ The desktop icon comes from `apps/desktop/assets/icon.svg`. The iPhone icon keep
 
 Use arrow keys, Home and End to browse lists, including from a song’s action buttons. Tab reaches each song action. Enter activates the focused target. Restore focus to the originating row when leaving detail or the playlist chooser. Escape cancels a seek or closes the innermost active control before navigating back.
 
-**Desktop Settings.** Center a scrolling column up to 760px wide. Group server status and account actions in separate rows with 48px icon circles. Below 720px window height reduce vertical padding to 8px and spacing to 12px. Confirm credential removal.
+**Desktop Settings.** Center a scrolling column up to 760px wide. Put Theme color first. Give each named option a 24px swatch in a 40px button. Show a check on the selected swatch and a tonal fill around its label. Apply the choice immediately and remember it on this computer. If saving fails, show a retry instruction below the choices. Group server status and account actions in separate rows with 48px icon circles. Below 720px window height reduce vertical padding to 8px and spacing to 10px. Confirm credential removal.
 
 **iPhone sign-in and Settings** use grouped forms. On first use, center the sleeve and app name above the Navidrome address. Leave the sleeve out in compact height. When a saved sign-in fails, move the title to the navigation bar and lead with the recovery actions so the fresh sign-in form stays in reach. Use a segmented picker for the two sign-in methods and show both inline at accessibility sizes. Keep saved credentials out of the form. Mask the secret and clear it on method changes. Focus the first missing field on submit. Disable Connect while connecting. Keep Diagnostics in the sign-in toolbar and Settings. Show server status before account actions. Settings, Discover and Requests push the same Lidarr form. Use the system back gesture to return to the starting screen.
 
@@ -231,7 +233,9 @@ Use arrow keys, Home and End to browse lists, including from a song’s action b
 
 **Desktop sliders.** Split the track at a 4px vertical handle in a 12px gap. Use a 16px rail, 44px handle and 48px target for seek. Use an 8px rail, 24px handle and 32px target for speed and volume. Extend the targets 12px past both ends. Show a 4px stop dot below 95%. Disable seek when the duration is unknown. Escape or loss of window focus cancels even the first press.
 
-Stack the 32px presets, speed and 0–100% app volume at right. Change the speaker at 50% and switch to Unmute at zero. Center the queue on the current occurrence on entry and after shuffle. During ordinary playback follow the song only while the previous occurrence was visible.
+**Desktop speed.** Show a gauge and the rate with two decimals in a 36px button above volume. Use on-surface-variant at normal speed and primary at other rates. Open a 360px popover 8px above it, aligned to the right edge. Give the surface 24px corners and a soft shadow. Place Reset beside the title. Flank the 32px value with 40px buttons that change speed by 0.01×. Disable Reset at normal speed and the corresponding step button at either limit. Align seven numeric shortcuts under the slider at 0.25× intervals. Focus the slider on open. Escape restores keyboard focus and an outside click dismisses the popover.
+
+**Desktop volume and queue.** Keep the 0–100% app volume directly accessible. Change the speaker at 50% and switch to Unmute at zero. Center the queue on the current occurrence on entry and after shuffle. During ordinary playback follow the song only while the previous occurrence was visible.
 
 The **iPhone mini-player** uses the system tab accessory on iOS 26.1 and later. Center a 30pt cover in the 48pt accessory with a 16pt leading inset. Leave 8pt on either side of the text and 8pt after the two 44pt transport targets. Give the bold caption title the entire first line. Pair the artist at 88% of the primary foreground with a full-strength monospaced nonstandard speed on the second line. Let a long artist truncate first. Keep a single title at XXX Large and accessibility sizes. Inline, use 12pt and 6pt outer insets, a 28pt cover, title and transport. On older systems use a bar above the tabs with 16pt and 12pt outer insets.
 
@@ -241,7 +245,7 @@ Tap the artwork or song text to open Now Playing. On iOS 18 and later use the sy
 
 **iPhone player sheet** shows artwork up to 360pt wide, a leading title and artist, elapsed and remaining time and centered transport. When paused, scale the cover to 90% over 350ms. Keep it full size with Reduce Motion. At standard text sizes reserve two lines each for the title and artist. Center them vertically as one group without an empty line between them. Keep the seek bar and controls in place when either wraps. In landscape at 520pt wide or more, position the artwork beside the controls. Stack them at accessibility text sizes and in portrait. Give transport buttons at least 44 × 44pt and tint active modes. Open speed in an adjustable sheet. Push the queue as a list positioned at the current occurrence, then let the listener scroll freely. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release. Discard the preview if the track changes.
 
-**Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. Select HT at 0.75×, 1× at 1.00× and DT at 1.50×. Show two decimals in the full player. The mini-player shows speed only away from 1.00×.
+**Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. On iPhone select HT at 0.75×, 1× at 1.00× and DT at 1.50×. Show two decimals in the full player. The mini-player shows speed only away from 1.00×.
 
 ### Requests
 
@@ -269,5 +273,5 @@ On iPhone, keep the event name and value above the service and monospaced UTC ti
 
 ### Don't
 
-- **Don't** highlight a preset when speed falls between presets.
+- **Don't** show speed adjustment controls in the desktop player while the popover is closed.
 - **Don't** offer playback for music awaiting Navidrome indexing.

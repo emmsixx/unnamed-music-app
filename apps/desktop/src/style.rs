@@ -2,6 +2,9 @@ use super::*;
 use gpui_component::{button::ButtonVariant, dialog::AlertDialog};
 use std::borrow::Cow;
 
+mod palettes;
+use palettes::PALETTES;
+
 // Material 3 roles. The application surface is a step above the surrounding
 // navigation and player in the dark scheme, and a step lighter in daylight.
 pub(super) struct Scheme {
@@ -58,12 +61,132 @@ const DARK: Scheme = Scheme {
     on_error_container: 0xffdad6,
 };
 
-pub(super) fn colors(cx: &App) -> &'static Scheme {
-    if Theme::global(cx).is_dark() {
-        &DARK
-    } else {
-        &LIGHT
+struct Palette {
+    name: &'static str,
+    light: Scheme,
+    dark: Scheme,
+}
+
+impl Palette {
+    fn named(name: &str) -> &'static Self {
+        PALETTES
+            .iter()
+            .find(|palette| palette.name == name.trim())
+            .unwrap_or(&PALETTES[0])
     }
+
+    fn scheme(&self, dark: bool) -> &Scheme {
+        if dark { &self.dark } else { &self.light }
+    }
+}
+
+/// A desktop preference shared by sign-in and all accounts on this device.
+pub(super) struct ThemeColor {
+    selected: &'static Palette,
+    path: PathBuf,
+    saving: Option<Task<()>>,
+    save_failed: bool,
+}
+
+impl Global for ThemeColor {}
+
+impl ThemeColor {
+    // Read before starting GPUI so even the first frame has the chosen colors.
+    pub fn load(path: PathBuf) -> Self {
+        let name = std::fs::read_to_string(&path).unwrap_or_default();
+        Self {
+            selected: Palette::named(&name),
+            path,
+            saving: None,
+            save_failed: false,
+        }
+    }
+
+    fn select(palette: &'static Palette, window: &mut Window, cx: &mut App) {
+        let theme = cx.global_mut::<Self>();
+        if !theme.save_failed && theme.selected.name == palette.name {
+            return;
+        }
+        theme.selected = palette;
+        theme.save_failed = false;
+        let path = theme.path.clone();
+        let previous = theme.saving.take();
+        // Keep rapid selections in order without doing file I/O on the UI thread.
+        let saving = cx.spawn(async move |cx| {
+            if let Some(previous) = previous {
+                previous.await;
+            }
+            let result = cx
+                .background_spawn(async move {
+                    if let Some(dir) = path.parent() {
+                        std::fs::create_dir_all(dir)?;
+                    }
+                    std::fs::write(path, palette.name)
+                })
+                .await;
+            cx.update(|cx| {
+                let theme = cx.global_mut::<Self>();
+                if theme.selected.name == palette.name && theme.save_failed != result.is_err() {
+                    theme.save_failed = result.is_err();
+                    cx.refresh_windows();
+                }
+            });
+        });
+        cx.global_mut::<Self>().saving = Some(saving);
+        apply_appearance(window, cx);
+    }
+}
+
+pub(super) fn colors(cx: &App) -> &'static Scheme {
+    cx.global::<ThemeColor>()
+        .selected
+        .scheme(Theme::global(cx).is_dark())
+}
+
+pub(super) fn theme_picker(cx: &App) -> Div {
+    let preference = cx.global::<ThemeColor>();
+    let dark = Theme::global(cx).is_dark();
+    let options = PALETTES.iter().map(|palette| {
+        let selected = palette.name == preference.selected.name;
+        let p = palette.scheme(dark);
+        let swatch = row()
+            .justify_center()
+            .size(px(24.))
+            .rounded_full()
+            .bg(rgb(p.primary))
+            .when(selected, |el| {
+                el.child(symbol(Glyph::Check, 18.).text_color(rgb(p.on_primary)))
+            });
+        Button::new(palette.name)
+            .ghost()
+            .when(selected, |b| b.secondary())
+            .toggled(selected)
+            .accessibility_label(format!("{} theme color", palette.name))
+            .h(px(40.))
+            .rounded_full()
+            .px_3()
+            .child(row().gap_2().child(swatch).child(palette.name))
+            .on_click(move |_, window, cx| ThemeColor::select(palette, window, cx))
+    });
+    col()
+        .gap_1()
+        .child(
+            row()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Theme color"),
+                )
+                .child(row().gap_1().children(options)),
+        )
+        .when(preference.save_failed, |el| {
+            el.child(secondary(
+                cx,
+                "Couldn’t save the theme color. Select it again to retry.",
+            ))
+        })
 }
 
 impl Scheme {
@@ -107,8 +230,18 @@ pub(super) const SONG_NUMBER: f32 = 42.;
 pub(super) const SONG_HEIGHT: f32 = 72.;
 pub(super) const INSET: f32 = 12.;
 pub(super) const PLAYER_HEIGHT: f32 = 120.;
+pub(super) const SPEED_PANEL_WIDTH: f32 = 360.;
 
-pub(super) fn install(cx: &mut App) {
+pub(super) fn install(preference: ThemeColor, cx: &mut App) {
+    cx.set_global(preference);
+    cx.on_app_quit(|cx| {
+        cx.global_mut::<ThemeColor>()
+            .saving
+            .take()
+            .unwrap_or_else(|| Task::ready(()))
+    })
+    .detach();
+
     // The Linux text backend matches faces by weight. Pin the optical size
     // per role so all three backends use the same Google Sans Flex outlines.
     let fonts: Vec<Cow<'static, [u8]>> = vec![
@@ -455,7 +588,19 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
-    use super::{CLOCK_WIDTH, DARK, LIGHT, Layout, PlayerLayout};
+    use super::{CLOCK_WIDTH, Layout, PALETTES, Palette, PlayerLayout};
+
+    #[test]
+    fn theme_names_round_trip_and_unknown_choices_fall_back_to_violet() {
+        for palette in PALETTES {
+            assert!(std::ptr::eq(Palette::named(palette.name), palette));
+            assert_ne!(palette.light.primary, palette.dark.primary);
+        }
+        assert_eq!(Palette::named("  Teal\n").name, "Teal");
+        for bad_name in ["", "unavailable", "Blue\nRose"] {
+            assert_eq!(Palette::named(bad_name).name, "Violet");
+        }
+    }
 
     fn luminance(color: u32) -> f32 {
         let channel = |shift: u32| {
@@ -470,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn both_schemes_keep_text_and_control_edges_legible() {
+    fn all_theme_colors_keep_text_and_control_edges_legible_in_both_appearances() {
         let check = |ink, paper, minimum| {
             let (a, b) = (luminance(ink), luminance(paper));
             let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
@@ -479,7 +624,10 @@ mod tests {
                 "{ink:06x} on {paper:06x} is {contrast:.2}:1"
             );
         };
-        for p in [LIGHT, DARK] {
+        for p in PALETTES
+            .iter()
+            .flat_map(|palette| [&palette.light, &palette.dark])
+        {
             for bg in [p.surface, p.container, p.high] {
                 check(p.on_surface, bg, 4.5);
                 check(p.on_surface_variant, bg, 4.5);
@@ -491,7 +639,14 @@ mod tests {
             check(p.on_secondary_container, p.secondary_container, 4.5);
             check(p.on_surface_variant, p.secondary_container, 4.5);
             check(p.on_error_container, p.error_container, 4.5);
-            check(p.primary, p.secondary_container, 3.);
+            check(p.primary, p.secondary_container, 4.5);
+            check(p.primary, p.outline_variant, 3.);
+            check(p.on_secondary_container, p.outline_variant, 3.);
+            // Settings shows every swatch on the current theme's surface.
+            for swatch in PALETTES {
+                let dark = luminance(p.surface) < luminance(p.on_surface);
+                check(swatch.scheme(dark).primary, p.surface, 3.);
+            }
         }
     }
 

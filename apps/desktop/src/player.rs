@@ -1,5 +1,5 @@
 use super::*;
-use gpui_base::{LogicalStyledExt, Slider, SliderIndicator, SliderThumb, SliderTrack};
+use gpui_base::{LogicalStyledExt, Popover, Slider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_component::tooltip::Tooltip;
 use music_core::{DOUBLE, HALF, MAX, MIN, NORMAL, Repeat, Transport};
@@ -12,40 +12,50 @@ fn slider_slot() -> Div {
     div().flex_1().min_w_0().mx(px(-END_PAD))
 }
 
+enum RangeKind {
+    Position { disabled: bool },
+    Volume,
+    Speed(FocusHandle),
+}
+
 // Split the painted track at the handle. GPUI still owns keyboard, touch,
 // dragging and accessibility. The thumb and fill share the same measured bounds.
 fn slider(
     state: &Entity<SliderState>,
-    label: &'static str,
-    timeline: bool,
-    disabled: bool,
+    kind: RangeKind,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
-    let focus = window
-        .use_keyed_state(("range-focus", state.entity_id()), cx, |_, cx| {
-            cx.focus_handle()
-        })
-        .read(cx)
-        .clone();
+    let p = colors(cx);
+    let (label, height, handle, target, background) = match kind {
+        RangeKind::Position { .. } => ("Playback position, seconds", 16., 44., 48., p.container),
+        RangeKind::Volume => ("Volume, percent", 8., 24., 32., p.container),
+        RangeKind::Speed(_) => ("Playback speed, percent", 8., 24., 32., p.high),
+    };
+    let disabled = matches!(kind, RangeKind::Position { disabled: true });
+    let inactive = match kind {
+        RangeKind::Position { disabled: true } => p.high,
+        // The elevated panel and secondary container are only two tones apart.
+        RangeKind::Speed(_) => p.outline_variant,
+        _ => p.secondary_container,
+    };
+    let focus = match kind {
+        RangeKind::Speed(focus) => focus,
+        _ => window
+            .use_keyed_state(("range-focus", state.entity_id()), cx, |_, cx| {
+                cx.focus_handle()
+            })
+            .read(cx)
+            .clone(),
+    };
     let focused = focus.is_focused(window) && window.last_input_was_keyboard();
     let fraction = state.read(cx).percentage().end;
-    let p = colors(cx);
-    let (height, handle, target) = if timeline {
-        (16., 44., 48.)
-    } else {
-        (8., 24., 32.)
-    };
     let rail = SliderIndicator::new(state)
         .relative()
         .w_full()
         .h(px(height))
         .rounded_full()
-        .bg(rgb(if disabled {
-            p.high
-        } else {
-            p.secondary_container
-        }))
+        .bg(rgb(inactive))
         .when(!disabled, |rail| {
             rail.child(
                 div()
@@ -87,7 +97,7 @@ fn slider(
                             .w(px(12.))
                             .h(px(handle))
                             .justify_center()
-                            .bg(rgb(p.container))
+                            .bg(rgb(background))
                             .rounded_full()
                             .child(div().w(px(4.)).h_full().rounded_full().bg(rgb(p.primary))),
                     ),
@@ -113,6 +123,119 @@ fn slider(
                 .when(!disabled, |el| el.cursor_pointer())
                 .child(rail),
         )
+}
+
+fn speed_value(rate: u16) -> String {
+    format!("{}.{:02}×", rate / 100, rate % 100)
+}
+
+// Each shortcut sits directly under its position on the continuous range.
+// The slider remains the first keyboard target and supports single hundredths.
+const SPEED_MARKS: [(u16, &str); 7] = [
+    (MIN, "0.5"),
+    (HALF, "0.75"),
+    (NORMAL, "1"),
+    (125, "1.25"),
+    (DOUBLE, "1.5"),
+    (175, "1.75"),
+    (MAX, "2"),
+];
+
+fn speed_panel(
+    speed: &Entity<SliderState>,
+    focus: &FocusHandle,
+    client: &Arc<Client>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let p = colors(cx);
+    let rate = speed.read(cx).value().end().round() as u16;
+    let change = |id, label, glyph, delta, disabled| {
+        let speed = speed.clone();
+        icon_button(id, label, glyph)
+            .secondary()
+            .disabled(disabled)
+            .on_click(move |_, window, cx| {
+                speed.update(cx, |s, cx| s.step_thumb(false, delta, window, cx));
+            })
+    };
+    let reset = client.clone();
+    let heading = row()
+        .pl_3()
+        .justify_between()
+        .child(
+            div()
+                .text_size(px(18.))
+                .font_weight(FontWeight::MEDIUM)
+                .child("Playback speed"),
+        )
+        .child(
+            Button::new("reset-speed")
+                .ghost()
+                .label("Reset")
+                .accessibility_label("Reset playback speed to 1×")
+                .rounded_full()
+                .h(px(36.))
+                .disabled(rate == NORMAL)
+                .when(rate != NORMAL, |b| b.text_color(rgb(p.primary)))
+                .on_click(move |_, _, _| reset.send(Command::Speed(NORMAL))),
+        );
+    let readout = row()
+        .mx_3()
+        .my_2()
+        .justify_between()
+        .child(change(
+            "slower",
+            "Decrease speed by 0.01×",
+            Glyph::Minus,
+            -1.,
+            rate == MIN,
+        ))
+        .child(
+            div()
+                .text_size(px(32.))
+                .line_height(px(40.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(p.primary))
+                .child(speed_value(rate)),
+        )
+        .child(change(
+            "faster",
+            "Increase speed by 0.01×",
+            Glyph::Plus,
+            1.,
+            rate == MAX,
+        ));
+    let marks = row().w_full().children(SPEED_MARKS.map(|(rate, label)| {
+        let client = client.clone();
+        Button::new(("speed-mark", rate as usize))
+            .ghost()
+            .rounded_full()
+            .px_0()
+            .flex_1()
+            .label(label)
+            .accessibility_label(format!("Set playback speed to {label}×"))
+            .text_color(rgb(p.on_surface_variant))
+            .on_click(move |_, _, _| client.send(Command::Speed(rate)))
+    }));
+    let playback = client.clone();
+    col()
+        .w(px(SPEED_PANEL_WIDTH))
+        .p_3()
+        .rounded(px(24.))
+        .bg(rgb(p.high))
+        .text_color(rgb(p.on_surface))
+        .shadow_lg()
+        .font_features(tabular_numbers())
+        .capture_any_mouse_down(move |_, _, _| playback.prepare_adjustment())
+        .child(heading)
+        .child(readout)
+        .child(
+            div()
+                .mx_3()
+                .child(slider(speed, RangeKind::Speed(focus.clone()), window, cx)),
+        )
+        .child(marks)
 }
 
 fn seek_limit(duration_ms: u32) -> f32 {
@@ -192,6 +315,7 @@ pub struct Player {
     client: Arc<Client>,
     state: Arc<Snapshot>,
     speed: Entity<SliderState>,
+    speed_focus: FocusHandle,
     volume: Entity<SliderState>,
     seek: Entity<SliderState>,
     scrub: Scrub,
@@ -277,6 +401,7 @@ impl Player {
             state,
             client,
             speed,
+            speed_focus: cx.focus_handle(),
             volume,
             seek,
             scrub: Scrub::Idle,
@@ -456,6 +581,55 @@ impl Player {
             .child(mode_button(repeat_button, repeat != Repeat::Off))
     }
 
+    fn speed_control(&self, cx: &App) -> Popover {
+        let p = colors(cx);
+        let rate = self.state.speed;
+        let value = speed_value(rate);
+        let trigger = Button::new("adjust-speed")
+            .ghost()
+            .rounded_full()
+            .h(px(36.))
+            .px_3()
+            .icon(Icon::new(Glyph::Gauge))
+            .accessibility_label(format!("Playback speed, {value}"))
+            .label(value)
+            .tooltip("Playback speed")
+            .text_color(rgb(if rate == NORMAL {
+                p.on_surface_variant
+            } else {
+                p.primary
+            }))
+            .when(rate != NORMAL, |b| b.font_weight(FontWeight::MEDIUM));
+        let client = self.client.clone();
+        let focus = self.speed_focus.clone();
+        let speed = self.speed.clone();
+        Popover::new("playback-speed")
+            .anchor(Anchor::BottomRight)
+            .offset(px(8.))
+            .trigger_with(move |open, _, _| {
+                trigger
+                    .aria_expanded(open)
+                    .when(open, |b| b.secondary())
+                    .into_any_element()
+            })
+            .track_focus(&focus)
+            .content(move |popover, window, cx| {
+                // Tab and Find can transfer focus without an outside press.
+                // Keep this subscription only while the panel is on screen.
+                let panel = cx.weak_entity();
+                window.use_state(cx, |window, local| {
+                    window.on_focus_out(
+                        &popover.focus_handle(local),
+                        local,
+                        move |_, window, cx| {
+                            let _ = panel.update(cx, |panel, cx| panel.dismiss(window, cx));
+                        },
+                    )
+                });
+                speed_panel(&speed, &focus, &client, window, cx)
+            })
+    }
+
     fn levels(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let level = self.state.volume.percent();
         let (label, glyph) = match level {
@@ -463,55 +637,6 @@ impl Player {
             1..=49 => ("Mute", Glyph::Volume1),
             _ => ("Mute", Glyph::Volume2),
         };
-        let presets = row().w_full().gap(px(2.)).children(
-            [
-                (HALF, "HT", "Half Time"),
-                (NORMAL, "1×", "Normal speed"),
-                (DOUBLE, "DT", "Double Time"),
-            ]
-            .map(|(rate, label, name)| {
-                let on = self.state.speed == rate;
-                Button::new(label)
-                    .when(on, |el| el.primary())
-                    .when(!on, |el| el.ghost().bg(rgb(colors(cx).high)))
-                    .h(px(32.))
-                    .flex_1()
-                    .rounded(px(if on { 16. } else { 6. }))
-                    .when(rate == HALF, |el| el.rounded_l(px(16.)))
-                    .when(rate == DOUBLE, |el| el.rounded_r(px(16.)))
-                    .label(label)
-                    .tooltip(name)
-                    .accessibility_label(name)
-                    .aria_selected(on)
-                    .on_click(
-                        cx.listener(move |this, _, _, _| this.client.send(Command::Speed(rate))),
-                    )
-            }),
-        );
-        let speed =
-            row()
-                .w_full()
-                .gap_2()
-                .child(row().size(px(32.)).justify_center().child(
-                    symbol(Glyph::Gauge, 20.).text_color(rgb(colors(cx).on_surface_variant)),
-                ))
-                .child(slider_slot().child(slider(
-                    &self.speed,
-                    "Playback speed, percent",
-                    false,
-                    false,
-                    window,
-                    cx,
-                )))
-                .child(
-                    div()
-                        .w(px(51.))
-                        .text_size(px(14.))
-                        .text_color(rgb(colors(cx).primary))
-                        .text_right()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(format!("{:.2}×", self.state.speed as f32 / 100.)),
-                );
         let volume = row()
             .w_full()
             .gap_2()
@@ -521,14 +646,7 @@ impl Player {
                     .size(px(32.))
                     .on_click(cx.listener(|this, _, _, _| this.client.send(Command::ToggleMute))),
             )
-            .child(slider_slot().child(slider(
-                &self.volume,
-                "Volume, percent",
-                false,
-                false,
-                window,
-                cx,
-            )))
+            .child(slider_slot().child(slider(&self.volume, RangeKind::Volume, window, cx)))
             .child(secondary(cx, format!("{level}%")).w(px(51.)).text_right());
         col()
             .id("playback-levels")
@@ -545,10 +663,10 @@ impl Player {
                     )
             })
             .w_full()
-            .gap(px(2.))
+            .items_end()
+            .gap_2()
             .font_features(tabular_numbers())
-            .child(presets)
-            .child(speed)
+            .child(self.speed_control(cx))
             .child(volume)
     }
 }
@@ -654,9 +772,9 @@ impl Render for Player {
                     .on_mouse_up_out(MouseButton::Left, cx.listener(release))
                     .child(slider(
                         &self.seek,
-                        "Playback position, seconds",
-                        true,
-                        length == 0,
+                        RangeKind::Position {
+                            disabled: length == 0,
+                        },
                         window,
                         cx,
                     )),
@@ -691,7 +809,27 @@ impl Render for Player {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlayerLayout, Scrub, seek_limit, tick_interval};
+    use super::{
+        MAX, MIN, PlayerLayout, SPEED_MARKS, Scrub, seek_limit, speed_value, tick_interval,
+    };
+
+    #[test]
+    fn speed_marks_match_their_position_and_the_player_shows_every_hundredth() {
+        for (index, (rate, label)) in SPEED_MARKS.into_iter().enumerate() {
+            let intervals = SPEED_MARKS.len() - 1;
+            assert_eq!(
+                usize::from(rate - MIN) * intervals,
+                index * usize::from(MAX - MIN)
+            );
+            assert_eq!(label.parse::<f32>().unwrap() * 100., f32::from(rate));
+        }
+        for rate in MIN..=MAX {
+            let value = speed_value(rate);
+            assert_eq!(value.chars().count(), 5);
+            let decimal = value.strip_suffix('×').unwrap().parse::<f32>().unwrap();
+            assert_eq!((decimal * 100.).round() as u16, rate);
+        }
+    }
 
     #[test]
     fn escape_or_blur_discards_every_remaining_movement_in_a_press() {
