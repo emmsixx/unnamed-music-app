@@ -122,9 +122,12 @@ async fn fast_lossless_opening_keeps_the_first_burst_until_the_next_arrives() {
     }
     assert_eq!(client.position_ms(), 0);
     socket.write_all(&audio[48_000..]).await.unwrap();
-    let samples = listen(&client, &mut out, 4800).await;
+    // Check for starvation at the device cadence. At 48 kHz each render
+    // consumes 10 ms of output, even when the source plays at double speed.
+    let samples = listen_with_period(&client, &mut out, 4800, 480, Duration::from_millis(10)).await;
     assert!(samples.iter().any(|s| s.abs() > 0.1));
     assert_eq!(client.position_ms(), 200);
+    assert_eq!(client.engine.underruns(), 0, "{}", client.diagnostics());
     assert!(!client.diagnostics().contains("underruns"));
 }
 
@@ -276,10 +279,10 @@ async fn playback_uses_buffered_audio_while_a_broken_stream_reconnects() {
     // Measure underruns at device speed (480 frames per 10 ms at 48 kHz).
     // No more network bytes are available until we release the server.
     let period = Duration::from_millis(10);
-    let mut samples = listen_with_period(&client, &mut out, 24000, period).await;
+    let mut samples = listen_with_period(&client, &mut out, 24000, 480, period).await;
     assert_eq!(client.position_ms(), 1000);
     resume.send(()).unwrap();
-    samples.extend(listen_with_period(&client, &mut out, 72000, period).await);
+    samples.extend(listen_with_period(&client, &mut out, 72000, 480, period).await);
     fixture.await.unwrap();
     // The last period ended exactly on a frame boundary. The following
     // hardware callback consumes the end marker and must return only silence.
@@ -408,10 +411,13 @@ async fn sustained_playback_restores_retries_during_the_same_track() {
         client.diagnostics().matches("resumed_at_ms").count() == 2
     })
     .await;
-    let mut samples = listen(&client, &mut out, 15 * 48000).await;
+    // Keep the usual 5× test cadence with 40 ms blocks. On coarse Windows
+    // timers, 1,500 individual sleeps can outlast the held response.
+    let period = Duration::from_millis(8);
+    let mut samples = listen_with_period(&client, &mut out, 15 * 48000, 1920, period).await;
     assert_eq!(client.position_ms(), 16_350);
     progress.send(()).unwrap();
-    samples.extend(listen(&client, &mut out, 5 * 48000).await);
+    samples.extend(listen_with_period(&client, &mut out, 5 * 48000, 1920, period).await);
     fixture.await.unwrap();
     assert_eq!(client.position_ms(), 21_800);
     let cycles = samples
