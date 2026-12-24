@@ -17,6 +17,8 @@ Mode is Operate. A listener searches a self-hosted library, plays an album and m
 
 **Story**. Connect with either method. Find a cover, open the track list, play and adjust speed. Queue a song or save it to a playlist while listening.
 
+**Motion**. Follow the chosen cover from its tile into the album and back. Let the play symbol and the played part of the seek track show when music is moving. Keep transport targets still and accept input throughout. Preserve each state and the playback position with system motion reduced.
+
 **First viewport**. A labeled navigation rail anchors a rounded library pane. Recently added and a wide search bar sit above the artwork. The player centers Play between the song and volume controls. The speed value above volume opens the adjustment popover.
 
 **Form**. seed: none (pinned). The listener requested “completely redesign the desktop app to follow google's material 3” and “Google Sans Flex”. The desktop instructions in `AGENTS.md` specify “Open on recently added albums and search” and “keep search above the scrolling album grid and center transport between equal columns”.

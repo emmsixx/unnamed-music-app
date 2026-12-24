@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-24T02:52:14Z",
+  "generatedAt": "2026-12-24T03:40:52Z",
   "title": "Design System: Unnamed Music App",
   "extensions": {
     "colorMeta": {
@@ -571,8 +571,45 @@
         "mass": 1,
         "stiffness": 800,
         "dampingRatio": 0.6,
-        "epsilon": 0.05,
-        "purpose": "Material 3 Expressive fast spatial spring. Expand the compact indicator from 32px to 56px and change the transport radius between 28px for Play and 16px for Pause."
+        "epsilon": 0.004,
+        "purpose": "Morph Play into Pause, rounding the target from 28px to 16px. Scale the player cover between 90% and full size."
+      },
+      {
+        "name": "default-spatial",
+        "value": "spring(1, 380, 31.1897419)",
+        "mass": 1,
+        "stiffness": 380,
+        "dampingRatio": 0.8,
+        "epsilon": 0.004,
+        "purpose": "Slide the indicator behind fixed rail targets. Bring the pane in by 16px vertically or 32px horizontally, the caption by 24px. Expand the speed popover from the button."
+      },
+      {
+        "name": "slow-spatial",
+        "value": "spring(1, 200, 22.6274170)",
+        "mass": 1,
+        "stiffness": 200,
+        "dampingRatio": 0.8,
+        "epsilon": 0.004,
+        "purpose": "Move a visible album cover into the detail header and back. Reverse from its current position. End pane and cover travel within 320ms."
+      },
+      {
+        "name": "default-effects",
+        "value": "spring(1, 1600, 80)",
+        "mass": 1,
+        "stiffness": 1600,
+        "dampingRatio": 1,
+        "epsilon": 0.004,
+        "purpose": "Fade the incoming pane and current song tint, blend theme colors and dismiss the speed popover."
+      },
+      {
+        "name": "progress-wave",
+        "value": "1200ms linear",
+        "purpose": "Translate one 32px wave at up to 30 frames per second during foreground playback. Keep the bar straight on pause, buffering, seek or loss of focus."
+      },
+      {
+        "name": "desktop-reduced-motion",
+        "value": "0ms",
+        "purpose": "Show the new state immediately with full-size artwork, a straight seek bar and all focus and selection feedback."
       },
       {
         "name": "playlist-saved",

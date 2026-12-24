@@ -1,5 +1,5 @@
 use super::*;
-use gpui_base::{VirtualListScrollHandle, v_virtual_list};
+use gpui_base::{ElementExt, VirtualListScrollHandle, v_virtual_list};
 use gpui_component::{scroll::ScrollableElement, tooltip::Tooltip};
 use music_core::Album;
 use std::rc::Rc;
@@ -67,6 +67,8 @@ impl Shell {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let id = album.id.clone();
+        let origin = Rc::new(std::cell::Cell::new(None));
+        let measured = origin.clone();
         let on_deck = self
             .state
             .now_playing()
@@ -81,6 +83,10 @@ impl Shell {
                 album.cover_art.as_deref(),
                 width - 2. * FOCUS_RING,
             )
+            .on_prepaint(move |bounds, window, _| {
+                let visible = window.content_mask().bounds.intersect(&bounds);
+                measured.set((visible.size == bounds.size).then_some(bounds));
+            })
             .when(on_deck, |art| {
                 art.child(
                     row()
@@ -107,10 +113,20 @@ impl Shell {
             .role(Role::Button)
             .aria_label(format!("Open {}, {}", album.name, album.artist))
             .tooltip(move |window, cx| Tooltip::new(caption.clone()).build(window, cx))
-            .on_click(
-                cx.listener(move |this, _, _, _| this.client.send(Command::Album(id.clone()))),
-            )
-            .child(artwork)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !cx.reduce_motion()
+                    && let Some(bounds) = origin.get()
+                {
+                    this.pane_motion.select_album(id.clone(), bounds);
+                }
+                this.client.send(Command::Album(id.clone()))
+            }))
+            .child(self.pane_motion.album_cover(
+                &album.id,
+                artwork,
+                width - 2. * FOCUS_RING,
+                &self.images,
+            ))
             .child(
                 div()
                     .mx(px(4.))

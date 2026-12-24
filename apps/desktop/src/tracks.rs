@@ -248,6 +248,14 @@ impl Shell {
         let side = layout.collection_side();
         let width = side.unwrap_or(if layout.compact { 160. } else { 192. });
         let artwork = cover(cx, file, width);
+        let artwork = if source == TrackSource::Album
+            && let Some(album) = &self.state.detail
+        {
+            self.pane_motion
+                .album_cover(&album.id, artwork, width, &self.images)
+        } else {
+            artwork.into_any_element()
+        };
         let tracks = |layout| {
             messages
                 .flex_1()
@@ -309,7 +317,8 @@ impl Shell {
                 return row()
                     .w_full()
                     .h(px(SONG_HEIGHT))
-                    .child(this.more_results(true, cx));
+                    .child(this.more_results(true, cx))
+                    .into_any_element();
             }
             this.track_row(i, &tracks, source, layout, cx)
         });
@@ -354,7 +363,7 @@ impl Shell {
         source: TrackSource,
         layout: Layout,
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> AnyElement {
         let p = colors(cx);
         let t = &tracks[i];
         let current = match source {
@@ -493,7 +502,6 @@ impl Shell {
             .flex_shrink_0()
             .rounded(px(16.))
             .gap_1()
-            .when(current, |item| item.bg(rgb(colors(cx).secondary_container)))
             .hover(move |item| {
                 item.bg(if current {
                     p.selected_hover()
@@ -545,6 +553,14 @@ impl Shell {
             .when_some(self.editable_playlist(source), |item, info| {
                 item.child(self.remove_button(i, t, info, cx).size(px(SONG_ACTION)))
             })
+            // Initial paint (including a row scrolling into view) starts at
+            // the target. Only a change of occurrence fades the tonal fill.
+            .with_spring(
+                ("current-row", i),
+                motion::EFFECTS.toward(if current { 1. } else { 0. }),
+                move |row, t| row.when(t > 0., |el| el.bg(rgb(p.secondary_container).alpha(t))),
+            )
+            .into_any_element()
     }
 }
 

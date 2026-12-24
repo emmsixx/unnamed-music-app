@@ -156,7 +156,7 @@ Desktop opens at 1190 × 800px with an 850 × 640px minimum. All desktop measure
 | Rail width | 96px | 96px | 232px |
 | Pane margin per side | 24px | 24px | 32px |
 | Grid column gap | 16px | 16px | 20px |
-| Player cover | 64px | 80px | 80px |
+| Player cover slot | 64px | 80px | 80px |
 | Player side padding / column gap | 17 / 16px | 24 / 28px | 24 / 28px |
 
 **Album grid.** Subtract the rail, right inset and both pane margins from the window width. Fit as many 172px tiles as possible with the column gap and divide spare space evenly. Keep fractional widths. Inside each tile, reserve a 2px focus border on every side. At 850px the grid fits three columns, at 1190px five and at 1440px six. Each row advances by the tile width plus 52px for the caption and 24px between rows.
@@ -191,7 +191,22 @@ The desktop icon comes from `apps/desktop/assets/icon.svg`. The iPhone icon keep
 
 **Focus and inputs.** Reserve a 2px primary outline on navigation, tiles, list targets and slider handles. Use a primary caret and a 24% primary text selection. Keep labels above outlined fields. Library and Discover search use a clearable high surface with a leading Search button and shrink to 320px. Ctrl+F or Cmd+F focuses the current search or filter. Enter submits search. Clearing the library query restores Recently added.
 
-**Motion.** Use the Material 3 Expressive fast spatial spring for the compact navigation indicator and Play shape. Set stiffness to 800, damping ratio to 0.6 and mass to 1. Keep the control bounds fixed as the shape changes.
+### Desktop motion
+
+An album cover connects its tile to its track list. When a fully visible tile opens, move the same artwork into the detail header. On Back, return it to its place in the grid. A quick reversal starts where the cover is on screen. Clip its travel to the browsing pane. Let the listener navigate or play immediately.
+
+Use the [Material 3 Expressive springs](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ExpressiveMotionTokens.kt) with unit mass.
+
+| Spring | Stiffness | Damping ratio | Use |
+| --- | ---: | ---: | --- |
+| Fast spatial | 800 | 0.6 | Play shape, symbol and player cover |
+| Default spatial | 380 | 0.8 | Rail indicator, pane, song caption and speed popover |
+| Slow spatial | 200 | 0.8 | Album cover between grid and detail |
+| Default effects | 1600 | 1 | Opacity, current song tint, theme color and popover dismissal |
+
+Bring the new pane in by 16px vertically when switching rail destinations. Move 32px horizontally into a collection or playlist chooser and reverse direction on Back. Finish within 320ms. Keep scrolling, artwork loads, search results and ordinary list refreshes still. Blend palette changes from the visible colors and switch light and dark appearances immediately.
+
+With system motion reduced, show each destination and state directly. Keep the player cover full size and the progress track straight. Preserve focus, pressed states, selection, position and the current song marker.
 
 ### Sign-in and navigation
 
@@ -199,7 +214,7 @@ The desktop icon comes from `apps/desktop/assets/icon.svg`. The iPhone icon keep
 
 **Desktop sign-in.** Center a panel up to 1080 × 680px. Reserve 46% for the mark, turntable and Diagnostics. Center a scrollable form up to 400px wide in the remaining space. Lead with Server address. After failed restoration show Retry saved sign-in and Sign out above empty fields. Check the selected method. Clear and mask the secret on method changes. Focus the first missing field on submit. Disable the controls during connection.
 
-**Desktop navigation.** Put Library, Playlists, Queue, Discover and Requests at the top, Settings and Diagnostics at the bottom. Compact destinations stack a 24px symbol above the name in a 60px target. Expand the selected indicator from 32px to 56px wide. Cap the compact queue badge at 99+. Wide destinations place the icon beside the label and show the full count.
+**Desktop navigation.** Put Library, Playlists, Queue, Discover and Requests at the top, Settings and Diagnostics at the bottom. Compact destinations stack a 24px symbol above the name in a 60px target. Cap the compact queue badge at 99+. Wide destinations place the icon beside the label and show the full count. Slide one indicator behind the fixed targets. It measures 56 × 32px in the compact rail and 208 × 56px in the wide rail.
 
 Use arrow keys, Home and End to browse lists, including from a song’s action buttons. Tab reaches each song action. Enter activates the focused target. Restore focus to the originating row when leaving detail or the playlist chooser. Escape cancels a seek or closes the innermost active control before navigating back.
 
@@ -227,13 +242,15 @@ Use arrow keys, Home and End to browse lists, including from a song’s action b
 
 **Desktop player.** Keep the 120px player below the scrolling pane. Give the song and levels equal columns at 21.3% of window width, clamped to 200–274px. Center transport and seek in up to 700px between them. Show the full song and artist on hover. With no song disable transport and seek while keeping speed and volume available.
 
-**Desktop transport.** Keep Play and Pause in the same 88 × 56px target. Change the corner radius from 28px on Play to 16px on Pause and 12px while pressed. Space controls 8px apart. Use 48px Previous and Next buttons and 44px Shuffle and Repeat buttons. Keep enabled modes filled and use the Repeat One symbol for a single track.
+**Desktop transport.** Keep Play and Pause in the same 88 × 56px target. Split the Play triangle into two Pause bars as the corner radius changes from 28px to 16px. Use 12px while pressed. Scale the cover from 90% when paused to full size while playing. When the song changes, slide the caption in by 24px in the direction of the queue change. Keep the artwork slot and controls fixed. Space controls 8px apart. Use 48px Previous and Next buttons and 44px Shuffle and Repeat buttons. Keep enabled modes filled and use the Repeat One symbol for a single track.
 
 **Queue boundaries.** Disable Next when the queue has no following song. Keep Previous available to restart the current song. Preserve the artist through short waits and show Buffering… only after 500ms on the same timeline. Clear it as soon as audio resumes.
 
 **Desktop sliders.** Split the track at a 4px vertical handle in a 12px gap. Use a 16px rail, 44px handle and 48px target for seek. Use an 8px rail, 24px handle and 32px target for speed and volume. Extend the targets 12px past both ends. Show a 4px stop dot below 95%. Disable seek when the duration is unknown. Escape or loss of window focus cancels even the first press.
 
-**Desktop speed.** Show a gauge and the rate with two decimals in a 36px button above volume. Use on-surface-variant at normal speed and primary at other rates. Open a 360px popover 8px above it, aligned to the right edge. Give the surface 24px corners and a soft shadow. Place Reset beside the title. Flank the 32px value with 40px buttons that change speed by 0.01×. Disable Reset at normal speed and the corresponding step button at either limit. Align seven numeric shortcuts under the slider at 0.25× intervals. Focus the slider on open. Escape restores keyboard focus and an outside click dismisses the popover.
+**Elapsed time.** While playing in the foreground, move a wave across the played portion of the seek bar. Advance one 32px wavelength every 1.2 seconds, capped at 30 frames per second. Return to a straight fill when paused, buffering, seeking or in the background. Only the playback clock and the listener move the handle.
+
+**Desktop speed.** Show a gauge and the rate with two decimals in a 36px button above volume. Use on-surface-variant at normal speed and primary at other rates. Expand a 360px popover from its lower right corner, 8px above the button and aligned to the right edge. Give the surface 24px corners and a soft shadow. Keep the controls in place as they appear. Place Reset beside the title. Flank the 32px value with 40px buttons that change speed by 0.01×. Disable Reset at normal speed and the corresponding step button at either limit. Align seven numeric shortcuts under the slider at 0.25× intervals. Focus the slider on open. Escape restores keyboard focus and an outside click dismisses the popover.
 
 **Desktop volume and queue.** Keep the 0–100% app volume directly accessible. Change the speaker at 50% and switch to Unmute at zero. Center the queue on the current occurrence on entry and after shuffle. During ordinary playback follow the song only while the previous occurrence was visible.
 

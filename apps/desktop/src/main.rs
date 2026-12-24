@@ -6,6 +6,7 @@ mod diagnostics;
 mod discovery;
 mod keyboard;
 mod library;
+mod motion;
 mod player;
 mod playlists;
 mod sound;
@@ -101,6 +102,7 @@ struct Shell {
     sound: sound::Sound,
     player: Entity<player::Player>,
     page: Page,
+    pane_motion: motion::Pane,
     server: Entity<InputState>,
     username: Entity<InputState>,
     secret: Entity<InputState>,
@@ -169,6 +171,7 @@ impl Shell {
             sound,
             player,
             page: Page::Library,
+            pane_motion: motion::Pane::default(),
             server,
             username,
             secret,
@@ -232,6 +235,7 @@ impl Shell {
         }
         if self.state.connected && !view.connected {
             self.page = Page::Library;
+            self.pane_motion = motion::Pane::default();
             self.library_pane = library::LibraryPane::default();
             self.scroll = tracks::ListPositions::default();
             self.navigation = keyboard::Navigation::new(cx);

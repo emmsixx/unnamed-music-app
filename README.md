@@ -8,6 +8,8 @@ A native Navidrome client with pitch-following speed controls and optional singl
 
 The desktop player follows the system’s light or dark appearance. In **Settings → Theme color**, choose Violet (the default), Blue, Teal, Amber or Rose. The app remembers your choice on this computer. It includes [Google Sans Flex and Material Symbols](apps/desktop/assets/README.md). Widen the window to expand the navigation rail. When there’s room, albums and playlists show their artwork beside the song list.
 
+Open an album to see its cover move from the grid into the track list. During playback, a wave moves along the elapsed part of the seek bar. With reduced motion enabled in your system settings, views change immediately and the bar stays straight.
+
 <details>
 <summary>See the desktop player with a sample library</summary>
 

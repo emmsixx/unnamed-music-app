@@ -26,4 +26,4 @@ The [Rounded symbols](https://github.com/google/material-design-icons/tree/maste
 
 ## Original artwork
 
-The turntable, scalloped shape and desktop icon are original SVGs. Run `./scripts/render-icons.sh` from the repository root to rebuild the Windows and Linux ICO from [icon.svg](icon.svg). The iPhone icon has a separate source.
+The turntable, scalloped shape, [progress wave](progress-wave.svg) and desktop icon are original SVGs. The wave repeats every 32px so the seek bar can scroll it seamlessly. Run `./scripts/render-icons.sh` from the repository root to rebuild the Windows and Linux ICO from [icon.svg](icon.svg). The iPhone icon has a separate source.

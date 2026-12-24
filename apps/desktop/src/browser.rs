@@ -2,8 +2,41 @@ use super::*;
 use gpui_component::scroll::ScrollableElement;
 use tracks::TrackSource;
 
+struct Rail {
+    height: f32,
+    header: f32,
+    row: f32,
+    indicator_inset: f32,
+}
+
+impl Rail {
+    fn new(layout: Layout) -> Self {
+        Self {
+            height: layout.height - PLAYER_HEIGHT - INSET,
+            header: if layout.compact { 60. } else { 80. },
+            row: if layout.compact { 60. } else { 56. },
+            indicator_inset: if layout.compact { 4. } else { 0. },
+        }
+    }
+
+    fn top(&self, page: Page) -> f32 {
+        let index = page.rail_index() as f32;
+        let origin = match page {
+            Page::Settings | Page::Diagnostics => self.height - 8. - (7. - index) * self.row,
+            _ => self.header + index * self.row,
+        };
+        origin + self.indicator_inset
+    }
+}
+
 impl Shell {
-    fn nav(&self, page: Page, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+    fn nav(
+        &self,
+        page: Page,
+        rail: &Rail,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let (name, outline, filled) = match page {
             Page::Library => ("Library", Glyph::Library, Glyph::LibraryFilled),
             Page::Playlists => ("Playlists", Glyph::ListMusic, Glyph::PlaylistsFilled),
@@ -38,6 +71,7 @@ impl Shell {
             .border_color(transparent_black())
             .focus_visible(|el| el.border_color(rgb(p.primary)))
             .rounded(px(28.))
+            .h(px(rail.row))
             .flex_shrink_0()
             .justify_center()
             .cursor_pointer()
@@ -47,19 +81,12 @@ impl Shell {
             } else {
                 p.on_surface_variant
             }))
-            .hover(|el| {
-                el.bg(if selected && !compact {
-                    p.selected_hover()
-                } else {
-                    p.hover()
-                })
-            })
+            .hover(|el| el.bg(p.hover()))
             .active(|el| el.bg(p.pressed()))
             .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)));
         if compact {
             target
                 .flex_col()
-                .h(px(60.))
                 .gap_1()
                 .text_size(px(12.))
                 .line_height(px(16.))
@@ -69,20 +96,6 @@ impl Shell {
                         .w(px(56.))
                         .h(px(32.))
                         .justify_center()
-                        .when(selected, |el| {
-                            el.child(
-                                div()
-                                    .absolute()
-                                    .h_full()
-                                    .rounded_full()
-                                    .bg(rgb(p.secondary_container))
-                                    .with_spring(
-                                        "indicator",
-                                        shape_motion(56.).from(32.),
-                                        |indicator, width| indicator.w(px(width)),
-                                    ),
-                            )
-                        })
                         .child(icon)
                         .when_some(count, |el, n| {
                             el.child(
@@ -106,11 +119,9 @@ impl Shell {
                 .child(name)
         } else {
             target
-                .h(px(56.))
                 .justify_start()
                 .px_4()
                 .gap_3()
-                .when(selected, |el| el.bg(rgb(p.secondary_container)))
                 .child(icon)
                 .child(name)
                 .when_some(count, |el, n| {
@@ -120,18 +131,44 @@ impl Shell {
         }
     }
 
-    fn sidebar(&self, layout: Layout, cx: &Context<Self>) -> Div {
+    fn sidebar(&self, layout: Layout, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let compact = layout.compact;
-        let nav = |page| self.nav(page, compact, cx);
+        // One underlay slides behind fixed pointer targets. Use the actual
+        // geometry as part of its key so resizing never chases the window.
+        let rail = Rail::new(layout);
+        let top = gpui_base::spring(
+            (
+                rail.height as usize,
+                if compact { "compact-rail" } else { "wide-rail" },
+            ),
+            rail.top(self.page),
+            motion::STANDARD.spring().with_epsilon(0.2),
+            window,
+            cx,
+        );
+        let nav = |page| self.nav(page, &rail, compact, cx);
         col()
+            .relative()
             .w(px(layout.rail))
             .flex_shrink_0()
             .h_full()
             .px(px(if compact { 4. } else { 12. }))
             .pb_2()
             .child(
+                div()
+                    .absolute()
+                    .top(px(
+                        top.clamp(rail.top(Page::Library), rail.top(Page::Diagnostics))
+                    ))
+                    .left(px(if compact { 20. } else { 12. }))
+                    .w(px(if compact { 56. } else { layout.rail - 24. }))
+                    .h(px(if compact { 32. } else { 56. }))
+                    .rounded_full()
+                    .bg(rgb(colors(cx).secondary_container)),
+            )
+            .child(
                 row()
-                    .h(px(if compact { 60. } else { 80. }))
+                    .h(px(rail.header))
                     .flex_shrink_0()
                     .when(compact, |el| el.justify_center().child(emblem(cx, 40.)))
                     .when(!compact, |el| el.pl_2().child(brand(cx))),
@@ -406,6 +443,13 @@ impl Render for Shell {
             && self.page == Page::Library
             && self.state.detail.is_none()
             && self.adding.is_none();
+        let destination = motion::Destination {
+            page: self.page,
+            detail: self.state.detail.is_some()
+                || self.page == Page::Playlists && self.state.playlists.selected.is_some(),
+            chooser: self.adding.is_some(),
+        };
+        let pane = self.pane_motion.present(destination, window, cx);
         let content = if self.adding.is_some() {
             self.playlist_index(layout, cx)
         } else if let Some(album) = &self.state.detail {
@@ -427,6 +471,38 @@ impl Render for Shell {
         self.reveal_after_resize(window);
         let settings =
             self.page == Page::Settings && self.state.detail.is_none() && self.adding.is_none();
+        let pane = pane
+            .when(show_library, |body| {
+                body.child(
+                    div()
+                        .px(px(layout.margin))
+                        .pt(px(24.))
+                        .pb(px(24.))
+                        .child(self.library_bar(cx)),
+                )
+            })
+            .child(if !settings {
+                content
+                    .flex_1()
+                    .min_h_0()
+                    .px(px(layout.margin))
+                    .when(!show_library, |el| el.pt(px(24.)))
+                    .into_any_element()
+            } else {
+                div()
+                    .id("settings-page")
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .px(px(layout.margin))
+                            .pb(px(layout.margin))
+                            .pt(px(if layout.height < 720. { 16. } else { 24. }))
+                            .child(content),
+                    )
+                    .overflow_y_scrollbar()
+                    .into_any_element()
+            });
         shell.child(
             row()
                 .relative()
@@ -437,7 +513,7 @@ impl Render for Shell {
                 .min_h_0()
                 .when(!self.state.connected, |el| el.pl(px(INSET)).pb(px(INSET)))
                 .when(self.state.connected, |el| {
-                    el.child(self.sidebar(layout, cx))
+                    el.child(self.sidebar(layout, window, cx))
                 })
                 .child(
                     col()
@@ -451,37 +527,7 @@ impl Render for Shell {
                         .when(self.state.error.is_some(), |body| {
                             body.child(div().px(px(layout.margin)).pt_3().child(self.notice(cx)))
                         })
-                        .when(show_library, |body| {
-                            body.child(
-                                div()
-                                    .px(px(layout.margin))
-                                    .pt(px(24.))
-                                    .pb(px(24.))
-                                    .child(self.library_bar(cx)),
-                            )
-                        })
-                        .child(if !settings {
-                            content
-                                .flex_1()
-                                .min_h_0()
-                                .px(px(layout.margin))
-                                .when(!show_library, |el| el.pt(px(24.)))
-                                .into_any_element()
-                        } else {
-                            div()
-                                .id("settings-page")
-                                .flex_1()
-                                .min_h_0()
-                                .child(
-                                    div()
-                                        .px(px(layout.margin))
-                                        .pb(px(layout.margin))
-                                        .pt(px(if layout.height < 720. { 16. } else { 24. }))
-                                        .child(content),
-                                )
-                                .overflow_y_scrollbar()
-                                .into_any_element()
-                        }),
+                        .child(pane),
                 )
                 .when(self.show_saved, |el| {
                     el.child(

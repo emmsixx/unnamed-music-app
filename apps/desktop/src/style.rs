@@ -1,12 +1,13 @@
 use super::*;
 use gpui_component::{button::ButtonVariant, dialog::AlertDialog};
-use std::borrow::Cow;
+use std::{borrow::Cow, time::Instant};
 
 mod palettes;
 use palettes::PALETTES;
 
 // Material 3 roles. The application surface is a step above the surrounding
 // navigation and player in the dark scheme, and a step lighter in daylight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Scheme {
     pub surface: u32,
     pub container: u32,
@@ -83,9 +84,16 @@ impl Palette {
 /// A desktop preference shared by sign-in and all accounts on this device.
 pub(super) struct ThemeColor {
     selected: &'static Palette,
+    transition: Option<ColorTransition>,
     path: PathBuf,
     saving: Option<Task<()>>,
     save_failed: bool,
+}
+
+struct ColorTransition {
+    start: Instant,
+    from: Scheme,
+    current: Scheme,
 }
 
 impl Global for ThemeColor {}
@@ -96,6 +104,7 @@ impl ThemeColor {
         let name = std::fs::read_to_string(&path).unwrap_or_default();
         Self {
             selected: Palette::named(&name),
+            transition: None,
             path,
             saving: None,
             save_failed: false,
@@ -103,9 +112,23 @@ impl ThemeColor {
     }
 
     fn select(palette: &'static Palette, window: &mut Window, cx: &mut App) {
+        let from = colors(cx);
+        let animate = !cx.reduce_motion() && window.is_visible();
         let theme = cx.global_mut::<Self>();
         if !theme.save_failed && theme.selected.name == palette.name {
             return;
+        }
+        if animate && theme.selected.name != palette.name {
+            // Retarget from what's on screen. A rapid series of clicks still
+            // has just one frame callback, and saves only real palette names.
+            if theme.transition.is_none() {
+                window.on_next_frame(Self::advance);
+            }
+            theme.transition = Some(ColorTransition {
+                start: Instant::now(),
+                from,
+                current: from,
+            });
         }
         theme.selected = palette;
         theme.save_failed = false;
@@ -133,14 +156,38 @@ impl ThemeColor {
             });
         });
         cx.global_mut::<Self>().saving = Some(saving);
-        apply_appearance(window, cx);
+        if animate {
+            cx.refresh_windows();
+        } else {
+            cx.global_mut::<Self>().transition = None;
+            apply_colors(cx);
+        }
+    }
+
+    fn advance(window: &mut Window, cx: &mut App) {
+        let dark = Theme::global(cx).is_dark();
+        let animate = window.is_visible() && !cx.reduce_motion();
+        let theme = cx.global_mut::<Self>();
+        let Some(change) = &mut theme.transition else {
+            return;
+        };
+        let t = motion::EFFECTS.progress(change.start.elapsed().as_secs_f32());
+        if animate && t < 0.997 {
+            change.current = change.from.mix(theme.selected.scheme(dark), t);
+            window.on_next_frame(Self::advance);
+        } else {
+            theme.transition = None;
+        }
+        apply_colors(cx);
     }
 }
 
-pub(super) fn colors(cx: &App) -> &'static Scheme {
-    cx.global::<ThemeColor>()
-        .selected
-        .scheme(Theme::global(cx).is_dark())
+pub(super) fn colors(cx: &App) -> Scheme {
+    let theme = cx.global::<ThemeColor>();
+    match &theme.transition {
+        Some(change) => change.current,
+        None => *theme.selected.scheme(Theme::global(cx).is_dark()),
+    }
 }
 
 pub(super) fn theme_picker(cx: &App) -> Div {
@@ -190,6 +237,27 @@ pub(super) fn theme_picker(cx: &App) -> Div {
 }
 
 impl Scheme {
+    fn mix(&self, to: &Self, t: f32) -> Self {
+        let blend = |a, b| u32::from(rgb(a).blend(rgb(b).alpha(t))) >> 8;
+        Self {
+            surface: blend(self.surface, to.surface),
+            container: blend(self.container, to.container),
+            high: blend(self.high, to.high),
+            on_surface: blend(self.on_surface, to.on_surface),
+            on_surface_variant: blend(self.on_surface_variant, to.on_surface_variant),
+            outline: blend(self.outline, to.outline),
+            outline_variant: blend(self.outline_variant, to.outline_variant),
+            primary: blend(self.primary, to.primary),
+            on_primary: blend(self.on_primary, to.on_primary),
+            primary_container: blend(self.primary_container, to.primary_container),
+            on_primary_container: blend(self.on_primary_container, to.on_primary_container),
+            secondary_container: blend(self.secondary_container, to.secondary_container),
+            on_secondary_container: blend(self.on_secondary_container, to.on_secondary_container),
+            // All five palettes share the system appearance's error roles.
+            ..*to
+        }
+    }
+
     pub fn hover(&self) -> Hsla {
         Hsla::from(rgb(self.on_surface)).opacity(0.08)
     }
@@ -208,16 +276,6 @@ pub(super) fn tabular_numbers() -> FontFeatures {
     static FEATURES: std::sync::LazyLock<FontFeatures> =
         std::sync::LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
     FEATURES.clone()
-}
-
-pub(super) fn shape_motion(target: f32) -> SpringAnimation<f32> {
-    // Material 3 Expressive's fast spatial spring. GPUI takes the damping
-    // coefficient, so convert the dimensionless ratio for unit mass.
-    let stiffness = 800_f32;
-    let damping = 2. * 0.6 * stiffness.sqrt();
-    SpringAnimation::new(SpringConfig::new(stiffness, damping, 1.))
-        .with_epsilon(0.05)
-        .to(target)
 }
 
 pub(super) const SHELF_GAP: f32 = 24.;
@@ -261,7 +319,13 @@ pub(super) fn install(preference: ThemeColor, cx: &mut App) {
 }
 
 pub(super) fn apply_appearance(window: &mut Window, cx: &mut App) {
+    // Never interpolate through low-contrast midtones across light and dark.
+    cx.global_mut::<ThemeColor>().transition = None;
     Theme::change(window.appearance(), None, cx);
+    apply_colors(cx);
+}
+
+fn apply_colors(cx: &mut App) {
     let p = colors(cx);
     Theme::update(cx, |theme| {
         theme.font_family = "Google Sans Flex".into();
@@ -474,7 +538,7 @@ pub(super) fn empty_message(
 
 pub(super) fn cover(cx: &App, file: Option<&str>, width: f32) -> Div {
     let p = colors(cx);
-    let radius = px(if width < 64. {
+    let radius = px(if width <= 56. {
         8.
     } else if width < 120. {
         16.
@@ -624,10 +688,7 @@ mod tests {
                 "{ink:06x} on {paper:06x} is {contrast:.2}:1"
             );
         };
-        for p in PALETTES
-            .iter()
-            .flat_map(|palette| [&palette.light, &palette.dark])
-        {
+        let check_scheme = |p: &super::Scheme| {
             for bg in [p.surface, p.container, p.high] {
                 check(p.on_surface, bg, 4.5);
                 check(p.on_surface_variant, bg, 4.5);
@@ -646,6 +707,18 @@ mod tests {
             for swatch in PALETTES {
                 let dark = luminance(p.surface) < luminance(p.on_surface);
                 check(swatch.scheme(dark).primary, p.surface, 3.);
+            }
+        };
+        for dark in [false, true] {
+            for from in PALETTES.iter().map(|p| p.scheme(dark)) {
+                check_scheme(from);
+                for to in PALETTES.iter().map(|p| p.scheme(dark)) {
+                    assert_eq!(from.mix(to, 0.), *from);
+                    assert_eq!(from.mix(to, 1.), *to);
+                    for i in 1..20 {
+                        check_scheme(&from.mix(to, i as f32 / 20.));
+                    }
+                }
             }
         }
     }

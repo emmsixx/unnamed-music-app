@@ -19,6 +19,7 @@ macro_rules! symbols {
         const ASSETS: &[(&str, &[u8])] = &[
             ("music/turntable.svg", include_bytes!("../assets/turntable.svg")),
             ("music/bloom.svg", include_bytes!("../assets/bloom.svg")),
+            ("music/progress-wave.svg", include_bytes!("../assets/progress-wave.svg")),
             ("licenses/GoogleSansFlex.txt", include_bytes!("../assets/google-sans-flex/OFL.txt")),
             ("licenses/MaterialSymbols.txt", include_bytes!("../assets/symbols/LICENSE")),
             $((concat!("symbols/", $name, ".svg"),
