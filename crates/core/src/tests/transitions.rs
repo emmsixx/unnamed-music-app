@@ -43,9 +43,14 @@ async fn delayed_buffering_notice_leaves_the_clock_and_transport_immediate() {
     assert!(visible.playing && visible.buffering);
     assert_eq!(visible.timeline_revision, opened.timeline_revision);
     assert_eq!(client.position_ms(), 0);
-    assert_tone(&listen(&client, &mut out, 4800).await, 66);
+    // Play at device speed. Draining faster can outrun the decoder on a busy
+    // machine, and a dropout changes the timeline as well.
+    let period = Duration::from_millis(10);
+    let samples = listen_with_period(&client, &mut out, 4800, 480, period).await;
+    assert_tone(&samples, 66);
     let audible = wait(&client, |s| !s.buffering).await;
     assert!(!audible.show_buffering);
+    assert_eq!(client.engine.underruns(), 0, "{}", client.diagnostics());
     // Resuming the raw clock is the only timeline change during the wait.
     assert_eq!(audible.timeline_revision, opened.timeline_revision + 1);
     assert_eq!(client.position_ms(), 100);

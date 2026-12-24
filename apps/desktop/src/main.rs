@@ -1,67 +1,32 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod appearance;
 mod artwork;
 mod browser;
 mod diagnostics;
 mod discovery;
+mod flight;
 mod keyboard;
+mod layout;
 mod library;
+mod material;
 mod player;
 mod playlists;
 mod sound;
-mod style;
+mod speed;
 mod tracks;
 
-use style::*;
+use layout::*;
+use material::*;
 
 use directories::ProjectDirs;
 use gpui::{prelude::*, *};
 use gpui_component::{
-    Disableable, Icon, Root, Selectable, Sizable, Theme, ThemeMode, WindowExt,
-    button::{Button, ButtonVariants},
-    input::{Input, InputEvent, InputState},
+    Root, WindowExt,
+    input::{InputEvent, InputState},
 };
-use gpui_kit_assets::{AllAssets, IconName as Glyph};
 use music_core::{Client, Command, Connection, Credentials, LidarrConnection, Snapshot, TrackRow};
 use std::{path::PathBuf, sync::Arc, time::Duration};
-
-fn row() -> Div {
-    div().flex().items_center()
-}
-fn col() -> Div {
-    div().flex().flex_col()
-}
-fn secondary(text: impl Into<SharedString>) -> Div {
-    div()
-        .text_size(px(13.))
-        .line_height(px(19.))
-        .text_color(rgb(MUTED))
-        .child(text.into())
-}
-fn symbol(icon: Glyph, size: f32) -> Svg {
-    svg().path(icon.path()).size(px(size)).flex_shrink_0()
-}
-fn icon_button(id: impl Into<ElementId>, name: &'static str, icon: Glyph) -> Button {
-    Button::new(id)
-        .ghost()
-        .icon(Icon::new(icon).size(px(17.)))
-        .tooltip(name)
-        .accessibility_label(name)
-}
-fn notice_bar(message: String) -> Div {
-    row()
-        .w_full()
-        .flex_shrink_0()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .bg(rgb(NOTICE))
-        .rounded_md()
-        .text_sm()
-        .text_color(rgb(NOTICE_TEXT))
-        .child(symbol(Glyph::CircleAlert, 17.).text_color(rgb(NOTICE_TEXT)))
-        .child(div().flex_1().min_w_0().whitespace_normal().child(message))
-}
 
 fn collection_duration(seconds: u64) -> String {
     if seconds < 600 {
@@ -88,6 +53,40 @@ enum Page {
     Queue,
     Settings,
     Diagnostics,
+}
+
+/// How long the last page has the pane to itself while it fades out.
+const FADE_THROUGH: f32 = 0.06;
+
+/// Where the content pane is. Its depth decides which way a page enters.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    SignIn,
+    Page(Page),
+    Collection(Page),
+    Chooser(Page),
+}
+
+impl Route {
+    fn place(self) -> (Option<Page>, usize) {
+        match self {
+            Self::SignIn => (None, 0),
+            Self::Page(page) => (Some(page), 0),
+            Self::Collection(page) => (Some(page), 1),
+            Self::Chooser(page) => (Some(page), 2),
+        }
+    }
+
+    fn travel(self, next: Self) -> Travel {
+        let ((from, above), (to, below)) = (self.place(), next.place());
+        if from != to || above == below {
+            Travel::Across
+        } else if below > above {
+            Travel::Forward
+        } else {
+            Travel::Back
+        }
+    }
 }
 
 struct Shell {
@@ -120,6 +119,27 @@ struct Shell {
     suggestion_art: tracks::RowArt<music_core::Suggestion>,
     import_art: tracks::RowArt<music_core::Request>,
     copied: bool,
+    /// The listener's choice for this session.
+    rail_expanded: Option<bool>,
+    appearance: appearance::Appearance,
+    route: Route,
+    travel: Travel,
+    visits: usize,
+    /// When the page, and then what its list shows, came into view.
+    page_in: Moment,
+    list_in: Moment,
+    shelf: Option<(Route, String)>,
+    /// When the rail and the player joined the window.
+    signed_in: Moment,
+    flights: flight::Flights,
+    /// A cover is on its way into the page.
+    carried: bool,
+    /// The page that fades out behind this one.
+    leaving: Option<Page>,
+    /// The collection of the last frame.
+    opened: Option<SharedString>,
+    /// Still readable while the notice leaves.
+    last_error: String,
     subscriptions: Vec<Subscription>,
 }
 
@@ -129,6 +149,7 @@ impl Shell {
         cx: &mut Context<Self>,
         client: Arc<Client>,
         sound: sound::Sound,
+        appearance: appearance::Appearance,
     ) -> Self {
         let mut field = |name: &'static str, secure: bool| {
             cx.new(|cx| InputState::new(window, cx).placeholder(name).masked(secure))
@@ -142,7 +163,7 @@ impl Shell {
         let query = field("Search albums, artists, songs", false);
         let discovery = field("Search for an album or artist", false);
         let log_filter = field("Filter events", false);
-        let playlist_name = field("Playlist name", false);
+        let playlist_name = field("Name", false);
         let mut changes = client.subscribe();
         let state = changes.borrow_and_update().clone();
         let player = cx.new(|cx| player::Player::new(client.clone(), window, cx));
@@ -188,6 +209,20 @@ impl Shell {
             suggestion_art: tracks::RowArt::new(Client::request_suggestion_artwork),
             import_art: tracks::RowArt::new(Client::request_import_artwork),
             copied: false,
+            rail_expanded: None,
+            appearance,
+            route: Route::SignIn,
+            travel: Travel::Across,
+            visits: 0,
+            page_in: Moment::default(),
+            list_in: Moment::default(),
+            shelf: None,
+            signed_in: Moment::default(),
+            flights: flight::Flights::default(),
+            carried: false,
+            leaving: None,
+            opened: None,
+            last_error: String::new(),
             subscriptions: Vec::new(),
         };
         shell.bind_inputs(window, cx);
@@ -198,6 +233,9 @@ impl Shell {
         self.sound.update(&view);
         if view.revision == self.state.revision {
             return;
+        }
+        if let Some(error) = &view.error {
+            self.last_error = error.to_string();
         }
         if self.page == Page::Queue {
             self.scroll.follow_queue(&self.state, &view);
@@ -228,6 +266,7 @@ impl Shell {
         if self.state.connected && !view.connected {
             self.page = Page::Library;
             self.library_pane = library::LibraryPane::default();
+            self.flights = flight::Flights::default();
             self.scroll = tracks::ListPositions::default();
             self.navigation = keyboard::Navigation::new(cx);
             self.images = artwork::Covers::new(cx);
@@ -370,116 +409,208 @@ impl Shell {
         cx.notify();
     }
 
-    fn field(&self, title: &'static str, input: &Entity<InputState>, secure: bool) -> Div {
-        col()
-            .gap_1p5()
-            .child(div().font_weight(FontWeight::MEDIUM).text_sm().child(title))
-            .child(
-                Input::new(input)
-                    .aria_label(title)
-                    .disabled(self.state.connecting || self.state.lidarr_connecting)
-                    .large()
-                    .bg(rgb(HOVER))
-                    .rounded(px(9.))
-                    .when(secure, |input| input.mask_toggle()),
-            )
+    fn route(&self) -> Route {
+        if !self.state.connected && self.page != Page::Diagnostics {
+            Route::SignIn
+        } else if self.adding.is_some() {
+            Route::Chooser(self.page)
+        } else if self.state.detail.is_some()
+            || (self.page == Page::Playlists && self.state.playlists.selected.is_some())
+        {
+            Route::Collection(self.page)
+        } else {
+            Route::Page(self.page)
+        }
     }
-    fn notice(&self, cx: &Context<Self>) -> Div {
-        let Some(message) = self.state.error.clone() else {
-            return div();
+
+    /// The collection on screen, by the name its cover flies under.
+    fn collection(&self) -> Option<SharedString> {
+        match self.route() {
+            Route::Collection(_) => match (&self.state.detail, &self.state.playlists.selected) {
+                (Some(album), _) => Some(flight::album(&album.id)),
+                (None, Some(list)) => Some(flight::playlist(&list.id)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// When the rows of the page being built began to arrive.
+    fn rows_in(&self) -> Moment {
+        if self.flights.behind() {
+            Moment::default()
+        } else {
+            self.list_in
+        }
+    }
+
+    /// Names what the list on this page shows, once there is something to
+    /// show. A different name means that new rows arrive.
+    fn shelf(&self) -> Option<(Route, String)> {
+        let state = &self.state;
+        let lists = &state.playlists;
+        let route = self.route();
+        let (name, vacant) = match route {
+            Route::SignIn => return None,
+            Route::Collection(_) => {
+                let vacant = if state.detail.is_some() {
+                    state.tracks.is_empty()
+                } else {
+                    lists.tracks.is_empty()
+                };
+                (self.collection()?.to_string(), vacant)
+            }
+            Route::Chooser(_) | Route::Page(Page::Playlists) => {
+                (String::new(), lists.items.is_empty())
+            }
+            Route::Page(Page::Library) => {
+                let songs = self.library_pane.show_songs;
+                let vacant = state.albums.is_empty() && state.results.is_empty();
+                (format!("{songs} {}", state.query), vacant)
+            }
+            Route::Page(Page::Discover) => {
+                let vacant = state.suggestions.is_empty()
+                    && (!state.discovery_query.is_empty() || state.artist_seeds.is_empty());
+                (state.discovery_query.clone(), vacant)
+            }
+            Route::Page(Page::Queue) => (String::new(), state.queue.is_empty()),
+            Route::Page(Page::Requests) => (String::new(), state.requests.is_empty()),
+            Route::Page(Page::Settings | Page::Diagnostics) => (String::new(), false),
         };
-        notice_bar(message).child(
-            icon_button("dismiss", "Dismiss", Glyph::X)
-                .small()
-                .flex_shrink_0()
-                .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
-        )
+        (!vacant).then_some((route, name))
     }
-    fn login_fields(&self, cx: &Context<Self>) -> Div {
+
+    /// Decides what moves in this frame, before anything is built.
+    fn choreograph(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flights.begin_frame();
+        let (route, opened) = (self.route(), self.collection());
+        let moved = self.visits == 0 || route != self.route;
+        if moved {
+            self.travel = self.route.travel(route);
+            let cover = match (self.route, route) {
+                (Route::Page(from), Route::Collection(to)) if from == to => opened.clone(),
+                (Route::Collection(from), Route::Page(to)) if from == to => self.opened.take(),
+                _ => None,
+            };
+            self.carried = cover.is_some_and(|key| self.flights.depart(key, cx));
+            if !self.carried {
+                self.flights.land();
+            }
+            if self.route == Route::SignIn && self.state.connected {
+                self.signed_in = Moment::now(cx);
+            }
+            // An open collection takes its songs with it when it closes. Any
+            // other page is still there to fade out.
+            self.leaving = match self.route {
+                Route::Page(page) if self.visits > 0 && route != Route::SignIn => Some(page),
+                _ => None,
+            };
+            self.route = route;
+            self.visits += 1;
+            self.page_in = Moment::now(cx);
+            // A page someone returns to is as they left it.
+            self.list_in = Moment::default();
+        }
+        self.opened = opened;
+        let shelf = self.shelf();
+        if shelf != self.shelf {
+            let returning = moved && self.travel == Travel::Back;
+            if shelf.is_some() && !returning {
+                let wait = if moved && self.leaving.is_some() {
+                    FADE_THROUGH
+                } else {
+                    0.
+                };
+                self.list_in = Moment::after(wait, cx);
+            }
+            self.shelf = shelf;
+        }
+        if self.page_in.running(cx) || self.list_in.running(cx) || self.signed_in.running(cx) {
+            window.request_animation_frame();
+        }
+    }
+
+    fn notice(&self, cx: &Context<Self>) -> Reveal {
+        let ink = cx.scheme().on_error_container;
+        let banner = banner(self.last_error.clone(), cx).child(
+            Button::icon_only("dismiss", Symbol::Close, "Dismiss")
+                .colors(on_container(ink))
+                .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
+        );
+        reveal("notice", self.state.error.is_some(), 0., banner)
+    }
+
+    fn login_fields(&self, window: &Window, cx: &Context<Self>) -> Div {
         let pending = self.state.connecting;
         let saved = self.state.can_retry_login;
-        let selector = row()
-            .gap_1()
-            .p_1()
-            .rounded(px(11.))
-            .bg(rgb(PANEL))
-            .children(
-                [(false, "Password"), (true, "API key")].map(|(key, label)| {
-                    let selected = self.key_auth == key;
-                    Button::new(label)
-                        .label(label)
-                        .ghost()
-                        .flex_1()
-                        .h(px(34.))
-                        .when(selected, |button| {
-                            button
-                                .bg(rgb(ACTIVE))
-                                .text_color(rgb(TEXT))
-                                .icon(Icon::new(Glyph::Check).text_color(rgb(ACCENT)))
-                        })
-                        .when(!selected, |button| button.text_color(rgb(MUTED)))
-                        .selected(selected)
-                        .aria_selected(selected)
-                        .disabled(pending)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if this.key_auth != key {
-                                clear_secret(&this.secret, window, cx);
-                            }
-                            this.key_auth = key;
-                            cx.notify();
-                        }))
-                }),
-            );
+        let field = |label, input, secure| text_field(input, label, secure, pending, window, cx);
+        let methods = connected(
+            [(false, "Password"), (true, "API key")].map(|(key, label)| {
+                let button = Button::new(label, Emphasis::Tonal, label)
+                    .fill()
+                    .disabled(pending)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.key_auth != key {
+                            clear_secret(&this.secret, window, cx);
+                        }
+                        this.key_auth = key;
+                        cx.notify();
+                    }));
+                (button, self.key_auth == key)
+            }),
+        );
         col()
             .w_full()
-            .max_w(px(384.))
+            .max_w(px(400.))
             .gap_4()
             .child(
                 col()
-                    .gap_1p5()
-                    .when(!saved, |header| header.mb_2())
-                    .child(Self::heading("Connect to Navidrome"))
+                    .gap_2()
+                    .mb_2()
                     .child(
-                        secondary("Use HTTPS and include any path after the server name.")
-                            .whitespace_normal(),
-                    ),
+                        div()
+                            .type_style(Type::DisplaySmall)
+                            .child("Connect to Navidrome"),
+                    )
+                    .child(supporting(
+                        "Use HTTPS and include any path after the server name.",
+                        cx,
+                    )),
             )
             .when(saved, |body| {
-                body.when(pending, |body| {
-                    body.child(
-                        row()
-                            .h(px(40.))
-                            .gap_2()
-                            .child(symbol(Glyph::RefreshCw, 16.).text_color(rgb(ACCENT)))
-                            .child(secondary("Connecting to Navidrome…")),
-                    )
-                })
-                .when(self.state.error.is_some(), |body| {
-                    body.child(self.notice(cx))
-                })
-                .child(
+                body.child(self.notice(cx).gap(16.)).child(
                     row()
                         .w_full()
                         .gap_2()
                         .child(
-                            Button::new("retry-saved-login")
-                                .icon(Icon::new(Glyph::RefreshCw).text_color(rgb(ACCENT)))
-                                .label("Retry saved sign-in")
-                                .flex_1()
-                                .disabled(pending)
-                                .on_click(cx.listener(|this, _, _, _| {
-                                    this.client.send(Command::RetryLogin)
-                                })),
+                            Button::new(
+                                "retry-saved-login",
+                                Emphasis::Tonal,
+                                if pending {
+                                    "Connecting to Navidrome…"
+                                } else {
+                                    "Retry saved sign-in"
+                                },
+                            )
+                            .icon(Symbol::Refresh)
+                            .fill()
+                            .busy(pending)
+                            .on_click(
+                                cx.listener(|this, _, _, _| this.client.send(Command::RetryLogin)),
+                            ),
                         )
                         .child(self.sign_out_button(cx)),
                 )
             })
-            .child(self.field("Server address", &self.server, false))
-            .child(selector)
-            .when(!self.key_auth, |body| {
-                body.child(self.field("Username", &self.username, false))
-            })
-            .child(self.field(
+            .child(field("Server address", &self.server, false))
+            .child(methods)
+            .child(reveal(
+                "username",
+                !self.key_auth,
+                16.,
+                field("Username", &self.username, false),
+            ))
+            .child(field(
                 if self.key_auth {
                     "Navidrome API key"
                 } else {
@@ -488,84 +619,160 @@ impl Shell {
                 &self.secret,
                 true,
             ))
-            .when(!saved && self.state.error.is_some(), |body| {
-                body.child(self.notice(cx))
-            })
+            .when(!saved, |body| body.child(self.notice(cx).gap(16.)))
             .child(
-                primary_button("connect", pending)
-                    .w_full()
-                    .h(px(44.))
-                    .mt_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .label(if pending { "Connecting…" } else { "Connect" })
+                row().mt_2().child(
+                    Button::new(
+                        "connect",
+                        Emphasis::Filled,
+                        if pending { "Connecting…" } else { "Connect" },
+                    )
+                    .scale(Scale::M)
+                    .fill()
+                    .busy(pending && !saved)
+                    .disabled(pending && saved)
                     .on_click(cx.listener(|this, _, window, cx| this.login(window, cx))),
+                ),
             )
     }
 
     fn login_form(&self, window: &Window, cx: &Context<Self>) -> Div {
-        let diagnostics = row().px_6().child(
-            Button::new("show-logs")
+        let s = cx.scheme();
+        let diagnostics = |ink: Hsla| {
+            Button::new("show-logs", Emphasis::Plain, "Diagnostics")
+                .colors(on_container(ink))
+                .icon(Symbol::Diagnostics)
                 .tab_index(1)
-                .ghost()
-                .text_color(rgb(MUTED))
-                .icon(Icon::new(Glyph::FileText))
-                .label("Diagnostics")
-                .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Diagnostics, cx))),
-        );
+                .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Diagnostics, cx)))
+        };
         // A manual sign-in always has an address. Keep its fields in place.
-        // A saved login needs no inputs or asynchronous sleeve illustration.
+        // A saved login needs no inputs.
         if self.state.connecting
             && !self.state.can_retry_login
             && self.server.read(cx).value().is_empty()
         {
             return col()
                 .size_full()
-                .py(px(30.))
+                .p_6()
                 .child(
                     col()
                         .flex_1()
                         .items_center()
                         .justify_center()
-                        .gap_3()
-                        .child(brand())
-                        .child(secondary("Connecting to Navidrome…"))
-                        .when(self.state.error.is_some(), |body| {
-                            body.child(self.notice(cx))
-                        }),
+                        .gap_6()
+                        .child(
+                            row()
+                                .justify_center()
+                                .size(px(96.))
+                                .rounded_full()
+                                .bg(s.primary_container)
+                                .child(loading("connecting", 64., s.on_primary_container)),
+                        )
+                        .child(
+                            div()
+                                .type_style(Type::TitleLarge)
+                                .child("Connecting to Navidrome…"),
+                        )
+                        .child(div().w_full().max_w(px(480.)).child(self.notice(cx))),
                 )
-                .child(diagnostics);
+                .child(row().child(diagnostics(s.on_surface_variant)));
         }
         let size = window.viewport_size();
-        let art_width = (f32::from(size.width) * 0.46)
-            .min(f32::from(size.height) * 0.83)
-            .min(760.);
-        let form = self.login_fields(cx);
-        let illustration = col()
-            .w(relative(0.46))
-            .h_full()
-            .flex_shrink_0()
-            .bg(rgb(RAIL))
-            .py(px(30.))
-            .child(div().px_8().child(brand()))
+        let side = (f32::from(size.width) * 0.42).round();
+        let stage = side.min(f32::from(size.height) - 190.);
+        row()
+            .size_full()
+            .p(px(EDGE))
             .child(
-                row().w_full().flex_1().min_h_0().justify_center().child(
-                    img("music/sleeve.svg")
-                        .w(px(art_width))
-                        .h(px(art_width * 0.9))
-                        .object_fit(ObjectFit::Contain),
-                ),
+                col()
+                    .w(px(side))
+                    .h_full()
+                    .flex_shrink_0()
+                    .rounded(px(28.))
+                    .overflow_hidden()
+                    .bg(s.primary_container)
+                    .p_6()
+                    .child(brand(s.on_primary_container))
+                    .child(
+                        row()
+                            .flex_1()
+                            .min_h_0()
+                            .justify_center()
+                            .child(sign_in_shapes(stage, self.page_in, cx)),
+                    )
+                    .child(
+                        row()
+                            .ml(px(-12.))
+                            .child(diagnostics(s.on_primary_container)),
+                    ),
             )
-            .child(diagnostics);
-        row().size_full().child(illustration).child(
-            div()
-                .id("sign-in")
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_y_scroll()
-                .child(row().min_h(size.height).justify_center().p_8().child(form)),
-        )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(glide(&self.scroll.form))
+                    .child(
+                        div()
+                            .id("sign-in")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll.form)
+                            .child(
+                                row()
+                                    .min_h(size.height - px(2. * EDGE))
+                                    .justify_center()
+                                    .px_8()
+                                    .py_6()
+                                    .child(self.login_fields(window, cx)),
+                            ),
+                    ),
+            )
     }
+}
+
+/// The app's mark as a record among the shapes its controls are made of. They
+/// roll into place one after the other.
+fn sign_in_shapes(stage: f32, since: Moment, cx: &App) -> Div {
+    let s = cx.scheme();
+    let mut order = 0.;
+    let mut at = |x: f32, y: f32, shape: Shape, side: f32, color: Hsla, turn: f32| {
+        let delay = 0.07 * order;
+        order += 1.;
+        let grown = since.travel(delay, SLOW, cx);
+        let side = side * grown.max(0.01);
+        let turn = turn - 1.6 * (1. - grown);
+        div()
+            .opacity(since.fade(delay, cx))
+            .absolute()
+            .left(px((x - side / 2.) * stage))
+            .top(px((y - side / 2.) * stage))
+            .child(shape.turned(side * stage, color, turn))
+    };
+    div()
+        .relative()
+        .size(px(stage))
+        .flex_shrink_0()
+        .child(at(0.79, 0.24, Shape::Sunny, 0.34, s.tertiary, 0.2))
+        .child(at(0.2, 0.8, Shape::Pill, 0.4, s.secondary, 0.))
+        .child(at(0.5, 0.5, Shape::Cookie9, 0.72, s.primary, 0.12))
+        .child(at(0.82, 0.8, Shape::Clover, 0.2, s.inverse_primary, 0.4))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path("music/mark.svg")
+                        .size(px(stage * 0.34))
+                        .text_color(s.on_primary)
+                        .opacity(since.fade(0.3, cx)),
+                ),
+        )
 }
 
 fn focus_if_blank(input: &Entity<InputState>, window: &mut Window, cx: &mut App) -> bool {
@@ -588,32 +795,49 @@ fn clear_secret(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
 struct MusicWindow(Entity<Shell>);
 
 impl Render for MusicWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = self.0.read(cx);
+        let s = cx.scheme();
+        if shell.signed_in.running(cx) {
+            window.request_animation_frame();
+        }
+        // The player comes up from below the window after signing in.
+        let below = 1. - shell.signed_in.travel(0.08, DEFAULT, cx);
         col()
             .image_cache(shell.images.clone())
             .size_full()
-            .bg(rgb(GROUND))
-            .text_color(rgb(TEXT))
-            .text_sm()
+            .bg(s.surface_container)
+            .text_color(s.on_surface)
+            .type_style(Type::BodyMedium)
             .child(
                 self.0
                     .clone()
                     .cached(StyleRefinement::default().w_full().flex_1().min_h_0()),
             )
-            .when(shell.state.connected, |el| el.child(shell.player.clone()))
+            .when(shell.state.connected, |el| {
+                el.child(
+                    div()
+                        .relative()
+                        .top(px((PLAYER_HEIGHT + 2. * EDGE) * below))
+                        .p(px(EDGE))
+                        .flex_shrink_0()
+                        .child(shell.player.clone()),
+                )
+            })
     }
 }
 
 fn main() -> anyhow::Result<()> {
     let dirs = ProjectDirs::from("app", "UnnamedMusic", "UnnamedMusic")
         .ok_or_else(|| anyhow::anyhow!("Could not find your application data directory."))?;
-    let (client, sound) = sound::Sound::open(dirs.data_local_dir().into());
+    let root: PathBuf = dirs.data_local_dir().into();
+    let accent = appearance::load(&root);
+    let (client, sound) = sound::Sound::open(root.clone());
     gpui_platform::application()
         .with_assets(DesktopAssets)
         .run(move |cx| {
             gpui_component::init(cx);
-            style::install(cx);
+            material::install(accent, cx);
             let session = client.clone();
             cx.on_app_quit(move |_| {
                 let session = session.clone();
@@ -641,8 +865,24 @@ fn main() -> anyhow::Result<()> {
                     ..Default::default()
                 },
                 move |window, cx| {
-                    let view = cx.new(|cx| Shell::new(window, cx, client, sound));
-                    let app = cx.new(|_| MusicWindow(view));
+                    let view = cx.new(|cx| {
+                        Shell::new(window, cx, client, sound, appearance::Appearance::new(root))
+                    });
+                    let app = cx.new(|cx| {
+                        cx.observe_window_appearance(window, |_, window, cx| {
+                            follow_appearance(window.appearance(), cx);
+                        })
+                        .detach();
+                        // Windows only says so when asked, and this is the
+                        // moment someone comes back from its settings.
+                        cx.observe_window_activation(window, |_, window, cx| {
+                            if window.is_window_active() {
+                                gpui_base::apply_system_reduce_motion(cx);
+                            }
+                        })
+                        .detach();
+                        MusicWindow(view)
+                    });
                     cx.new(|cx| Root::new(app, window, cx))
                 },
             );

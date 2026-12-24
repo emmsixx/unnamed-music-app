@@ -1,89 +1,10 @@
 use super::*;
-use gpui_base::{LogicalStyledExt, Slider, SliderIndicator, SliderThumb, SliderTrack};
-use gpui_component::button::ButtonCustomVariant;
 use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
-use gpui_component::tooltip::Tooltip;
-use music_core::{DOUBLE, HALF, MAX, MIN, NORMAL, Repeat, Transport};
-
-// Include the ends of the thumb in the hit target. The indicator's measured
-// bounds stay unchanged, so dragging and keyboard steps keep their precision.
-const END_PAD: f32 = 6.;
+use music_core::{MAX, MIN, Repeat, Transport};
+use std::path::Path;
 
 fn slider_slot() -> Div {
     div().flex_1().min_w_0().mx(px(-END_PAD))
-}
-
-// A thin rail inside a 24px pointer target. GPUI still owns keyboard, touch,
-// dragging and accessibility. The thumb and fill share the same measured bounds.
-fn slider(
-    state: &Entity<SliderState>,
-    label: &'static str,
-    color: u32,
-    disabled: bool,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement + use<> {
-    let focus = window
-        .use_keyed_state(("range-focus", state.entity_id()), cx, |_, cx| {
-            cx.focus_handle()
-        })
-        .read(cx)
-        .clone();
-    let focused = focus.is_focused(window) && window.last_input_was_keyboard();
-    let fraction = state.read(cx).percentage().end;
-    let rail = SliderIndicator::new(state)
-        .relative()
-        .w_full()
-        .h(px(4.))
-        .rounded_full()
-        .bg(rgb(if disabled { ACTIVE } else { 0x494952 }))
-        .when(!disabled, |rail| {
-            rail.child(
-                div()
-                    .absolute()
-                    .h_full()
-                    .rounded_full()
-                    .inset_s(px(0.), cx)
-                    .w(relative(fraction))
-                    .bg(rgb(color)),
-            )
-            .child(
-                SliderThumb::new(state)
-                    .inset_s(relative(fraction), cx)
-                    .ms(px(-9.), cx)
-                    .absolute()
-                    .top(px(-7.))
-                    .size(px(18.))
-                    .rounded_full()
-                    .flex()
-                    .justify_center()
-                    .items_center()
-                    .cursor_pointer()
-                    .when(focused, |el| el.border_2().border_color(rgb(ACCENT)))
-                    .hover(|el| el.bg(rgba(0xffffff42)))
-                    .child(div().size(px(10.)).rounded_full().bg(rgb(TEXT))),
-            )
-        });
-    Slider::new(state)
-        .accessibility_label(label)
-        .disabled(disabled)
-        .when(!disabled || focus.is_focused(window), |el| {
-            el.track_focus(&focus.tab_stop(!disabled))
-        })
-        .w_full()
-        .flex()
-        .items_center()
-        .child(
-            SliderTrack::new(state)
-                .disabled(disabled)
-                .flex()
-                .items_center()
-                .px(px(END_PAD))
-                .w_full()
-                .h(px(24.))
-                .when(!disabled, |el| el.cursor_pointer())
-                .child(rail),
-        )
 }
 
 fn seek_limit(duration_ms: u32) -> f32 {
@@ -92,14 +13,6 @@ fn seek_limit(duration_ms: u32) -> f32 {
     } else {
         duration_ms as f32 / 1000.
     }
-}
-
-fn selected_mode(button: Button, selected: bool) -> Button {
-    button
-        .ghost()
-        .selected(selected)
-        .when(selected, |b| b.bg(rgb(ACCENT)).text_color(rgb(GROUND)))
-        .when(!selected, |b| b.text_color(rgb(0xd0d0da)))
 }
 
 // Roughly half a physical pixel per tick. The device advances source time
@@ -163,13 +76,125 @@ impl Scrub {
     }
 }
 
+/// What the player's colors come from. A cover that is still loading keeps
+/// the previous colors, so quick skips don't flash the app's own.
+#[derive(Clone, PartialEq, Eq)]
+enum Source {
+    Nothing,
+    Plain,
+    Loading,
+    Cover(Arc<Path>),
+}
+
+impl Source {
+    fn of(state: &Snapshot) -> Self {
+        let Some(track) = state.now_playing() else {
+            return Self::Nothing;
+        };
+        match track.cover_art.as_deref().filter(|id| !id.is_empty()) {
+            None => Self::Plain,
+            Some(id) => state
+                .artwork(Some(id))
+                .map_or(Self::Loading, |file| Self::Cover(Path::new(file).into())),
+        }
+    }
+}
+
+struct Tint {
+    source: Source,
+    from: Palette,
+    to: Palette,
+    /// Progress of the crossfade when it was last drawn.
+    shown: f32,
+    changes: usize,
+    read: Option<Task<()>>,
+}
+
+impl Tint {
+    fn new(rest: Palette) -> Self {
+        Self {
+            source: Source::Nothing,
+            from: rest,
+            to: rest,
+            shown: 1.,
+            changes: 0,
+            read: None,
+        }
+    }
+
+    fn show(&mut self, next: Palette) {
+        if next == self.to {
+            return;
+        }
+        self.from = self.from.mix(self.to, self.shown);
+        self.to = next;
+        self.shown = 0.;
+        self.changes += 1;
+    }
+
+    fn scheme(&mut self, window: &mut Window, cx: &mut App) -> Scheme {
+        // Every change moves the fade by one, so a skip in the middle of it
+        // continues from the colors on screen.
+        let reached = slow_effects("tint".into(), self.changes as f32, window, cx);
+        self.shown = (reached + 1. - self.changes as f32).clamp(0., 1.);
+        let shade = cx.shade();
+        if self.shown >= 1. {
+            self.to.shaded(shade)
+        } else {
+            let from = self.from.shaded(shade);
+            from.mix(self.to.shaded(shade), self.shown)
+        }
+    }
+}
+
+/// One song giving way to the next. A skip pushes the old one out ahead of
+/// the new one, in the direction of the skip.
+struct Handover {
+    since: Moment,
+    /// Where the new song comes from: 1 for the right, -1 for the left.
+    side: f32,
+    title: String,
+    artist: String,
+    cover: Option<String>,
+    /// Two songs of one album leave the cover alone.
+    same_cover: bool,
+}
+
+impl Handover {
+    fn between(old: &Snapshot, new: &Snapshot, cx: &App) -> Option<Self> {
+        let (before, after) = (old.now_playing(), new.now_playing());
+        if before.map(|song| &song.id) == after.map(|song| &song.id) {
+            return None;
+        }
+        let art = |song: Option<&music_core::Track>| song.and_then(|song| song.cover_art.clone());
+        Some(Self {
+            since: Moment::now(cx),
+            // A new queue always comes from the front.
+            side: if Arc::ptr_eq(&old.queue, &new.queue) && new.current < old.current {
+                -1.
+            } else {
+                1.
+            },
+            title: before.map_or_else(String::new, |song| song.title.clone()),
+            artist: before.map_or_else(String::new, |song| song.artist.clone()),
+            cover: old
+                .artwork(before.and_then(|song| song.cover_art.as_deref()))
+                .map(str::to_owned),
+            same_cover: before.is_some() && art(before) == art(after),
+        })
+    }
+}
+
 pub struct Player {
     client: Arc<Client>,
     state: Arc<Snapshot>,
     speed: Entity<SliderState>,
+    speed_focus: FocusHandle,
     volume: Entity<SliderState>,
     seek: Entity<SliderState>,
     scrub: Scrub,
+    tint: Tint,
+    handover: Option<Handover>,
     position: u32,
     clock: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -252,13 +277,17 @@ impl Player {
             state,
             client,
             speed,
+            speed_focus: cx.focus_handle(),
             volume,
             seek,
             scrub: Scrub::Idle,
+            tint: Tint::new(cx.accent().palette().at_rest()),
+            handover: None,
             position: 0,
             clock: None,
             _subscriptions: vec![s1, s2, s3, visibility, focus],
         };
+        player.follow_cover(cx);
         player.sync_clock(window, cx);
         player
     }
@@ -286,9 +315,45 @@ impl Player {
                 slider.set_value(f32::from(state.volume.percent()), window, cx)
             });
         }
+        if let Some(handover) = Handover::between(&self.state, &state, cx) {
+            self.handover = Some(handover);
+        }
         self.state = state;
+        self.follow_cover(cx);
         self.sync_clock(window, cx);
         cx.notify();
+    }
+
+    /// Without a cover to follow, the player wears the theme color.
+    pub fn follow_accent(&mut self, cx: &mut Context<Self>) {
+        self.tint.source = Source::Loading;
+        self.follow_cover(cx);
+        cx.notify();
+    }
+
+    fn follow_cover(&mut self, cx: &mut Context<Self>) {
+        let source = Source::of(&self.state);
+        if source == self.tint.source {
+            return;
+        }
+        self.tint.source = source.clone();
+        self.tint.read = None;
+        match source {
+            Source::Nothing => self.tint.show(cx.accent().palette().at_rest()),
+            Source::Plain => self.tint.show(cx.accent().palette()),
+            Source::Loading => {}
+            Source::Cover(path) => {
+                let palette = cx.background_spawn(artwork::read_palette(path));
+                self.tint.read = Some(cx.spawn(async move |player, cx| {
+                    let palette = palette.await;
+                    let _ = player.update(cx, |player, cx| {
+                        let palette = palette.unwrap_or_else(|| cx.accent().palette());
+                        player.tint.show(palette);
+                        cx.notify();
+                    });
+                }));
+            }
+        }
     }
 
     fn sync_clock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -344,16 +409,11 @@ impl Player {
         &self,
         id: &'static str,
         label: &'static str,
-        icon: Icon,
+        icon: Symbol,
         action: Transport,
         cx: &Context<Self>,
     ) -> Button {
-        Button::new(id)
-            .ghost()
-            .icon(icon)
-            .rounded(px(30.))
-            .accessibility_label(label)
-            .tooltip(label)
+        Button::icon_only(id, icon, label)
             .disabled(
                 self.state.current.is_none()
                     || (matches!(action, Transport::Next) && !self.state.can_skip_next),
@@ -363,168 +423,132 @@ impl Player {
             )
     }
 
-    fn controls(&self, cx: &Context<Self>) -> Div {
+    /// A standard button group: a pressed button borrows width from its
+    /// neighbors and the group itself stays put.
+    fn controls(&self, s: &Scheme, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let repeat = self.state.repeat;
-        let (title, glyph) = if self.state.playing {
-            ("Pause", "music/pause.svg")
-        } else {
-            ("Play", "music/play.svg")
+        let playing = self.state.playing;
+        let clear = s.primary_container.opacity(0.);
+        let toggle = Colors {
+            container: clear,
+            content: s.on_primary_container,
+            selected_container: s.surface_container,
+            selected_content: s.on_surface,
         };
-        let active = self.state.current.is_some();
-        let play = self
-            .transport(
+        let step = Colors {
+            container: layer(s.primary_container, s.on_primary_container, 0.1),
+            ..toggle
+        };
+        let idle = self.state.current.is_none();
+        let main = if idle {
+            step
+        } else {
+            Colors {
+                container: s.primary,
+                content: s.on_primary,
+                selected_container: s.primary,
+                selected_content: s.on_primary,
+            }
+        };
+        let pressed = window.use_keyed_state("transport", cx, |_, _| None);
+        let widths = group_widths([40., 52., 76., 52., 40.], *pressed.read(cx));
+        let buttons = [
+            self.transport(
+                "shuffle",
+                "Shuffle",
+                Symbol::Shuffle,
+                Transport::Shuffle,
+                cx,
+            )
+            .colors(toggle)
+            .icon_size(20.)
+            .toggled(self.state.shuffled && !idle),
+            self.transport(
+                "previous",
+                "Previous track",
+                Symbol::Previous,
+                Transport::Previous,
+                cx,
+            )
+            .colors(step),
+            self.transport(
                 "play",
-                title,
-                Icon::default().path(glyph),
+                if playing { "Pause" } else { "Play" },
+                if playing { Symbol::Pause } else { Symbol::Play },
                 Transport::Toggle,
                 cx,
             )
-            .custom(
-                ButtonCustomVariant::new(cx)
-                    .foreground(rgb(GROUND).into())
-                    .hover(rgb(0xffffff).into())
-                    .active(rgb(0xdadbe0).into()),
+            .scale(Scale::M)
+            .icon_size(32.)
+            .colors(main)
+            .square(playing),
+            self.transport("next", "Next track", Symbol::Next, Transport::Next, cx)
+                .colors(step),
+            self.transport(
+                "repeat",
+                match repeat {
+                    Repeat::Off => "Repeat",
+                    Repeat::All => "Repeat queue",
+                    Repeat::One => "Repeat one",
+                },
+                if repeat == Repeat::One {
+                    Symbol::RepeatOne
+                } else {
+                    Symbol::Repeat
+                },
+                Transport::Repeat,
+                cx,
             )
-            .with_size(px(32.))
-            .size(px(44.))
-            .bg(rgb(if active { TEXT } else { 0x45454f }))
-            .text_color(rgb(if active { GROUND } else { MUTED }));
-        let prev = self.transport(
-            "previous",
-            "Previous track",
-            Icon::default().path("music/previous.svg"),
-            Transport::Previous,
-            cx,
-        );
-        let next = self.transport(
-            "next",
-            "Next track",
-            Icon::default().path("music/next.svg"),
-            Transport::Next,
-            cx,
-        );
-        let shuffle = self.transport(
-            "shuffle",
-            "Shuffle",
-            Icon::new(Glyph::Shuffle).size(px(18.)),
-            Transport::Shuffle,
-            cx,
-        );
-        let repeat_button = self.transport(
-            "repeat",
-            match repeat {
-                Repeat::Off => "Repeat",
-                Repeat::All => "Repeat queue",
-                Repeat::One => "Repeat one",
-            },
-            Icon::new(if repeat == Repeat::One {
-                Glyph::Repeat1
-            } else {
-                Glyph::Repeat
-            })
-            .size(px(18.)),
-            Transport::Repeat,
+            .colors(toggle)
+            .icon_size(20.)
+            .toggled(repeat != Repeat::Off && !idle),
+        ];
+        row().justify_center().gap_2().children(
+            buttons
+                .into_iter()
+                .zip(widths)
+                .enumerate()
+                .map(|(index, (button, width))| button.width(width).pressed_in(&pressed, index)),
+        )
+    }
+
+    fn levels(
+        &self,
+        s: &Scheme,
+        narrow: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let level = self.state.volume.percent();
+        let (label, icon) = match level {
+            0 => ("Unmute", Symbol::Mute),
+            1..=49 => ("Mute", Symbol::VolumeDown),
+            _ => ("Mute", Symbol::VolumeUp),
+        };
+        let ink = s.on_primary_container;
+        let look = Look {
+            active: s.primary,
+            inactive: layer(s.primary_container, ink, 0.18),
+            focus: ink,
+            track: 12.,
+            handle: 28.,
+            wave: 0.,
+            flowing: false,
+            bubble: Some(Bubble {
+                unit: "%",
+                container: s.inverse_surface,
+                content: s.inverse_on_surface,
+            }),
+        };
+        let speed = speed::speed_button(
+            (&self.client, &self.speed, &self.speed_focus),
+            self.state.speed,
+            narrow,
+            *s,
+            window,
             cx,
         );
         row()
-            .justify_center()
-            .gap_3()
-            .child(
-                selected_mode(shuffle, self.state.shuffled)
-                    .toggled(self.state.shuffled)
-                    .when(!active, |el| el.text_color(rgb(0x666672))),
-            )
-            .child(prev.with_size(px(28.)).size(px(34.)))
-            .child(play)
-            .child(next.with_size(px(28.)).size(px(34.)))
-            .child(
-                selected_mode(repeat_button, repeat != Repeat::Off)
-                    .toggled(repeat != Repeat::Off)
-                    .when(!active, |el| el.text_color(rgb(0x666672))),
-            )
-    }
-
-    fn levels(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let level = self.state.volume.percent();
-        let (label, glyph) = match level {
-            0 => ("Unmute", Glyph::VolumeX),
-            1..=49 => ("Mute", Glyph::Volume1),
-            _ => ("Mute", Glyph::Volume2),
-        };
-        let presets = row()
-            .w_full()
-            .gap(px(3.))
-            .bg(rgb(GROUND))
-            .rounded(px(9.))
-            .p(px(3.))
-            .children(
-                [
-                    (HALF, "HT", "Half Time"),
-                    (NORMAL, "1×", "Normal speed"),
-                    (DOUBLE, "DT", "Double Time"),
-                ]
-                .map(|(rate, label, name)| {
-                    let on = self.state.speed == rate;
-                    selected_mode(
-                        Button::new(label)
-                            .small()
-                            .flex_1()
-                            .rounded(px(6.))
-                            .label(label)
-                            .tooltip(name)
-                            .accessibility_label(name),
-                        on,
-                    )
-                    .aria_selected(on)
-                    .on_click(
-                        cx.listener(move |this, _, _, _| this.client.send(Command::Speed(rate))),
-                    )
-                }),
-            );
-        let speed = row()
-            .w_full()
-            .gap_2()
-            .child(
-                row()
-                    .size(px(24.))
-                    .justify_center()
-                    .child(symbol(Glyph::Gauge, 16.).text_color(rgb(MUTED))),
-            )
-            .child(slider_slot().child(slider(
-                &self.speed,
-                "Playback speed, percent",
-                ACCENT,
-                false,
-                window,
-                cx,
-            )))
-            .child(
-                div()
-                    .w(px(51.))
-                    .text_size(px(13.))
-                    .text_color(rgb(ACCENT))
-                    .text_right()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{:.2}×", self.state.speed as f32 / 100.)),
-            );
-        let volume = row()
-            .w_full()
-            .gap_2()
-            .child(
-                icon_button("mute", label, glyph)
-                    .small()
-                    .on_click(cx.listener(|this, _, _, _| this.client.send(Command::ToggleMute))),
-            )
-            .child(slider_slot().child(slider(
-                &self.volume,
-                "Volume, percent",
-                TEXT,
-                false,
-                window,
-                cx,
-            )))
-            .child(secondary(format!("{level}%")).w(px(51.)).text_right());
-        col()
             .id("playback-levels")
             .when(self.state.playing, |levels| {
                 levels
@@ -539,95 +563,64 @@ impl Player {
                     )
             })
             .w_full()
-            .gap(px(2.))
-            .child(presets)
+            .gap_1()
             .child(speed)
-            .child(volume)
-    }
-}
-
-impl Render for Player {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let width = f32::from(window.viewport_size().width);
-        let narrow = width < 1000.;
-        let layout = PlayerLayout::new(width);
-        let side = layout.side;
-        let track = self.state.now_playing();
-        let info = row()
-            .id(("playing-song", self.state.track_revision))
-            .when_some(track, |info, song| {
-                // Capture the shared track, and only format the full title
-                // on hover. The position clock repaints this row regularly.
-                let song = song.clone();
-                info.tooltip(move |window, cx| {
-                    let label = if song.artist.is_empty() {
-                        song.title.clone()
-                    } else {
-                        format!("{} — {}", song.title, song.artist)
-                    };
-                    Tooltip::new(label).build(window, cx)
-                })
-            })
-            .w(px(side))
-            .flex_shrink_0()
-            .min_w_0()
-            .gap_3()
-            .child(cover(
-                self.state
-                    .artwork(track.and_then(|t| t.cover_art.as_deref())),
-                if narrow { 54. } else { 64. },
-            ))
             .child(
-                col()
-                    .min_w_0()
-                    .flex_1()
-                    .gap_1()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(if narrow { 14. } else { 15. }))
-                            .line_height(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .when(track.is_none(), |el| {
-                                el.text_color(rgb(MUTED)).font_weight(FontWeight::MEDIUM)
-                            })
-                            .child(
-                                track
-                                    .map_or("Nothing playing", |t| t.title.as_str())
-                                    .to_owned(),
-                            ),
-                    )
-                    .when_some(track, |column, t| {
-                        column.child(
-                            secondary(if self.state.show_buffering {
-                                "Buffering…".into()
-                            } else {
-                                t.artist.clone()
-                            })
-                            .truncate(),
-                        )
-                    }),
-            );
+                Button::icon_only("mute", icon, label)
+                    .scale(Scale::Xs)
+                    .colors(on_container(ink))
+                    .on_click(cx.listener(|this, _, _, _| this.client.send(Command::ToggleMute))),
+            )
+            .child(slider_slot().ml_0().child(slider(
+                &self.volume,
+                "Volume, percent",
+                look,
+                None,
+                false,
+                window,
+                cx,
+            )))
+    }
+
+    fn progress(&self, s: &Scheme, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let length = self.state.duration();
         let displayed = match self.scrub {
             Scrub::Preview(ms) => ms,
             _ => self.position,
         };
-        let elapsed = secondary(duration(displayed / 1000))
-            .text_xs()
-            .w(px(CLOCK_WIDTH))
-            .text_right();
-        let total = secondary(duration(length)).text_xs().w(px(CLOCK_WIDTH));
+        // The played part ripples while there is sound, and lies flat while
+        // the song is paused or being moved.
+        let rippling = self.state.playing && !self.scrub.active();
+        let wave = default_spatial("ripple".into(), if rippling { 3. } else { 0. }, window, cx);
+        let clock = |seconds: u32| {
+            div()
+                .w(px(CLOCK_WIDTH))
+                .flex_shrink_0()
+                .type_style(Type::LabelMedium)
+                .tabular()
+                .child(duration(seconds))
+        };
         let release =
             |this: &mut Self, event: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>| {
                 if event.button == MouseButton::Left {
                     this.scrub.release_pointer();
                 }
             };
-        let progress = row()
+        let look = Look {
+            active: s.primary,
+            inactive: layer(s.primary_container, s.on_primary_container, 0.24),
+            focus: s.on_primary_container,
+            track: 4.,
+            handle: 24.,
+            wave: wave.max(0.001),
+            // Nobody is looking at it behind another window.
+            flowing: wave > 0.05 && window.is_window_active() && window.is_visible(),
+            bubble: None,
+        };
+        row()
             .w_full()
-            .gap_3()
-            .child(elapsed)
+            .gap_2()
+            .child(clock(displayed / 1000).text_right())
             .child(
                 slider_slot()
                     .capture_any_mouse_down(cx.listener(
@@ -642,39 +635,166 @@ impl Render for Player {
                     .child(slider(
                         &self.seek,
                         "Playback position, seconds",
-                        ACCENT,
+                        look,
+                        None,
                         length == 0,
                         window,
                         cx,
                     )),
             )
-            .child(total);
+            .child(clock(length))
+    }
+
+    fn song(&self, layout: &PlayerLayout, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let track = self.state.now_playing();
+        let side = if layout.narrow { 64. } else { 80. };
+        let handover = self
+            .handover
+            .as_ref()
+            .filter(|handover| handover.since.running(cx));
+        let since = handover.map_or_else(Moment::default, |handover| handover.since);
+        let from = handover.map_or(0., |handover| handover.side);
+        // The words of the last song are gone before the next ones are legible.
+        let leaving = (since.fade(0., cx) * 1.8).min(1.);
+        let words = |title: String, artist: String| {
+            (
+                div()
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .type_style(Type::TitleMedium)
+                    .child(title),
+                div().truncate().child(artist),
+            )
+        };
+        let line = |line: Div, delay: f32| {
+            let left = 1. - since.travel(delay, DEFAULT, cx);
+            let shown = since.fade(delay, cx);
+            // With nothing sliding, the two would lie on top of each other.
+            let shown = if cx.reduce_motion() {
+                (shown * 2.25 - 1.25).max(0.)
+            } else {
+                shown
+            };
+            line.relative().left(px(36. * from * left)).opacity(shown)
+        };
+        let (title, artist) = match track {
+            Some(song) => words(
+                song.title.clone(),
+                if self.state.show_buffering {
+                    "Buffering…".into()
+                } else {
+                    song.artist.clone()
+                },
+            ),
+            None => words("Nothing playing".into(), "Pick an album to start".into()),
+        };
+        let place = |file: Option<&str>, scale: f32, shift: f32| {
+            let width = side * scale;
+            cover(file, width, 16. * scale, cx)
+                .absolute()
+                .top(px((side - width) / 2.))
+                .left(px((side - width) / 2. + shift))
+        };
+        let sleeve = div().relative().size(px(side)).flex_shrink_0();
+        let file = self
+            .state
+            .artwork(track.and_then(|song| song.cover_art.as_deref()));
+        let sleeve = match handover.filter(|handover| !handover.same_cover) {
+            Some(old) => {
+                let gone = since.fade(0., cx);
+                let left = if cx.reduce_motion() { 0. } else { gone };
+                let grown = since.travel(0., DEFAULT, cx);
+                sleeve
+                    .when(gone < 1. && !old.title.is_empty(), |el| {
+                        el.child(
+                            place(old.cover.as_deref(), 1. - 0.3 * left, -20. * from * left)
+                                .opacity(1. - gone),
+                        )
+                    })
+                    .child(place(file, 0.6 + 0.4 * grown, 20. * from * (1. - grown)).opacity(gone))
+            }
+            None => sleeve.child(place(file, 1., 0.)),
+        };
+        row()
+            .id(("playing-song", self.state.track_revision))
+            .when_some(track, |info, song| {
+                // Capture the shared track, and only format the full title
+                // on hover. The position clock repaints this row regularly.
+                let song = song.clone();
+                info.tooltip(move |window, cx| {
+                    let label = if song.artist.is_empty() {
+                        song.title.clone()
+                    } else {
+                        format!("{} — {}", song.title, song.artist)
+                    };
+                    tip(label)(window, cx)
+                })
+            })
+            .w(px(layout.side))
+            .flex_shrink_0()
+            .min_w_0()
+            .gap(px(if layout.narrow { 12. } else { 16. }))
+            .when(track.is_some(), |el| el.child(sleeve))
+            .child(
+                div()
+                    .relative()
+                    .min_w_0()
+                    .flex_1()
+                    .when_some(handover.filter(|_| leaving < 1.), |el, old| {
+                        let (title, artist) = words(old.title.clone(), old.artist.clone());
+                        let left = if cx.reduce_motion() { 0. } else { leaving };
+                        el.child(
+                            col()
+                                .absolute()
+                                .inset_0()
+                                .justify_center()
+                                .left(px(-24. * from * left))
+                                .opacity(1. - leaving)
+                                .child(title.flex_shrink_0())
+                                .child(artist.flex_shrink_0()),
+                        )
+                    })
+                    .child(col().child(line(title, 0.05)).child(line(artist, 0.09))),
+            )
+    }
+}
+
+impl Render for Player {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let layout = PlayerLayout::new(window.viewport_size().width.into());
+        let s = self.tint.scheme(window, cx);
+        if let Some(handover) = &self.handover {
+            if handover.since.running(cx) {
+                window.request_animation_frame();
+            } else {
+                self.handover = None;
+            }
+        }
+        let song = self.song(&layout, cx);
         row()
             .w_full()
-            .flex_shrink_0()
-            .h(px(108.))
-            .bg(rgb(PANEL))
-            .border_t_1()
-            .border_color(rgb(LINE))
+            .h(px(PLAYER_HEIGHT))
+            .rounded(px(28.))
+            .bg(s.primary_container)
+            .text_color(s.on_primary_container)
             .gap(px(layout.gap))
             .px(px(layout.padding))
-            .child(info)
+            .child(song)
             .child(
                 row().min_w_0().flex_1().justify_center().child(
                     col()
-                        .w_full()
-                        .max_w(px(700.))
-                        .gap(px(7.))
-                        .child(self.controls(cx))
-                        .child(progress),
+                        .w(px(layout.center))
+                        .gap(px(4.))
+                        .child(self.controls(&s, window, cx))
+                        .child(self.progress(&s, window, cx)),
                 ),
             )
-            .child(
-                div()
-                    .w(px(side))
-                    .flex_shrink_0()
-                    .child(self.levels(window, cx)),
-            )
+            .child(div().w(px(layout.side)).flex_shrink_0().child(self.levels(
+                &s,
+                layout.narrow,
+                window,
+                cx,
+            )))
     }
 }
 
@@ -727,8 +847,8 @@ mod tests {
         let delay = |seconds, speed| tick_interval(width, seconds, speed, true).as_millis();
         assert_eq!(delay(20, 200), 80);
         assert_eq!(delay(181, 50), 250);
-        assert_eq!(delay(181, 100), 193);
-        assert_eq!(delay(181, 200), 96);
+        assert_eq!(delay(181, 100), 211);
+        assert_eq!(delay(181, 200), 105);
         assert_eq!(delay(0, 100), 250);
         assert_eq!(tick_interval(width, 20, 150, false).as_millis(), 500);
     }

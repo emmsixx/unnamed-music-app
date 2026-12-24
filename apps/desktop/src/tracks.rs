@@ -1,7 +1,6 @@
 use super::*;
 use gpui_base::ElementExt;
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::tooltip::Tooltip;
 use music_core::{ArtworkRequest, Track};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Weak};
 
@@ -21,10 +20,13 @@ pub(super) struct ListPositions {
     pub chooser: UniformListScrollHandle,
     pub playlist: UniformListScrollHandle,
     pub queue: UniformListScrollHandle,
+    pub artists: ScrollHandle,
     pub suggestions: gpui_base::VirtualListScrollHandle,
     pub requests: gpui_base::VirtualListScrollHandle,
     pub catalog: discovery::CatalogSizes,
     pub diagnostics: UniformListScrollHandle,
+    /// Settings or sign-in, whichever is open.
+    pub form: ScrollHandle,
 }
 
 impl Default for ListPositions {
@@ -35,10 +37,12 @@ impl Default for ListPositions {
             chooser: UniformListScrollHandle::new(),
             playlist: UniformListScrollHandle::new(),
             queue: UniformListScrollHandle::new(),
+            artists: ScrollHandle::new(),
             suggestions: gpui_base::VirtualListScrollHandle::new(),
             requests: gpui_base::VirtualListScrollHandle::new(),
             catalog: discovery::CatalogSizes::default(),
             diagnostics: UniformListScrollHandle::new(),
+            form: ScrollHandle::new(),
         }
     }
 }
@@ -132,18 +136,20 @@ impl<T: 'static> RowArt<T> {
         rows: &Arc<[T]>,
         index: usize,
         art: Option<&str>,
-        width: f32,
+        (width, radius): (f32, f32),
+        cx: &App,
     ) -> Div {
         let file = shell.state.artwork(art);
-        cover(file, width).when(
+        cover(file, width, radius, cx).when(
             file.is_none() && art.is_some_and(|id| !id.is_empty()),
             |tile| {
                 let client = shell.client.clone();
                 let requested = self.requested.clone();
+                let flights = shell.flights.clone();
                 let request = self.request;
                 let rows = rows.clone();
                 tile.on_prepaint(move |bounds, window, _| {
-                    if bounds.intersects(&window.content_mask().bounds) {
+                    if !flights.behind() && bounds.intersects(&window.content_mask().bounds) {
                         requested
                             .borrow_mut()
                             .visible(&rows, index, || request(&client, &rows, index));
@@ -163,19 +169,35 @@ impl Shell {
             .filter(|info| source == TrackSource::Playlist && !info.readonly)
     }
 
-    fn track_cover(&self, tracks: &Arc<[Track]>, index: usize, current: bool) -> Div {
+    fn track_cover(&self, tracks: &Arc<[Track]>, index: usize, current: bool, cx: &App) -> Div {
+        const SIDE: f32 = 44.;
+        const RADIUS: f32 = 8.;
+        let s = cx.scheme();
+        let still = cx.reduce_motion();
         self.row_art
-            .tile(self, tracks, index, tracks[index].cover_art.as_deref(), 42.)
-            .when(current, |tile| {
-                tile.child(
-                    row()
-                        .absolute()
-                        .inset_0()
-                        .justify_center()
-                        .bg(rgba(0x101014b5))
-                        .child(symbol(Glyph::AudioLines, 22.).text_color(rgb(ACCENT))),
-                )
-            })
+            .tile(
+                self,
+                tracks,
+                index,
+                tracks[index].cover_art.as_deref(),
+                (SIDE, RADIUS),
+                cx,
+            )
+            .child(fading(("on-air", index), current, move |shown| {
+                row()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(RADIUS))
+                    .justify_center()
+                    .bg(s.primary.opacity(0.86 * shown))
+                    .when(shown > 0., |el| {
+                        el.child(
+                            Symbol::Equalizer
+                                .scaled(24., if still { 1. } else { shown })
+                                .text_color(s.on_primary),
+                        )
+                    })
+            }))
     }
 
     pub(super) fn scrolling_rows<R: IntoElement>(
@@ -185,18 +207,30 @@ impl Shell {
         cx: &Context<Self>,
         render_row: impl Fn(&Self, usize, &Context<Self>) -> R + 'static,
     ) -> Div {
+        // Rows end at the page margin and the scrollbar takes the margin. One
+        // blank row lifts the end of the list clear of the pane's corners.
+        // GPUI stops drawing rows above a uniform list's bottom padding.
         div()
-            .w_full()
             .flex_1()
             .min_h_0()
+            .mr(px(-SCROLL_GUTTER))
+            .pr(px(SCROLL_GUTTER))
             .overflow_hidden()
             .relative()
+            .child(glide(scroll))
             .child(
                 uniform_list(
                     id,
-                    count,
+                    count + 1,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                        range.map(|i| render_row(this, i, cx)).collect()
+                        let first = range.start;
+                        range
+                            .map(|i| {
+                                let row = (i < count).then(|| render_row(this, i, cx));
+                                let slot = div().w_full().children(row);
+                                arrive(slot, this.rows_in(), i - first, cx)
+                            })
+                            .collect()
                     }),
                 )
                 .size_full()
@@ -233,10 +267,9 @@ impl Shell {
     ) -> Div {
         let (tracks, scroll, id) = self.track_list(source);
         let tracks = tracks.clone();
-        let empty = tracks.is_empty();
         let more = source == TrackSource::Library && self.state.more_songs;
         let count = tracks.len() + usize::from(more);
-        let rows = Self::scrolling_rows(id, count, scroll, cx, move |this, i, cx| {
+        Self::scrolling_rows(id, count, scroll, cx, move |this, i, cx| {
             if i == tracks.len() {
                 return row()
                     .w_full()
@@ -244,39 +277,7 @@ impl Shell {
                     .child(this.more_results(true, cx));
             }
             this.track_row(i, &tracks, source, layout, cx)
-        });
-        let Some(width) = layout
-            .album_column()
-            .filter(|_| !empty && source != TrackSource::Album)
-        else {
-            return rows;
-        };
-        // Match the play target's insets, leaving one slot per action.
-        let buttons = 1
-            + usize::from(source != TrackSource::Queue)
-            + usize::from(self.editable_playlist(source).is_some());
-        let labels = row()
-            .w_full()
-            .flex_shrink_0()
-            .pl_2()
-            .pr(px(14. + 12. + (SONG_ACTION + 4.) * buttons as f32))
-            .gap_3()
-            .pb_2()
-            .border_b_1()
-            .border_color(rgb(LINE))
-            .when(source != TrackSource::Library, |el| {
-                el.child(secondary("#").text_center().w(px(SONG_NUMBER)))
-            })
-            .child(secondary("Song").flex_1())
-            .child(secondary("Album").w(px(width)))
-            .child(secondary("Time").text_right().w(px(SONG_TIME)));
-        col()
-            .w_full()
-            .flex_1()
-            .min_h_0()
-            .gap_1()
-            .child(labels)
-            .child(rows)
+        })
     }
 
     fn track_row(
@@ -287,6 +288,7 @@ impl Shell {
         layout: Layout,
         cx: &Context<Self>,
     ) -> Div {
+        let s = cx.scheme();
         let t = &tracks[i];
         let current = match source {
             TrackSource::Queue => self.state.current == Some(i),
@@ -303,7 +305,8 @@ impl Shell {
                 .detail
                 .as_ref()
                 .is_some_and(|a| a.artist != t.artist);
-        let album_column = layout.album_column().filter(|_| !album);
+        let beside_cover = source == TrackSource::Playlist && layout.two_pane();
+        let album_column = layout.album_column(beside_cover).filter(|_| !album);
         let multi = album && self.state.multiple_discs;
         let number = if album {
             t.track.filter(|n| *n > 0).map_or(i + 1, |n| n as usize)
@@ -322,22 +325,39 @@ impl Shell {
         } else {
             format!("{} — {}", t.title, t.artist)
         };
+        let ink = item_color(&s, current).1;
+        let (first, last) = (i == 0, i + 1 == tracks.len());
+        let corners = segment(first, last, f32::from(current));
+        let quiet = if current { ink } else { s.on_surface_variant };
+        let still = cx.reduce_motion();
         let collection = keyboard::Collection::Tracks(source);
+        // Numbers in a long queue need more room than an album's.
+        let number_width = if multi {
+            44.
+        } else if tracks.len() > 999 && !album {
+            40.
+        } else {
+            28.
+        };
         let play_target = self
             .list_target(row().id(("track", i)), collection, i)
             .role(Role::Button)
             .aria_label(format!("Play {label}"))
-            .border_1()
-            .border_color(rgba(0x00000000))
-            .focus_visible(|el| el.border_color(rgb(ACCENT)))
+            .border_3()
+            .border_color(s.secondary.opacity(0.))
+            .focus_visible(|el| el.border_color(s.secondary))
+            .rounded(px(14.))
             .flex_1()
             .min_w_0()
             .h_full()
             .gap_3()
-            .pl(px(7.))
-            .pr(px(11.))
+            .pl(px(if source == TrackSource::Library {
+                7.
+            } else {
+                9.
+            }))
+            .pr_2()
             .cursor_pointer()
-            .rounded(px(8.))
             .on_click(cx.listener(move |this, _, _, _| {
                 this.client.send(match source {
                     TrackSource::Queue => Command::PlayQueue(play.clone()),
@@ -348,95 +368,108 @@ impl Shell {
             .when(source != TrackSource::Library, |item| {
                 item.child(
                     row()
-                        .w(px(if multi {
-                            52.
-                        } else if album || album_column.is_none() {
-                            32.
-                        } else {
-                            SONG_NUMBER
-                        }))
+                        .w(px(number_width))
                         .flex_shrink_0()
                         .justify_center()
-                        .when(album && current, |el| {
-                            el.child(symbol(Glyph::AudioLines, 18.).text_color(rgb(ACCENT)))
-                        })
-                        .when(!(album && current), |el| {
-                            el.child(secondary(if multi {
-                                format!("{disc}–{number:02}")
-                            } else {
-                                number.to_string()
-                            }))
-                        }),
+                        .text_color(quiet)
+                        .tabular()
+                        .child(fading("number", album && current, move |shown| {
+                            // The number gives way to the song that is on.
+                            row()
+                                .relative()
+                                .w_full()
+                                .h(px(24.))
+                                .justify_center()
+                                .when(shown < 1., |el| {
+                                    el.child(div().opacity(1. - shown).child(if multi {
+                                        format!("{disc}–{number:02}")
+                                    } else {
+                                        number.to_string()
+                                    }))
+                                })
+                                .when(shown > 0., |el| {
+                                    el.child(
+                                        row().absolute().inset_0().justify_center().child(
+                                            Symbol::Equalizer
+                                                .scaled(24., if still { 1. } else { shown })
+                                                .text_color(ink.opacity(shown)),
+                                        ),
+                                    )
+                                })
+                        })),
                 )
             })
             .when(!album, |item| {
-                item.child(self.track_cover(tracks, i, current))
+                item.child(self.track_cover(tracks, i, current, cx))
             })
             .child(
                 col()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(2.))
                     .child(
                         div()
                             .id("track-title")
+                            .type_style(Type::BodyLarge)
+                            .when(current, |el| el.font_weight(FontWeight::MEDIUM))
                             .truncate()
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(label.clone()).build(window, cx)
-                            })
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .when(current, |el| el.text_color(rgb(ACCENT)))
+                            .tooltip(tip(label))
                             .child(t.title.clone()),
                     )
-                    .when(show_artist, |col| col.child(secondary(subtitle).truncate())),
+                    .when(show_artist, |col| {
+                        col.child(div().text_color(quiet).truncate().child(subtitle))
+                    }),
             )
             .when_some(album_column, |item, width| {
                 item.child(
-                    secondary(t.album.clone())
+                    div()
                         .w(px(width))
                         .flex_shrink_0()
-                        .truncate(),
+                        .text_color(quiet)
+                        .truncate()
+                        .child(t.album.clone()),
                 )
             })
             .child(
-                secondary(duration(t.duration))
+                div()
                     .flex_shrink_0()
                     .w(px(SONG_TIME))
-                    .text_right(),
+                    .text_right()
+                    .text_color(quiet)
+                    .tabular()
+                    .child(duration(t.duration)),
             );
 
         let list = tracks.clone();
+        let action = |button: Button| button.icon_size(20.).colors(on_container(quiet));
         // Listen on the row so list navigation also works from its buttons.
-        self.list_keys(row(), collection, i, cx)
-            .w_full()
-            .h(px(if album { 50. } else { SONG_HEIGHT }))
-            .pr(px(14.))
-            .flex_shrink_0()
-            .rounded(px(9.))
-            .gap_1()
-            .when(current, |item| item.bg(rgb(TINT)))
-            .hover(move |item| item.bg(rgb(if current { TINT_HOVER } else { HOVER })))
+        let item = self
+            .list_keys(row().id(("song", i)), collection, i, cx)
+            .relative()
+            .size_full()
+            .pr_2()
+            .text_color(ink)
+            .child(state_layer(ink, corners))
             .child(play_target)
             .when(source != TrackSource::Queue, |item| {
                 let enqueue = TrackRow::new(tracks, i);
                 item.child(
-                    icon_button(("enqueue", i), "Add to queue", Glyph::ListPlus)
-                        .size(px(SONG_ACTION))
-                        .accessibility_label(format!("Add {} to queue", t.title))
-                        .text_color(rgb(MUTED))
-                        .on_click(cx.listener(move |this, _, _, _| {
-                            this.client.send(Command::Enqueue(enqueue.clone()))
-                        })),
+                    action(Button::icon_only(
+                        ("enqueue", i),
+                        Symbol::PlaylistAdd,
+                        "Add to queue",
+                    ))
+                    .accessibility_label(format!("Add {} to queue", t.title))
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        this.client.send(Command::Enqueue(enqueue.clone()))
+                    })),
                 )
             })
             .child(
-                icon_button(
+                action(Button::icon_only(
                     ("add-to-playlist", i),
+                    Symbol::BookmarkAdd,
                     "Add to playlist",
-                    Glyph::BookmarkPlus,
-                )
-                .size(px(SONG_ACTION))
-                .text_color(rgb(MUTED))
+                ))
                 .accessibility_label(format!("Add {} to playlist", t.title))
                 .disabled(self.state.playlists.saving)
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -456,23 +489,38 @@ impl Shell {
                 })),
             )
             .when_some(self.editable_playlist(source), |item, info| {
-                item.child(self.remove_button(i, t, info, cx).size(px(SONG_ACTION)))
-            })
+                item.child(action(self.remove_button(i, t, info, cx)))
+            });
+        let item = fading(("playing", i), current, move |shown| {
+            let rest = item_color(&s, false).0;
+            let playing = item_color(&s, true).0;
+            rounded(item, segment(first, last, shown)).bg(mix(rest, playing, shown))
+        });
+        div()
+            .w_full()
+            .h(px(if album {
+                ALBUM_SONG_HEIGHT
+            } else {
+                SONG_HEIGHT
+            }))
+            .pb(px(SEGMENT_GAP))
+            .child(item)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, RequestedRows, Track, row_visible};
+    use super::{Arc, RequestedRows, SONG_HEIGHT, Track, row_visible};
 
     #[test]
     fn queue_follows_only_when_the_playing_row_is_visible() {
-        assert!(!row_visible(9, 620., 248.));
-        assert!(row_visible(10, 620., 248.));
-        assert!(row_visible(13, 620., 248.));
-        assert!(!row_visible(14, 620., 248.));
-        assert!(row_visible(14, 620.5, 248.));
-        assert!(!row_visible(4099, 620.5, 248.));
+        let (top, height) = (10. * SONG_HEIGHT, 4. * SONG_HEIGHT);
+        assert!(!row_visible(9, top, height));
+        assert!(row_visible(10, top, height));
+        assert!(row_visible(13, top, height));
+        assert!(!row_visible(14, top, height));
+        assert!(row_visible(14, top + 0.5, height));
+        assert!(!row_visible(4099, top + 0.5, height));
     }
 
     #[test]

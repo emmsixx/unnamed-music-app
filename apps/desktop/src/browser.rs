@@ -2,144 +2,221 @@ use super::*;
 use gpui_component::scroll::ScrollableElement;
 use tracks::TrackSource;
 
-impl Shell {
-    fn nav(
-        &self,
-        page: Page,
-        name: &'static str,
-        glyph: Glyph,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let selected = self.page == page;
-        row()
-            .id(name)
-            .focusable()
-            .tab_stop(true)
-            .role(Role::Button)
-            .aria_label(name)
-            .aria_selected(selected)
-            .border_1()
-            .border_color(rgba(0x00000000))
-            .focus_visible(|el| el.border_color(rgb(ACCENT)))
-            .rounded(px(9.))
-            .gap_3()
-            .h(px(41.))
-            .px_3()
-            .cursor_pointer()
-            .text_color(rgb(0xcdcdd5))
-            .when(selected, |el| {
-                el.bg(rgb(TINT))
-                    .text_color(rgb(ACCENT))
-                    .font_weight(FontWeight::SEMIBOLD)
-            })
-            .when(!selected, |el| {
-                el.hover(|item| item.bg(rgb(HOVER)).text_color(rgb(TEXT)))
-            })
-            .child(symbol(glyph, 18.).text_color(rgb(if selected { ACCENT } else { MUTED })))
-            .child(name)
-            .when(page == Page::Queue && !self.state.queue.is_empty(), |el| {
-                el.child(div().flex_1())
-                    .child(secondary(self.state.queue.len().to_string()).text_xs())
-            })
-            .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)))
-    }
+const DESTINATIONS: [(Page, &str, (Symbol, Symbol)); 7] = [
+    (
+        Page::Library,
+        "Library",
+        (Symbol::Library, Symbol::LibraryFill),
+    ),
+    (
+        Page::Playlists,
+        "Playlists",
+        (Symbol::Playlists, Symbol::PlaylistsFill),
+    ),
+    (Page::Queue, "Queue", (Symbol::Queue, Symbol::QueueFill)),
+    (
+        Page::Discover,
+        "Discover",
+        (Symbol::Discover, Symbol::DiscoverFill),
+    ),
+    (
+        Page::Requests,
+        "Requests",
+        (Symbol::Download, Symbol::DownloadFill),
+    ),
+    (
+        Page::Settings,
+        "Settings",
+        (Symbol::Settings, Symbol::SettingsFill),
+    ),
+    (
+        Page::Diagnostics,
+        "Diagnostics",
+        (Symbol::Diagnostics, Symbol::DiagnosticsFill),
+    ),
+];
 
-    fn sidebar(&self, layout: Layout, cx: &Context<Self>) -> Div {
+impl Shell {
+    /// `open` is how far the rail has got between its two forms.
+    fn rail(&self, layout: Layout, open: f32, cx: &Context<Self>) -> Div {
+        let expanded = layout.expanded;
+        // Seven destinations fit the smallest window without scrolling.
+        let item = if layout.height >= 580. { 64. } else { 56. };
+        let menu = Button::icon_only(
+            "rail-menu",
+            if expanded {
+                Symbol::MenuOpen
+            } else {
+                Symbol::Menu
+            },
+            if expanded {
+                "Collapse menu"
+            } else {
+                "Expand menu"
+            },
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.rail_expanded = Some(!expanded);
+            cx.notify();
+        }));
+        let queued = self.state.queue.len();
+        let away = 1. - self.signed_in.travel(0., DEFAULT, cx);
         col()
+            .relative()
+            .left(px(-layout.rail * away))
             .w(px(layout.rail))
             .flex_shrink_0()
             .h_full()
-            .px_3()
-            .pt(px(26.))
-            .pb_5()
-            .gap(px(3.))
-            .bg(rgb(RAIL))
+            .pt(px(EDGE + 8.))
             .child(
                 row()
-                    .pl(px(if layout.compact { 4. } else { 10. }))
-                    .mb_6()
-                    .child(brand()),
+                    .flex_shrink_0()
+                    .h(px(40.))
+                    .mb_3()
+                    .pl(px(lerp((COLLAPSED - 40.) / 2., 20., open)))
+                    .child(menu),
             )
-            .child(self.nav(Page::Library, "Library", Glyph::Library, cx))
-            .child(self.nav(Page::Playlists, "Playlists", Glyph::ListMusic, cx))
-            .child(self.nav(Page::Queue, "Queue", Glyph::ListOrdered, cx))
-            .child(div().h(px(1.)).mx_3().my_3().bg(rgb(LINE)))
-            .child(self.nav(Page::Discover, "Discover", Glyph::Compass, cx))
-            .child(self.nav(Page::Requests, "Requests", Glyph::CloudDownload, cx))
-            .child(div().flex_1())
-            .when(self.show_saved, |rail| {
-                rail.child(
-                    row()
-                        .px_3()
-                        .h(px(38.))
-                        .gap_2()
-                        .child(symbol(Glyph::Check, 16.).text_color(rgb(ACCENT)))
-                        .child(secondary("Playlist saved")),
-                )
-            })
-            .child(self.nav(Page::Settings, "Settings", Glyph::Settings, cx))
-            .child(self.nav(Page::Diagnostics, "Diagnostics", Glyph::FileText, cx))
+            .child(
+                col()
+                    .gap(px((4. * (1. - open)).max(0.)))
+                    .children(DESTINATIONS.map(|(page, name, icon)| {
+                        RailItem::new(
+                            name,
+                            icon,
+                            self.page == page,
+                            cx.listener(move |this, _, _, cx| this.navigate(page, cx)),
+                        )
+                        .open(open)
+                        .height(item)
+                        .count(if page == Page::Queue {
+                            queued
+                        } else {
+                            0
+                        })
+                    })),
+            )
     }
 
-    pub(super) fn search_bar(&self, page: Page, cx: &Context<Self>) -> Div {
-        let field = if page == Page::Library {
-            &self.query
-        } else {
-            &self.discovery
+    fn page(
+        &mut self,
+        page: Page,
+        layout: Layout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let content = match page {
+            Page::Library => self.library(layout, window, cx),
+            Page::Playlists => self.playlist_index(layout, window, cx),
+            Page::Queue => self.queue(layout, cx),
+            Page::Discover => self.discover(layout, window, cx),
+            Page::Requests => self.requests(cx),
+            Page::Settings => self.settings_page(window, cx),
+            Page::Diagnostics => self.diagnostics(layout, window, cx),
         };
-        let submit = icon_button("search-submit", "Search", Glyph::Search)
-            .small()
-            .text_color(rgb(MUTED))
-            .on_click(cx.listener(move |this, _, _, cx| this.search(page, cx)));
-        div().w(px(378.)).min_w(px(270.)).child(
-            Input::new(field)
-                .aria_label(if page == Page::Library {
-                    "Search library"
-                } else {
-                    "Search for an album or artist"
-                })
-                .prefix(submit)
-                .cleanable(true)
-                .min_h(px(38.))
-                .rounded(px(12.))
-                .bg(rgb(HOVER))
-                .border_color(rgb(LINE)),
+        content.size_full()
+    }
+
+    fn settings_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        // The colors on this page have hover circles that reach outside it.
+        let gutter = px(SCROLL_GUTTER);
+        let content = self.settings(window, cx).pb(px(MARGIN));
+        col().child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .mx(-gutter)
+                .child(glide(&self.scroll.form))
+                .child(
+                    div()
+                        .id("settings-page")
+                        .size_full()
+                        .px(gutter)
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll.form)
+                        .child(content),
+                )
+                .vertical_scrollbar(&self.scroll.form),
         )
     }
 
+    fn arriving(&self, content: Div, cx: &App) -> Div {
+        // With nothing to wait for, the page is quick to fill the pane.
+        let delay = if self.leaving.is_some() {
+            FADE_THROUGH
+        } else {
+            -0.05
+        };
+        enter(
+            content,
+            (self.page_in, delay),
+            self.travel,
+            self.carried,
+            cx,
+        )
+    }
+
+    pub(super) fn search_bar(&self, page: Page, window: &Window, cx: &Context<Self>) -> Div {
+        let (field, label) = if page == Page::Library {
+            (&self.query, "Search library")
+        } else {
+            (&self.discovery, "Search for an album or artist")
+        };
+        let submit = Button::icon_only("search-submit", Symbol::Search, "Search")
+            .on_click(cx.listener(move |this, _, _, cx| this.search(page, cx)));
+        search_field(field, label, submit, window, cx)
+            .ml_auto()
+            .flex_1()
+            .min_w(px(220.))
+            .max_w(px(400.))
+    }
+
+    /// The first line of every page.
     pub(super) fn heading(title: impl Into<SharedString>) -> Div {
         div()
-            .text_size(px(27.))
-            .line_height(px(36.))
-            .font_weight(FontWeight::BOLD)
+            .type_style(Type::HeadlineMedium)
+            .flex_shrink_0()
+            .whitespace_nowrap()
             .child(title.into())
+    }
+
+    pub(super) fn page_bar() -> Div {
+        row().w_full().flex_shrink_0().min_h(px(56.)).gap_2()
     }
 
     fn queue(&self, layout: Layout, cx: &Context<Self>) -> Div {
         let count = self.state.queue.len();
-        let header = row()
+        let header = Self::page_bar()
             .gap_3()
             .child(Self::heading("Queue"))
             .when(count > 0, |el| {
-                el.child(secondary(if count == 1 {
-                    "1 song".to_string()
-                } else {
-                    format!("{count} songs")
-                }))
+                el.child(
+                    supporting(
+                        if count == 1 {
+                            "1 song".to_string()
+                        } else {
+                            format!("{count} songs")
+                        },
+                        cx,
+                    )
+                    .pt_1(),
+                )
             });
-        let body = col().gap_4().child(header);
+        let body = col().w_full().gap_4().child(header);
         if count == 0 {
             body.child(
-                empty_message(
-                    Glyph::ListMusic,
+                empty(
+                    Symbol::Queue,
                     "Your queue is empty",
                     "Play an album or add a song from your library.",
+                    cx,
                 )
                 .child(
-                    Button::new("browse-library")
-                        .mt_3()
-                        .label("Browse library")
-                        .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Library, cx))),
+                    div().mt_4().child(
+                        Button::new("browse-library", Emphasis::Tonal, "Browse library").on_click(
+                            cx.listener(|this, _, _, cx| this.navigate(Page::Library, cx)),
+                        ),
+                    ),
                 ),
             )
         } else {
@@ -148,8 +225,7 @@ impl Shell {
     }
 
     pub(super) fn sign_out_button(&self, cx: &Context<Self>) -> Button {
-        Button::new("sign-out")
-            .label("Sign out")
+        Button::new("sign-out", Emphasis::Outlined, "Sign out")
             .disabled(self.state.connecting)
             .on_click(cx.listener(|this, _, window, cx| {
                 let client = this.client.clone();
@@ -158,52 +234,73 @@ impl Shell {
                 } else {
                     "Saved Navidrome and Lidarr credentials will be removed from this device."
                 };
-                window.open_alert_dialog(cx, move |dialog, _, _| {
-                    let client = client.clone();
-                    dialog
-                        .confirm()
-                        .title("Sign out of Navidrome?")
-                        .description(detail)
-                        .ok_text("Sign out")
-                        .ok_variant(gpui_component::button::ButtonVariant::Danger)
-                        .on_ok(move |_, _, _| {
-                            client.send(Command::SignOut);
-                            true
-                        })
-                });
+                confirm(
+                    Confirm {
+                        title: "Sign out of Navidrome?".into(),
+                        detail: detail.into(),
+                        action: "Sign out",
+                    },
+                    move |_, _| client.send(Command::SignOut),
+                    window,
+                    cx,
+                );
             }))
     }
 
-    fn settings(&self, cx: &Context<Self>) -> Div {
-        let service = |icon, title: &'static str, detail: &'static str| {
+    fn settings(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let choose = cx.listener(|this, accent: &Accent, _, cx| this.choose_accent(*accent, cx));
+        let colors = swatches(
+            "Theme color",
+            cx.accent(),
+            move |accent, window, cx| choose(&accent, window, cx),
+            window,
+            cx,
+        );
+        let s = cx.scheme();
+        let segment = |first, last| {
+            let el = col().w_full().p_4().bg(s.surface_container);
+            rounded(el, material::segment(first, last, 0.))
+        };
+        let service = |icon: Symbol, title: &'static str, detail: &'static str| {
             row()
                 .w_full()
-                .gap_3()
-                .child(symbol(icon, 22.).text_color(rgb(ACCENT)))
+                .gap_4()
+                .child(
+                    row()
+                        .size(px(48.))
+                        .flex_shrink_0()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(s.secondary_container)
+                        .child(icon.el(24.).text_color(s.on_secondary_container)),
+                )
                 .child(
                     col()
                         .flex_1()
                         .min_w_0()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_xl()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
-                        .child(secondary(detail).whitespace_normal()),
+                        .child(div().type_style(Type::TitleMedium).child(title))
+                        .child(supporting(detail, cx)),
                 )
         };
-        let account = service(Glyph::Library, "Navidrome", "Connected to your library")
-            .child(self.sign_out_button(cx));
+        let theme = service(
+            Symbol::Palette,
+            "Theme color",
+            "The player follows the cover that is playing.",
+        );
+        let account = service(
+            Symbol::LibraryFill,
+            "Navidrome",
+            "Connected to your library",
+        )
+        .child(self.sign_out_button(cx));
         let connected = self.state.lidarr_connected;
         let saved = self.state.can_retry_lidarr;
         let pending = self.state.lidarr_connecting;
         let lidarr = service(
-            Glyph::CloudDownload,
+            Symbol::DownloadFill,
             "Lidarr",
             if connected {
-                "Connected for album requests"
+                "Connected for album requests. New artists use the root folder’s default profiles."
             } else if pending {
                 "Connecting to Lidarr…"
             } else if saved {
@@ -214,86 +311,142 @@ impl Shell {
         )
         .when(saved, |el| {
             el.child(
-                Button::new("retry-lidarr")
-                    .icon(Icon::new(Glyph::RefreshCw).text_color(rgb(ACCENT)))
-                    .label("Retry")
+                Button::new("retry-lidarr", Emphasis::Tonal, "Retry")
+                    .icon(Symbol::Refresh)
                     .accessibility_label("Retry saved Lidarr connection")
-                    .disabled(pending)
+                    .busy(pending)
                     .on_click(cx.listener(|this, _, _, _| this.client.send(Command::RetryLidarr))),
             )
         })
         .when(connected || saved, |el| {
+            let (label, name, title) = if saved {
+                (
+                    "Forget",
+                    "Forget saved Lidarr connection",
+                    "Forget saved Lidarr connection?",
+                )
+            } else {
+                ("Disconnect", "Disconnect Lidarr", "Disconnect Lidarr?")
+            };
             el.child(
-                Button::new("unlink")
-                    .label(if saved { "Forget" } else { "Disconnect" })
-                    .accessibility_label(if saved { "Forget saved Lidarr connection" } else { "Disconnect Lidarr" })
+                Button::new("unlink", Emphasis::Outlined, label)
+                    .accessibility_label(name)
                     .disabled(pending)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let client = this.client.clone();
-                        window.open_alert_dialog(cx, move |dialog, _, _| {
-                            let client = client.clone();
-                            dialog.confirm()
-                                .title(if saved { "Forget saved Lidarr connection?" } else { "Disconnect Lidarr?" })
-                                .description("The saved key will be removed. Requests already sent to Lidarr will keep running.")
-                                .ok_text(if saved { "Forget" } else { "Disconnect" })
-                                .ok_variant(gpui_component::button::ButtonVariant::Danger)
-                                .on_ok(move |_, _, _| {
-                                    client.send(Command::DisconnectLidarr);
-                                    true
-                                })
-                        });
+                        confirm(
+                            Confirm {
+                                title: title.into(),
+                                detail: "The saved key will be removed. Requests already sent to Lidarr will keep running.".into(),
+                                action: label,
+                            },
+                            move |_, _| client.send(Command::DisconnectLidarr),
+                            window,
+                            cx,
+                        );
                     })),
             )
         });
         let body = col()
             .w_full()
-            .max_w(px(604.))
-            .gap_4()
+            .max_w(px(720.))
+            .gap_6()
             .child(
-                row()
+                Self::page_bar()
                     .justify_between()
                     .child(Self::heading("Settings"))
-                    .child(secondary(music_core::version())),
+                    .child(supporting(music_core::version(), cx).tabular()),
             )
-            .child(account.mt_4())
-            .child(div().my_2().h(px(1.)).bg(rgb(LINE)))
-            .child(lidarr);
+            .child(segment(true, true).gap_4().child(theme).child(colors))
+            .child(segment(true, true).child(account));
         if connected {
-            return body.child(
-                secondary("New artists use the root folder’s default profiles.").pl(px(34.)),
-            );
+            return body.child(segment(true, true).child(lidarr));
         }
-        let connect = primary_button("link", pending)
-            .h(px(38.))
-            .px_4()
-            .font_weight(FontWeight::SEMIBOLD)
-            .label(if pending {
+        let field = |label, input, secure| {
+            text_field(
+                input,
+                label,
+                secure,
+                pending || self.state.connecting,
+                window,
+                cx,
+            )
+        };
+        let connect = Button::new(
+            "link",
+            Emphasis::Filled,
+            if pending {
                 "Connecting…"
             } else {
                 "Connect Lidarr"
-            })
-            .on_click(cx.listener(|this, _, window, cx| this.connect_lidarr(window, cx)));
+            },
+        )
+        .busy(pending)
+        .on_click(cx.listener(|this, _, window, cx| this.connect_lidarr(window, cx)));
         body.child(
-            row()
-                .gap_4()
+            col()
+                .w_full()
+                .gap(px(SEGMENT_GAP))
+                .child(segment(true, false).child(lidarr))
                 .child(
-                    self.field("Server address", &self.lid_server, false)
-                        .flex_1()
-                        .min_w_0(),
-                )
-                .child(
-                    self.field("Lidarr API key", &self.lid_key, true)
-                        .flex_1()
-                        .min_w_0(),
+                    segment(false, true)
+                        .gap_4()
+                        .child(
+                            row()
+                                .gap_4()
+                                .child(
+                                    field("Server address", &self.lid_server, false)
+                                        .flex_1()
+                                        .min_w_0(),
+                                )
+                                .child(
+                                    field("Lidarr API key", &self.lid_key, true)
+                                        .flex_1()
+                                        .min_w_0(),
+                                ),
+                        )
+                        .child(
+                            col()
+                                .gap(px(4.))
+                                .child(field(
+                                    "Root folder path on the server",
+                                    &self.root,
+                                    false,
+                                ))
+                                .child(
+                                    div()
+                                        .type_style(Type::BodySmall)
+                                        .text_color(s.on_surface_variant)
+                                        .px_4()
+                                        .child("Choose a folder that Navidrome scans. Only the requested album is monitored."),
+                                ),
+                        )
+                        .child(row().justify_end().child(connect)),
                 ),
         )
-        .child(
-            self.field("Root folder path on the server", &self.root, false)
-                .child(secondary(
-                    "Choose a folder that Navidrome scans. Only the requested album is monitored.",
-                )),
-        )
-        .child(row().child(connect))
+    }
+
+    fn snackbar(&self, shown: f32, risen: f32, cx: &Context<Self>) -> Div {
+        let s = cx.scheme();
+        row()
+            .absolute()
+            .bottom(px(EDGE - 40. * (1. - risen)))
+            .opacity(shown)
+            .left_0()
+            .w_full()
+            .justify_center()
+            .child(
+                row()
+                    .id("saved")
+                    .role(Role::Status)
+                    .h(px(48.))
+                    .px_4()
+                    .rounded(px(4.))
+                    .bg(s.inverse_surface)
+                    .text_color(s.inverse_on_surface)
+                    .shadow_md()
+                    .child("Playlist saved"),
+            )
     }
 }
 
@@ -311,88 +464,84 @@ impl Render for Shell {
                 shell.import_art.finish_frame();
             }
         });
-        let shell = col()
-            .size_full()
-            .text_color(rgb(TEXT))
-            .bg(rgb(GROUND))
-            .text_sm();
-        if !self.state.connected && self.page != Page::Diagnostics {
-            return shell.child(self.login_form(window, cx));
+        self.choreograph(window, cx);
+        let route = self.route;
+        // Every visit is its own page, so nothing carries on from the last.
+        let page = div().id(("page", self.visits)).size_full();
+        let shell = col().relative().size_full();
+        if route == Route::SignIn {
+            let form = self.login_form(window, cx).relative();
+            return shell.child(page.child(self.arriving(form, cx)));
         }
-        let layout = Layout::new(window.viewport_size().width.into());
-        let show_library = self.state.connected
-            && self.page == Page::Library
-            && self.state.detail.is_none()
-            && self.adding.is_none();
-        let content = if self.adding.is_some() {
-            self.playlist_index(layout, cx)
-        } else if let Some(album) = &self.state.detail {
-            self.album(album, layout, cx)
+        let connected = self.state.connected;
+        let (layout, open) = if connected {
+            let layout = Layout::new(window.viewport_size(), self.rail_expanded);
+            let target = if layout.expanded { 100. } else { 0. };
+            let open = default_spatial("rail".into(), target, window, cx) / 100.;
+            (layout.with_rail(lerp(COLLAPSED, EXPANDED, open)), open)
         } else {
-            match self.page {
-                Page::Library => self.library(layout, cx),
-                Page::Playlists => match &self.state.playlists.selected {
-                    Some(info) => self.playlist_detail(info, layout, cx),
-                    None => self.playlist_index(layout, cx),
-                },
-                Page::Queue => self.queue(layout, cx),
-                Page::Discover => self.discover(layout, cx),
-                Page::Requests => self.requests(cx),
-                Page::Settings => self.settings(cx),
-                Page::Diagnostics => self.diagnostics(layout, cx),
-            }
+            (Layout::without_rail(window.viewport_size()), 0.)
+        };
+        let saved = self.show_saved;
+        let shown = fade("saved-shown".into(), saved, FADE, window, cx);
+        let target = if saved { 100. } else { 0. };
+        let risen = default_spatial("saved-risen".into(), target, window, cx) / 100.;
+        let risen = stand(risen, cx);
+        // Still on its way out while the new page comes in.
+        let gone = self.page_in.fade(-0.08, cx);
+        let leaving = self.leaving.filter(|_| gone < 1.).map(|page| {
+            let flights = self.flights.clone();
+            let page = flights.while_behind(|| self.page(page, layout, window, cx));
+            let page = div().id(("page", self.visits - 1)).size_full().child(page);
+            flights.backstage(page, 1. - gone)
+        });
+        let content = match route {
+            Route::Page(page) => self.page(page, layout, window, cx),
+            Route::Chooser(_) => self.playlist_index(layout, window, cx).size_full(),
+            _ => match (&self.state.detail, &self.state.playlists.selected) {
+                (Some(album), _) => self.album(album, layout, cx).size_full(),
+                (None, Some(info)) => self.playlist_detail(info, layout, cx).size_full(),
+                _ => div(),
+            },
         };
         self.reveal_after_resize(window);
-        let settings =
-            self.page == Page::Settings && self.state.detail.is_none() && self.adding.is_none();
-        shell.child(
-            row()
-                .w_full()
-                .flex_1()
-                .min_h_0()
-                .when(self.state.connected, |el| {
-                    el.child(self.sidebar(layout, cx))
-                })
-                .child(
-                    col()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .when(self.state.error.is_some(), |body| {
-                            body.child(div().px(px(layout.margin)).pt_3().child(self.notice(cx)))
-                        })
-                        .when(show_library, |body| {
-                            body.child(
-                                div()
-                                    .px(px(layout.margin))
-                                    .pt(px(26.))
-                                    .pb(px(22.))
-                                    .child(self.library_bar(cx)),
-                            )
-                        })
-                        .child(if !settings {
-                            content
-                                .flex_1()
-                                .min_h_0()
-                                .px(px(layout.margin))
-                                .when(!show_library, |el| el.pt(px(26.)))
-                                .into_any_element()
-                        } else {
-                            div()
-                                .id("settings-page")
-                                .flex_1()
-                                .min_h_0()
-                                .child(
-                                    div()
-                                        .px(px(layout.margin))
-                                        .pb(px(layout.margin))
-                                        .pt(px(26.))
-                                        .child(content),
-                                )
-                                .overflow_y_scrollbar()
-                                .into_any_element()
-                        }),
-                ),
-        )
+        let pane = col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .rounded(px(28.))
+            .bg(cx.scheme().surface)
+            .pt(px(20.))
+            .px(px(MARGIN))
+            .gap_3()
+            .child(self.notice(cx).gap(12.))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .children(leaving)
+                    .child(page.child(self.arriving(content.relative(), cx))),
+            );
+        shell
+            .child(
+                row()
+                    .items_start()
+                    .size_full()
+                    .when(connected, |el| el.child(self.rail(layout, open, cx)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .pt(px(EDGE))
+                            .pr(px(EDGE))
+                            .when(!connected, |el| el.pl(px(EDGE)).pb(px(EDGE)))
+                            .child(pane.size_full()),
+                    ),
+            )
+            .when(shown > 0., |el| el.child(self.snackbar(shown, risen, cx)))
     }
 }

@@ -1,6 +1,6 @@
 use super::*;
 use gpui_base::{VirtualListScrollHandle, v_virtual_list};
-use gpui_component::{scroll::ScrollableElement, tooltip::Tooltip};
+use gpui_component::scroll::ScrollableElement;
 use music_core::{DiscoveryRows, Stage};
 use std::{cell::OnceCell, rc::Rc};
 
@@ -114,8 +114,8 @@ impl Shell {
     }
 
     fn discovery_row(&self, source: Catalog, i: usize, cx: &Context<Self>) -> Div {
-        let s = &self.state;
-        let visible = source.rows(s);
+        let state = &self.state;
+        let visible = source.rows(state);
         let list = keyboard::Collection::Catalog(source);
         let Some(music_core::CatalogRow {
             item,
@@ -125,81 +125,107 @@ impl Shell {
         else {
             return div();
         };
+        let s = cx.scheme();
         let art = resolved.and_then(|a| a.cover_art.as_deref());
+        const SLEEVE: (f32, f32) = (56., 8.);
         let sleeve = if source == Catalog::Requests {
-            self.import_art.tile(self, &s.requests, i, art, 52.)
+            self.import_art
+                .tile(self, &state.requests, i, art, SLEEVE, cx)
         } else {
-            self.suggestion_art.tile(self, &s.suggestions, i, art, 52.)
+            self.suggestion_art
+                .tile(self, &state.suggestions, i, art, SLEEVE, cx)
+        };
+        let sleeve = match resolved {
+            Some(album) => self
+                .flights
+                .perch(
+                    flight::album(&album.id),
+                    state.artwork(art).map(str::to_owned),
+                    SLEEVE.1,
+                    sleeve,
+                )
+                .into_any_element(),
+            None => sleeve.into_any_element(),
         };
         let stage = request.map(|r| r.stage);
         let can_request = resolved.is_none()
             && matches!(stage, None | Some(Stage::Attention))
-            && s.lidarr_connected
-            && !s.requests_unavailable;
-        let status = if resolved.is_some() {
+            && state.lidarr_connected
+            && !state.requests_unavailable;
+        let note = |icon: Symbol, label: SharedString, ink: Hsla| {
             row()
                 .gap_2()
-                .child(secondary(if source == Catalog::Requests {
+                .flex_shrink_0()
+                .text_color(ink)
+                .type_style(Type::LabelLarge)
+                .child(icon.el(20.).text_color(ink))
+                .child(label)
+        };
+        let status = if resolved.is_some() {
+            row()
+                .gap_1()
+                .flex_shrink_0()
+                .type_style(Type::LabelLarge)
+                .text_color(s.on_surface_variant)
+                .child(if source == Catalog::Requests {
                     "Open album"
                 } else {
                     "In library"
-                }))
-                .child(symbol(Glyph::ChevronRight, 17.).text_color(rgb(MUTED)))
+                })
+                .child(
+                    Symbol::ChevronRight
+                        .el(24.)
+                        .text_color(s.on_surface_variant),
+                )
                 .into_any_element()
         } else if let Some(stage) = stage
             && stage != Stage::Attention
         {
             let icon = match stage {
-                Stage::Requesting => Glyph::RefreshCw,
-                Stage::Searching => Glyph::Search,
-                Stage::Monitoring => Glyph::Clock,
-                Stage::Downloading => Glyph::CloudDownload,
-                Stage::Importing => Glyph::FolderOpen,
-                Stage::Indexing => Glyph::Library,
-                Stage::Ready => Glyph::Check,
-                Stage::Attention => Glyph::CircleAlert,
+                Stage::Requesting => Symbol::Sync,
+                Stage::Searching => Symbol::Search,
+                Stage::Monitoring => Symbol::Schedule,
+                Stage::Downloading => Symbol::Download,
+                Stage::Importing => Symbol::Folder,
+                Stage::Indexing => Symbol::Library,
+                Stage::Ready => Symbol::Check,
+                Stage::Attention => Symbol::Error,
             };
-            row()
-                .gap_2()
-                .flex_shrink_0()
-                .child(symbol(icon, 16.).text_color(rgb(ACCENT)))
-                .child(secondary(stage.label()).text_color(rgb(TEXT)))
-                .into_any_element()
+            note(icon, stage.label().into(), s.primary).into_any_element()
         } else if can_request {
             let target = visible.target(i);
             let detail = format!(
                 "Lidarr will monitor and search for “{}” by {}.",
                 item.title, item.artist
             );
-            Button::new(("request", i))
-                .when_some(self.row_focus(list, i), |button, focus| {
-                    button.track_focus(focus)
-                })
-                .accessibility_label(format!("Request {} by {}", item.title, item.artist))
-                .label(if stage == Some(Stage::Attention) {
+            Button::new(
+                ("request", i),
+                Emphasis::Tonal,
+                if stage == Some(Stage::Attention) {
                     "Retry"
                 } else {
                     "Request album"
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let client = this.client.clone();
-                    let target = target.clone();
-                    let detail = detail.clone();
-                    window.open_alert_dialog(cx, move |dialog, _, _| {
-                        let client = client.clone();
-                        let target = target.clone();
-                        dialog
-                            .confirm()
-                            .title("Request this album?")
-                            .description(detail.clone())
-                            .ok_text("Send to Lidarr")
-                            .on_ok(move |_, _, _| {
-                                client.send(Command::Request(target.clone()));
-                                true
-                            })
-                    });
-                }))
-                .into_any_element()
+                },
+            )
+            .when_some(self.row_focus(list, i), |button, focus| {
+                button.track_focus(focus)
+            })
+            .accessibility_label(format!("Request {} by {}", item.title, item.artist))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let client = this.client.clone();
+                let target = target.clone();
+                confirm(
+                    Confirm {
+                        title: "Request this album?".into(),
+                        detail: detail.clone().into(),
+                        action: "Send to Lidarr",
+                    },
+                    move |_, _| client.send(Command::Request(target.clone())),
+                    window,
+                    cx,
+                );
+            }))
+            .into_any_element()
         } else {
             div().into_any_element()
         };
@@ -215,15 +241,20 @@ impl Shell {
             self.list_keys(base, list, i, cx)
         } else {
             self.list_item(base, list, i, cx)
-                .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
+                .focus_visible(|el| el.border_color(s.secondary))
         };
-        let content = content
-            .w_full()
-            .h_full()
-            .rounded(px(9.))
-            .pl_2()
-            .pr(px(16.))
-            .gap_3()
+        let (container, ink) = item_color(&s, false);
+        let corners = segment(i == 0, i + 1 == visible.count(), 0.);
+        let content = rounded(content, corners)
+            .relative()
+            .size_full()
+            .border_3()
+            .border_color(s.secondary.opacity(0.))
+            .bg(container)
+            .text_color(ink)
+            .pl(px(5.))
+            .pr(px(13.))
+            .gap_4()
             .when(!can_request && resolved.is_none(), |el| {
                 let label = stage.map_or_else(
                     || full.clone(),
@@ -237,7 +268,7 @@ impl Shell {
                 el.role(Role::Button)
                     .aria_label(format!("Open {} by {} in library", item.title, item.artist))
                     .cursor_pointer()
-                    .hover(|el| el.bg(rgb(HOVER)))
+                    .child(state_layer(ink, corners).outset(3.))
                     .on_click(cx.listener(move |this, _, _, _| {
                         this.navigation.catalog = Some(CatalogOrigin {
                             index: i,
@@ -251,22 +282,24 @@ impl Shell {
                 col()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(3.))
                     .child(
                         div()
                             .id(("catalog-name", i))
-                            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .tooltip(tip(full))
+                            .type_style(Type::BodyLarge)
                             .truncate()
                             .child(item.title.clone()),
                     )
-                    .child(secondary(by).truncate())
+                    .child(supporting(by, cx).truncate())
                     .when_some(detail, |body, msg| {
                         body.child(
-                            secondary(msg.clone())
-                                .text_color(rgb(ACCENT))
+                            div()
+                                .mt_1()
+                                .type_style(Type::BodySmall)
+                                .text_color(s.error)
                                 .line_clamp(3)
-                                .text_ellipsis(),
+                                .text_ellipsis()
+                                .child(msg.clone()),
                         )
                     }),
             )
@@ -274,7 +307,7 @@ impl Shell {
         div()
             .w_full()
             .h(px(row_height(detail.is_some())))
-            .py(px(2.))
+            .pb(px(SEGMENT_GAP))
             .child(content)
     }
 
@@ -289,55 +322,58 @@ impl Shell {
             id,
             self.scroll.catalog.get(source, &self.state),
             move |this, range, _, cx| {
+                let first = range.start;
                 range
-                    .map(|index| this.discovery_row(source, index, cx))
+                    .map(|index| {
+                        let row = this.discovery_row(source, index, cx);
+                        arrive(row, this.rows_in(), index - first, cx)
+                    })
                     .collect()
             },
         )
+        .pb(px(MARGIN))
         .track_scroll(scroll);
         div()
-            .w_full()
             .relative()
             .flex_1()
             .min_h_0()
+            .mr(px(-SCROLL_GUTTER))
+            .pr(px(SCROLL_GUTTER))
             .overflow_hidden()
+            .child(glide(scroll))
             .child(rows)
             .vertical_scrollbar(scroll)
     }
 
     fn setup_lidarr(&self, cx: &Context<Self>) -> Button {
-        let button = Button::new("setup-lidarr");
         if self.state.lidarr_connecting {
-            button.label("Connecting…").disabled(true)
+            Button::new("setup-lidarr", Emphasis::Tonal, "Connecting…").busy(true)
         } else if self.state.can_retry_lidarr {
-            button
-                .label("Retry Lidarr")
+            Button::new("setup-lidarr", Emphasis::Tonal, "Retry Lidarr")
+                .icon(Symbol::Refresh)
                 .accessibility_label("Retry saved Lidarr connection")
                 .on_click(cx.listener(|this, _, _, _| this.client.send(Command::RetryLidarr)))
         } else {
-            button
-                .label("Set up Lidarr")
+            Button::new("setup-lidarr", Emphasis::Tonal, "Set up Lidarr")
                 .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Settings, cx)))
         }
     }
 
-    pub(super) fn discover(&self, layout: Layout, cx: &Context<Self>) -> Div {
+    pub(super) fn discover(&self, layout: Layout, window: &Window, cx: &Context<Self>) -> Div {
         let s = &self.state;
-        let mut body = col().w_full().gap_5().child(
-            row()
-                .w_full()
-                .gap_3()
-                .flex_shrink_0()
-                .justify_between()
-                .child(
-                    row()
-                        .gap_3()
-                        .child(Self::heading("Discover"))
-                        .when(s.discovering && !s.suggestions.is_empty(), |bar| {
-                            bar.child(secondary("Checking…"))
-                        }),
-                )
-                .child(self.search_bar(Page::Discover, cx)),
+        let mut body = col().w_full().gap_4().child(
+            Self::page_bar()
+                .child(Self::heading("Discover"))
+                .when(s.discovering && !s.suggestions.is_empty(), |bar| {
+                    bar.child(
+                        row()
+                            .ml_2()
+                            .gap_2()
+                            .child(loading("checking", 24., cx.scheme().primary))
+                            .child(supporting("Checking…", cx)),
+                    )
+                })
+                .child(self.search_bar(Page::Discover, window, cx)),
         );
         if !s.lidarr_connected || s.discovery_query.is_empty() {
             body = body.child(
@@ -345,11 +381,14 @@ impl Shell {
                     .gap_3()
                     .flex_shrink_0()
                     .child(
-                        secondary(if s.discovery_query.is_empty() {
-                            "Only searches and artists you choose are sent to MusicBrainz."
-                        } else {
-                            "Connect Lidarr to request albums."
-                        })
+                        supporting(
+                            if s.discovery_query.is_empty() {
+                                "Only searches and artists you choose are sent to MusicBrainz."
+                            } else {
+                                "Connect Lidarr to request albums."
+                            },
+                            cx,
+                        )
                         .min_w_0()
                         .flex_1(),
                     )
@@ -360,14 +399,13 @@ impl Shell {
             body = body.child(self.requests_failure(cx));
         }
         if s.discovering && s.suggestions.is_empty() {
-            return body.child(secondary("Looking for albums…"));
+            return body.child(waiting("discover-wait", "Looking for albums…", cx));
         }
         if let Some(message) = &s.discovery_error {
             body = body.child(
-                notice_bar(message.clone()).child(
-                    Button::new("retry-discovery")
-                        .label("Retry")
-                        .disabled(s.discovering)
+                banner(message.clone(), cx).child(
+                    banner_action("retry-discovery", "Retry", cx)
+                        .busy(s.discovering)
                         .on_click(
                             cx.listener(|this, _, _, _| this.client.send(Command::RetryDiscovery)),
                         ),
@@ -379,163 +417,192 @@ impl Shell {
         }
         if !s.discovery_query.is_empty() {
             if s.suggestions.is_empty() {
-                return body.child(empty_message(
-                    Glyph::Search,
+                return body.child(empty(
+                    Symbol::Search,
                     "No albums found",
                     "Try another title or the artist’s full name.",
+                    cx,
                 ));
             }
             return body.child(self.catalog_list(Catalog::Suggestions, cx));
         }
         if s.artist_seeds.is_empty() {
-            return body.child(empty_message(
-                Glyph::Compass,
+            return body.child(empty(
+                Symbol::Discover,
                 "Find music",
                 "Search for an artist or album to explore the catalog.",
+                cx,
             ));
         }
-        let artists = s
-            .artist_seeds
-            .chunks(layout.columns)
-            .enumerate()
-            .map(|(r, albums)| {
-                row()
-                    .gap(px(layout.gap))
-                    .children(albums.iter().enumerate().map(|(i, album)| {
-                        let index = r * layout.columns + i;
-                        let artist = album.artist.clone();
-                        let hover = format!("More from {artist}");
-                        col()
-                            .id(("by-artist", index))
-                            .w(px(layout.sleeve))
-                            .flex_shrink_0()
-                            .focusable()
-                            .tab_stop(true)
-                            .role(Role::Button)
-                            .aria_label(hover.clone())
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(hover.clone()).build(window, cx)
-                            })
-                            .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
-                            .cursor_pointer()
-                            .rounded(px(10.))
-                            .hover(|el| el.text_color(rgb(ACCENT)))
-                            .child(self.album_art.tile(
-                                self,
-                                &s.artist_seeds,
-                                index,
-                                album.cover_art.as_deref(),
-                                layout.sleeve,
-                            ))
-                            .child(
-                                row()
-                                    .w_full()
-                                    .mt(px(9.))
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(artist.clone()),
-                                    )
-                                    .child(symbol(Glyph::ChevronRight, 15.).text_color(rgb(MUTED))),
-                            )
-                            .child(secondary(album.name.clone()).truncate())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.discover_term(artist.clone(), true, window, cx)
-                            }))
-                    }))
-            });
+        let artists = (0..s.artist_seeds.len().div_ceil(layout.columns)).map(|r| {
+            let start = r * layout.columns;
+            let end = (start + layout.columns).min(s.artist_seeds.len());
+            row()
+                .items_start()
+                .flex_shrink_0()
+                .ml(px(-TILE_PAD))
+                .children((start..end).map(|index| {
+                    let tile = self.artist_tile(index, layout.sleeve, cx);
+                    arrive(tile, self.rows_in(), 2 * r + index - start, cx)
+                }))
+        });
         body.child(
             div()
-                .id("artist-seeds")
+                .relative()
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scrollbar()
+                .mx(px(-SCROLL_GUTTER))
+                .child(glide(&self.scroll.artists))
                 .child(
                     col()
-                        .gap(px(SHELF_GAP))
-                        .pb_5()
+                        .id("artist-seeds")
+                        .size_full()
+                        .gap_2()
+                        .px(px(SCROLL_GUTTER))
+                        .pb(px(MARGIN))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll.artists)
                         .child(
                             div()
-                                .text_xl()
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .type_style(Type::TitleLarge)
+                                .flex_shrink_0()
+                                .mb_1()
                                 .child("More from artists in your library"),
                         )
                         .children(artists),
-                ),
+                )
+                .vertical_scrollbar(&self.scroll.artists),
         )
+    }
+
+    /// Artists are round, so they never read as one more album to play.
+    fn artist_tile(&self, index: usize, width: f32, cx: &Context<Self>) -> Stateful<Div> {
+        let s = cx.scheme();
+        let seeds = &self.state.artist_seeds;
+        let album = &seeds[index];
+        let artist = album.artist.clone();
+        let name = format!("More from {artist}");
+        col()
+            .id(("by-artist", index))
+            .w(px(width + 2. * TILE_PAD))
+            .p(px(TILE_PAD - 3.))
+            .rounded(px(24.))
+            .border_3()
+            .border_color(s.secondary.opacity(0.))
+            .flex_shrink_0()
+            .focusable()
+            .tab_stop(true)
+            .role(Role::Button)
+            .aria_label(name.clone())
+            .tooltip(tip(name))
+            .focus_visible(|el| el.border_color(s.secondary))
+            .relative()
+            .child(state_layer(s.on_surface, px(24.)).outset(3.))
+            .cursor_pointer()
+            .text_center()
+            .child(self.album_art.tile(
+                self,
+                seeds,
+                index,
+                album.cover_art.as_deref(),
+                (width, width / 2.),
+                cx,
+            ))
+            .child(
+                div()
+                    .mt_2()
+                    .type_style(Type::TitleSmall)
+                    .truncate()
+                    .child(artist.clone()),
+            )
+            .child(supporting(album.name.clone(), cx).truncate())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.discover_term(artist.clone(), true, window, cx)
+            }))
     }
 
     fn requests_failure(&self, cx: &Context<Self>) -> Div {
         let checking = self.state.refreshing_requests;
-        notice_bar("Couldn’t load saved requests. Retry before adding an album.".into()).child(
-            Button::new("retry-request-history")
-                .label(if checking { "Checking…" } else { "Retry" })
-                .disabled(checking)
-                .on_click(cx.listener(|this, _, _, _| this.client.send(Command::RefreshRequests))),
+        banner(
+            "Couldn’t load saved requests. Retry before adding an album.",
+            cx,
+        )
+        .child(
+            banner_action(
+                "retry-request-history",
+                if checking { "Checking…" } else { "Retry" },
+                cx,
+            )
+            .busy(checking)
+            .on_click(cx.listener(|this, _, _, _| this.client.send(Command::RefreshRequests))),
         )
     }
 
     pub(super) fn requests(&self, cx: &Context<Self>) -> Div {
         let s = &self.state;
-        let body = col().w_full().gap_4().child(
-            row()
-                .gap_3()
-                .flex_shrink_0()
-                .child(Self::heading("Requests"))
-                .when(!s.requests.is_empty(), |bar| {
-                    bar.child(
-                        icon_button("check", "Refresh requests", Glyph::RefreshCw)
-                            .disabled(s.refreshing_requests)
-                            .text_color(rgb(MUTED))
+        let body =
+            col()
+                .w_full()
+                .gap_4()
+                .child(Self::page_bar().child(Self::heading("Requests")).when(
+                    !s.requests.is_empty(),
+                    |bar| {
+                        bar.child(
+                            Button::icon_only(
+                                "check",
+                                Symbol::Refresh,
+                                if s.refreshing_requests {
+                                    "Checking requests"
+                                } else {
+                                    "Refresh requests"
+                                },
+                            )
+                            .busy(s.refreshing_requests)
                             .on_click(cx.listener(|this, _, _, _| {
                                 this.client.send(Command::RefreshRequests)
                             })),
-                    )
-                    .when(s.refreshing_requests, |bar| {
-                        bar.child(secondary("Checking…"))
-                    })
-                }),
-        );
+                        )
+                    },
+                ));
         if s.requests_unavailable {
             return body.child(self.requests_failure(cx));
         }
         if s.requests.is_empty() {
+            let blank = |title, detail| empty(Symbol::Download, title, detail, cx);
             return body.child(if s.lidarr_connected {
-                empty_message(
-                    Glyph::CloudDownload,
+                blank(
                     "No requests yet",
                     "Request an album in Discover to follow its progress here.",
                 )
                 .child(
-                    Button::new("browse-discover")
-                        .mt_3()
-                        .label("Discover music")
-                        .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Discover, cx))),
+                    div().mt_4().child(
+                        Button::new("browse-discover", Emphasis::Tonal, "Discover music").on_click(
+                            cx.listener(|this, _, _, cx| this.navigate(Page::Discover, cx)),
+                        ),
+                    ),
                 )
             } else if s.lidarr_connecting {
-                empty_message(
-                    Glyph::CloudDownload,
+                blank(
                     "Connecting to Lidarr…",
                     "Your request status will appear here.",
                 )
-            } else if s.can_retry_lidarr {
-                empty_message(
-                    Glyph::CloudDownload,
-                    "Lidarr unavailable",
-                    "Reconnect to check your album requests.",
-                )
-                .child(self.setup_lidarr(cx).mt_3().primary())
             } else {
-                empty_message(
-                    Glyph::CloudDownload,
-                    "Connect Lidarr",
-                    "Request albums from Discover and follow them into your library.",
+                let (title, detail) = if s.can_retry_lidarr {
+                    (
+                        "Lidarr unavailable",
+                        "Reconnect to check your album requests.",
+                    )
+                } else {
+                    (
+                        "Connect Lidarr",
+                        "Request albums from Discover and follow them into your library.",
+                    )
+                };
+                blank(title, detail).child(
+                    div()
+                        .mt_4()
+                        .child(self.setup_lidarr(cx).style(Emphasis::Filled)),
                 )
-                .child(self.setup_lidarr(cx).mt_3().primary())
             });
         }
         body.child(self.catalog_list(Catalog::Requests, cx))
@@ -543,7 +610,7 @@ impl Shell {
 }
 
 fn row_height(has_detail: bool) -> f32 {
-    if has_detail { 122. } else { 78. }
+    if has_detail { 124. } else { 74. }
 }
 
 #[cfg(test)]
@@ -578,7 +645,7 @@ mod tests {
         let mut sizes = CatalogSizes::default();
         let suggestions = sizes.get(Catalog::Suggestions, &state);
         let requests = sizes.get(Catalog::Requests, &state);
-        assert_eq!(suggestions[0].height, px(78.));
+        assert_eq!(suggestions[0].height, px(74.));
         let previous = state.clone();
         state.speed = 150;
         state.art.insert("art".into(), "path".into());
@@ -592,9 +659,9 @@ mod tests {
         let previous = state.clone();
         Arc::make_mut(&mut state.requests)[0].detail = Some("Check your connection.".into());
         sizes.update(&previous, &state);
-        assert_eq!(sizes.get(Catalog::Suggestions, &state)[0].height, px(122.));
+        assert_eq!(sizes.get(Catalog::Suggestions, &state)[0].height, px(124.));
         let larger = sizes.get(Catalog::Requests, &state);
-        assert_eq!(larger[0].height, px(122.));
+        assert_eq!(larger[0].height, px(124.));
         let previous = state.clone();
         state.suggestions = Arc::default();
         sizes.update(&previous, &state);
