@@ -88,20 +88,23 @@ pub(super) async fn wait(client: &Client, condition: impl Fn(&Snapshot) -> bool)
 }
 
 async fn listen(client: &Client, out: &mut Output, frames: usize) -> Vec<f32> {
-    listen_with_period(client, out, frames, Duration::from_millis(2)).await
+    listen_with_period(client, out, frames, 480, Duration::from_millis(2)).await
 }
 
 async fn listen_with_period(
     client: &Client,
     out: &mut Output,
     frames: usize,
+    period_frames: usize,
     period: Duration,
 ) -> Vec<f32> {
     let mut audio = Vec::new();
     let until = Instant::now() + Duration::from_secs(15);
     while audio.len() < frames {
         let before = audio.len();
-        let n = out.render((frames - before).min(480), |_, l, _| audio.push(l));
+        let n = out.render((frames - before).min(period_frames), |_, l, _| {
+            audio.push(l)
+        });
         audio.truncate(before + n);
         let state = client.snapshot();
         assert!(
