@@ -37,7 +37,7 @@ Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/action
 3. Open a recently added album or search the library. Play an album, pick an individual track or add it to the queue. The app restores the queue, position, repeat, shuffle and speed paused on the next connection to that account.
 4. Use **HT** for 0.75×, **1×** to reset, or **DT** for 1.50×. Adjust from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. The seek bar stays in the track's original time.
 5. Drag the seek bar and release to jump. On iPhone you can also tap the bar. While paused, only the last position you choose loads when you press **Play**. If the jump fails before audio starts, the player pauses at the last point you heard.
-6. On desktop, the speaker slider below speed changes only this app's volume. Click the speaker to mute or restore the last nonzero level. The app remembers the setting for each account. Use the device's own volume controls on iPhone.
+6. On desktop, the volume slider below speed changes only this app's volume. Click the speaker to mute or restore the last nonzero level. The app remembers the setting for each account. Use the device's own volume controls on iPhone.
 
 If a saved connection fails when the app opens, choose **Retry saved sign-in** once Navidrome is reachable. For Lidarr, choose **Retry Lidarr** in Discover or Requests. You can keep listening while Lidarr is unavailable. **Settings** lets you retry or remove that connection separately. If the system credential store takes longer than five seconds to respond at startup, you can sign in again. You can pause or sign out while a credential save is pending. A late response cannot reopen a signed-out account.
 
@@ -47,7 +47,7 @@ The mini-player shows a changed speed next to the artist when space allows. Tap 
 
 **Next** dims at the end of the queue unless Repeat All is on. Brief waits during a skip or seek keep the artist visible. If playback has to wait for half a second, the player shows **Buffering…** until audio resumes.
 
-Search the library by album, artist or song. When you find both **Albums** and **Songs**, switch between them above the results. A **+** after the count means there may be more. Use **Load more albums** or **Load more songs** at the end of each list. A failed page can be retried in place. Loading more leaves the playing queue alone. Cached matches can appear while Navidrome responds. Clear your search to return to **Recently added**. A waveform marks the current album and song.
+Search the library by album, artist or song. When you find both **Albums** and **Songs**, switch between them above the results. A **+** after the count means there may be more. Use **Load more albums** or **Load more songs** at the end of each list. A failed page can be retried in place. Loading more leaves the playing queue alone. Cached matches can appear while Navidrome responds. Clear your search to return to **Recently added**. A waveform marks the current album and song. On desktop the player takes its colors from the playing cover, and the app follows the system's light or dark appearance.
 
 ### Desktop controls
 
@@ -85,7 +85,7 @@ Library listings show whole seconds. Where the audio provides a more precise len
 
 For variable bitrate MP3s the player builds a seek index and can correct a bad duration as it reads the song. For large FLAC and Ogg Opus files it can jump near the target and use timestamps in the audio to find the requested sample. For single-track AAC files in MP4, the player can skip encoder delay and padding when the timing metadata agrees with the sample count. Restarting the same queue entry or using Repeat One can reuse that song’s buffer. Changing songs or signing out releases it.
 
-The app keeps metadata, thumbnails and player state in separate caches for each account. The app prioritizes the selected collection and playing track. It skips downloads for rows you scroll past and frees up space for visible covers if earlier downloads stall. When a song has no artwork of its own, it can use its album cover if Navidrome has already identified the album. A missing image leaves a record placeholder and doesn't block playback.
+The app keeps metadata, thumbnails and player state in separate caches for each account. The app prioritizes the selected collection and playing track. It skips downloads for rows you scroll past and frees up space for visible covers if earlier downloads stall. When a song has no artwork of its own, it can use its album cover if Navidrome has already identified the album. A missing image leaves a placeholder and doesn't block playback.
 
 If a stream stalls or drops, the client can reconnect at the first missing byte when Navidrome and any reverse proxy support byte ranges. It checks the returned range before continuing. The client can retry twice in a row. After a reconnect, playing through 15 seconds of the song and receiving another 64 KiB of audio restores both retries. Time spent paused or waiting for audio doesn't count.
 
@@ -95,8 +95,8 @@ When a range retry is available, the player can retry after five seconds waiting
 
 Open **Playlists** beside **Library**. Playlists are listed alphabetically. Songs follow the order saved on Navidrome. Choose a playlist to play it from the beginning or select any song to start there. The player takes a copy of that order. Later playlist edits leave your current queue alone.
 
-- Create an empty playlist from **Playlists** with **New Playlist** or the **+** button. To start one with a song, use the bookmark with a plus on desktop. On iPhone, touch and hold the song or tap **…**, then choose **Add to Playlist**.
-- To remove a song, choose the minus button on desktop or **Remove from Playlist** on iPhone, then confirm. Only the selected occurrence is removed. Read-only playlists can be played.
+- Create an empty playlist from **Playlists**. On desktop, name it under **New playlist** and choose **Create**. On iPhone, use **New Playlist** or the **+** button. To start one with a song, choose **Add to playlist** beside the song on desktop. On iPhone, touch and hold the song or tap **…**, then choose **Add to Playlist**.
+- To remove a song, choose **Remove from playlist** beside it on desktop or **Remove from Playlist** on iPhone, then confirm. Only the selected occurrence is removed. Read-only playlists can be played.
 - Refresh the list or an open playlist to see changes from other clients. Pull down to refresh on iPhone. You can open a cached playlist while the list refreshes. Wait for the refresh to finish before adding a song. Edits require a connection to Navidrome. If another client changed the order, check the refreshed songs before removing one. If a save cannot be confirmed, refresh before trying again.
 
 The app checks the song order before removal and reads the result back after an edit. If Navidrome returns fewer songs than it reports, you can still play the available songs. Editing waits for a complete list. Avoid simultaneous edits to the same playlist because a change can still land between the order check and the removal.
@@ -157,7 +157,7 @@ On a phone, allow local network access for LAN servers. Use the server's reachab
 
 ## Diagnostics and verification
 
-Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the sidebar. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The list shows the newest events first. Search for a label like **Stream resumed** or an original event name like `resumed_at_ms`. A song position such as `1:40.571` is the same as `100571` in the text log. Processing times include the unit `ms`.
+Open **Diagnostics** before sign-in or from **Settings** on iPhone. On desktop, use **Diagnostics** in the navigation rail. Refresh or filter events and use **Export log** on iPhone or **Copy log** on desktop. The list shows the newest events first. Search for a label like **Stream resumed** or an original event name like `resumed_at_ms`. A song position such as `1:40.571` is the same as `100571` in the text log. Processing times include the unit `ms`.
 
 Copying or sharing always includes the full snapshot of up to 600 events in chronological order with UTC timestamps, even if a filter is active. Refresh before sharing to include events that occurred while you were reading. Each new startup records its release and build so sessions from different installs can be identified. Logs exclude server URLs, credentials, search text, track names and response bodies.
 

@@ -1,6 +1,6 @@
 use super::*;
 use gpui_base::{VirtualListScrollHandle, v_virtual_list};
-use gpui_component::{scroll::ScrollableElement, tooltip::Tooltip};
+use gpui_component::scroll::ScrollableElement;
 use music_core::Album;
 use std::rc::Rc;
 use tracks::TrackSource;
@@ -11,51 +11,41 @@ impl Shell {
         retry: impl Fn() -> Command + 'static,
         cx: &Context<Self>,
     ) -> Div {
-        notice_bar(message.to_owned()).child(
-            Button::new("retry-browse")
-                .label("Retry")
+        banner(message.to_owned(), cx).child(
+            banner_action("retry-browse", "Retry", cx)
                 .on_click(cx.listener(move |this, _, _, _| this.client.send(retry()))),
         )
     }
 
-    pub(super) fn library_bar(&self, cx: &Context<Self>) -> Div {
+    fn show_recent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Updating InputState programmatically doesn't emit Change.
+        self.query.update(cx, |s, cx| s.set_value("", window, cx));
+        self.client.send(Command::Library(String::new()));
+    }
+
+    fn library_bar(&self, window: &Window, cx: &Context<Self>) -> Div {
         let recent = self.state.query.is_empty();
-        row()
-            .w_full()
-            .gap_3()
-            .flex_shrink_0()
-            .child(
-                Self::heading(if recent {
-                    "Recently added"
-                } else {
-                    "Search results"
-                })
-                .flex_shrink_0(),
-            )
-            .child(
-                icon_button(
-                    "refresh",
-                    if recent {
-                        "Refresh recently added"
-                    } else {
-                        "Show recently added"
-                    },
-                    if recent {
-                        Glyph::RefreshCw
-                    } else {
-                        Glyph::ArrowLeft
-                    },
+        Self::page_bar()
+            .when(!recent, |bar| {
+                bar.child(
+                    Button::icon_only("back-recent", Symbol::Back, "Show recently added")
+                        .disabled(self.state.busy)
+                        .on_click(cx.listener(|this, _, window, cx| this.show_recent(window, cx))),
                 )
-                .text_color(rgb(MUTED))
-                .disabled(self.state.busy)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    // Updating InputState programmatically doesn't emit Change.
-                    this.query.update(cx, |s, cx| s.set_value("", window, cx));
-                    this.client.send(Command::Library(String::new()));
-                })),
-            )
-            .child(div().flex_1())
-            .child(self.search_bar(Page::Library, cx))
+            })
+            .child(Self::heading(if recent {
+                "Recently added"
+            } else {
+                "Search results"
+            }))
+            .when(recent, |bar| {
+                bar.child(
+                    Button::icon_only("refresh", Symbol::Refresh, "Refresh recently added")
+                        .busy(self.state.busy)
+                        .on_click(cx.listener(|this, _, window, cx| this.show_recent(window, cx))),
+                )
+            })
+            .child(self.search_bar(Page::Library, window, cx))
     }
 
     fn album_tile(
@@ -65,6 +55,7 @@ impl Shell {
         width: f32,
         cx: &Context<Self>,
     ) -> impl IntoElement {
+        let s = cx.scheme();
         let id = album.id.clone();
         let on_deck = self
             .state
@@ -77,7 +68,8 @@ impl Shell {
                 &self.state.albums,
                 index,
                 album.cover_art.as_deref(),
-                width,
+                (width, 16.),
+                cx,
             )
             .when(on_deck, |art| {
                 art.child(
@@ -85,14 +77,13 @@ impl Shell {
                         .absolute()
                         .bottom_2()
                         .left_2()
-                        .size(px(30.))
-                        .rounded_full()
+                        .size(px(36.))
+                        .rounded(px(12.))
                         .justify_center()
-                        .bg(rgba(0x111116e8))
-                        .child(symbol(Glyph::AudioLines, 17.).text_color(rgb(ACCENT))),
+                        .bg(s.primary)
+                        .child(Symbol::Equalizer.el(24.).text_color(s.on_primary)),
                 )
             });
-        let caption = format!("{} — {}", album.name, album.artist);
         self.list_item(
             col().id(("album", index)),
             keyboard::Collection::Albums,
@@ -101,34 +92,31 @@ impl Shell {
         )
         .role(Role::Button)
         .aria_label(format!("Open {}, {}", album.name, album.artist))
-        .focus_visible(|el| el.bg(rgb(ACTIVE)).text_color(rgb(ACCENT)))
-        .w(px(width))
-        .rounded(px(10.))
+        .w(px(width + 2. * TILE_PAD))
+        .p(px(TILE_PAD - 3.))
+        .rounded(px(24.))
+        .border_3()
+        .border_color(s.secondary.opacity(0.))
+        .focus_visible(|el| el.border_color(s.secondary))
         .flex_shrink_0()
         .cursor_pointer()
-        .hover(|item| item.text_color(rgb(ACCENT)))
-        .tooltip(move |window, cx| {
-            gpui_component::tooltip::Tooltip::new(caption.clone()).build(window, cx)
-        })
+        .hover(|el| el.bg(s.on_surface.opacity(HOVER)))
+        .tooltip(tip(format!("{} — {}", album.name, album.artist)))
         .on_click(cx.listener(move |this, _, _, _| this.client.send(Command::Album(id.clone()))))
         .child(artwork)
         .child(
             div()
-                .mx(px(6.))
-                .mt(px(9.))
-                .text_size(px(14.))
-                .line_height(px(20.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .mt_2()
+                .px_1()
+                .type_style(Type::TitleSmall)
                 .truncate()
                 .child(album.name.clone()),
         )
-        .child(secondary(album.artist.clone()).mx(px(6.)).truncate())
-        .pb(px(6.))
+        .child(supporting(album.artist.clone(), cx).px_1().truncate())
     }
 
     pub(super) fn album(&self, album: &Album, layout: Layout, cx: &Context<Self>) -> Div {
         let artist = album.artist.clone();
-        let title = album.name.clone();
         let mut summary = Vec::new();
         if let Some(year) = album.year.filter(|year| *year > 0) {
             summary.push(year.to_string());
@@ -145,98 +133,146 @@ impl Shell {
             }
         }
         let first = TrackRow::new(&self.state.tracks, 0);
-        col()
-            .w_full()
-            .gap_4()
-            .child(
-                row().flex_shrink_0().child(
-                    Button::new("return")
-                        .track_focus(&self.navigation.back)
-                        .ghost()
-                        .icon(Icon::new(Glyph::ArrowLeft))
-                        .label("Back")
-                        .on_click(
-                            cx.listener(|this, _, _, _| this.client.send(Command::CloseAlbum)),
-                        ),
-                ),
+        let id = album.id.clone();
+        let failed = self
+            .state
+            .album_error
+            .as_deref()
+            .map(|message| Self::retry_notice(message, move || Command::Album(id.clone()), cx));
+        let vacant =
+            !self.state.busy && self.state.tracks.is_empty() && self.state.album_error.is_none();
+        let songs = col().size_full().gap_4().children(failed).child(if vacant {
+            empty(
+                Symbol::Note,
+                "No songs yet",
+                "No songs are available on this album.",
+                cx,
             )
-            .child(
-                row()
-                    .gap_6()
-                    .flex_shrink_0()
-                    .child(album_sleeve(
-                        self.state.artwork(album.cover_art.as_deref()),
-                        layout.compact,
-                    ))
-                    .child(
-                        col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .child(
-                                Self::heading(album.name.clone())
-                                    .line_clamp(2)
-                                    .text_ellipsis()
-                                    .id("album-title")
-                                    .tooltip(move |window, cx| {
-                                        Tooltip::new(title.clone()).build(window, cx)
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(16.))
-                                    .truncate()
-                                    .text_color(rgb(ACCENT))
-                                    .child(album.artist.clone()),
-                            )
-                            .when(!summary.is_empty(), |body| {
-                                body.child(secondary(summary.join("  ·  ")))
-                            })
-                            .child(
-                                row()
-                                    .mt_2()
-                                    .gap_2()
-                                    .child(
-                                        play_button(
-                                            "play-album",
-                                            "Play album",
-                                            self.state.tracks.is_empty(),
-                                        )
-                                        .on_click(
-                                            cx.listener(move |this, _, _, _| {
-                                                this.client.send(Command::PlayTrack(first.clone()));
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        Button::new("artist-releases")
-                                            .h(px(38.))
-                                            .rounded(px(20.))
-                                            .px_4()
-                                            .label("More by this artist")
-                                            .disabled(artist.is_empty())
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.discover_term(artist.clone(), true, window, cx)
-                                            })),
-                                    ),
-                            ),
-                    ),
-            )
-            .when_some(self.state.album_error.as_deref(), |content, message| {
-                let id = album.id.clone();
-                content.child(Self::retry_notice(
-                    message,
-                    move || Command::Album(id.clone()),
-                    cx,
-                ))
+        } else {
+            self.long_tracks(TrackSource::Album, layout, cx)
+        });
+        Collection {
+            back: Button::icon_only("return", Symbol::Back, "Back")
+                .track_focus(&self.navigation.back)
+                .on_click(cx.listener(|this, _, _, _| this.client.send(Command::CloseAlbum))),
+            tools: None,
+            title: album.name.clone(),
+            byline: Some(album.artist.clone()),
+            summary: supporting(summary.join("  ·  "), cx),
+            art: self
+                .state
+                .artwork(album.cover_art.as_deref())
+                .map(str::to_owned),
+            actions: vec![
+                Button::new("play-album", Emphasis::Filled, "Play album")
+                    .icon(Symbol::Play)
+                    .scale(Scale::M)
+                    .disabled(self.state.tracks.is_empty())
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        this.client.send(Command::PlayTrack(first.clone()));
+                    })),
+                Button::new("artist-releases", Emphasis::Tonal, "More releases")
+                    .disabled(artist.is_empty())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.discover_term(artist.clone(), true, window, cx)
+                    })),
+            ],
+        }
+        .render(songs, layout, cx)
+    }
+}
+
+/// An album or a playlist: its cover and actions beside the songs, or above
+/// them where the window has no room for both.
+pub(super) struct Collection {
+    pub back: Button,
+    pub tools: Option<Button>,
+    pub title: String,
+    pub byline: Option<String>,
+    pub summary: Div,
+    pub art: Option<String>,
+    pub actions: Vec<Button>,
+}
+
+impl Collection {
+    pub fn render(self, songs: Div, layout: Layout, cx: &App) -> Div {
+        let s = cx.scheme();
+        let two_pane = layout.two_pane();
+        let title = div()
+            .id("collection-title")
+            .type_style(if two_pane {
+                Type::HeadlineSmall
+            } else {
+                Type::HeadlineMedium
             })
-            .when(
-                !self.state.busy
-                    && self.state.tracks.is_empty()
-                    && self.state.album_error.is_none(),
-                |content| content.child(secondary("No songs are available on this album.")),
+            .line_clamp(if two_pane { 3 } else { 2 })
+            .text_ellipsis()
+            .tooltip(tip(self.title.clone()))
+            .child(self.title);
+        let text = col()
+            .w_full()
+            .min_w_0()
+            .gap_1()
+            .child(title)
+            .when_some(self.byline, |el, byline| {
+                el.child(
+                    div()
+                        .type_style(Type::TitleMedium)
+                        .text_color(s.primary)
+                        .truncate()
+                        .child(byline),
+                )
+            })
+            .child(self.summary);
+        let bar = row()
+            .flex_shrink_0()
+            .min_h(px(40.))
+            .ml(px(-8.))
+            .justify_between()
+            .child(self.back)
+            .children(self.tools);
+        if !two_pane {
+            const COVER: f32 = 152.;
+            return col()
+                .w_full()
+                .gap_4()
+                .child(bar)
+                .child(
+                    row()
+                        .gap_6()
+                        .flex_shrink_0()
+                        .child(cover(self.art.as_deref(), COVER, 20., cx).shadow_none())
+                        .child(
+                            col().flex_1().min_w_0().gap_4().child(text).child(
+                                row().gap_2().children(
+                                    self.actions
+                                        .into_iter()
+                                        .map(|action| action.scale(Scale::S)),
+                                ),
+                            ),
+                        ),
+                )
+                .child(div().flex_1().min_h_0().w_full().child(songs));
+        }
+        let pane = layout.supporting_pane();
+        // The words and the actions keep their room in a short window.
+        let side = pane.min((layout.height - 334.).max(168.));
+        row()
+            .items_start()
+            .w_full()
+            .gap(px(MARGIN))
+            .child(
+                col()
+                    .w(px(pane))
+                    .h_full()
+                    .flex_shrink_0()
+                    .gap_4()
+                    .child(bar)
+                    .child(cover(self.art.as_deref(), side, 28., cx))
+                    .child(text)
+                    .child(row().flex_wrap().gap_2().children(self.actions)),
             )
-            .child(self.long_tracks(TrackSource::Album, layout, cx))
+            .child(div().flex_1().min_w_0().h_full().child(songs))
     }
 }
 
@@ -275,7 +311,7 @@ impl GridShape {
     fn new(layout: Layout, albums: usize, more: bool) -> Self {
         Self {
             columns: layout.columns,
-            height: layout.sleeve + ALBUM_CAPTION + SHELF_GAP,
+            height: layout.sleeve + ALBUM_CAPTION + 2. * TILE_PAD,
             rows: albums.div_ceil(layout.columns),
             more,
         }
@@ -317,7 +353,7 @@ impl AlbumGrid {
         }
         let mut sizes = vec![size(px(0.), px(shape.height)); shape.rows];
         if shape.more {
-            sizes.push(size(px(0.), px(68.)));
+            sizes.push(size(px(0.), px(80.)));
         }
         self.sizes = Rc::new(sizes);
         self.shape = Some(shape);
@@ -331,25 +367,29 @@ impl Shell {
         } else {
             (&self.state.more_error, "Load more albums")
         };
-        let button = Button::new("more")
-            .track_focus(&self.navigation.more)
-            .label(if self.state.busy {
-                "Loading…"
-            } else if error.is_some() {
-                "Retry"
+        let label = if self.state.busy {
+            "Loading…"
+        } else if error.is_some() {
+            "Retry"
+        } else {
+            title
+        };
+        let button = if error.is_some() {
+            banner_action("more", label, cx)
+        } else {
+            Button::new("more", Emphasis::Tonal, label)
+        }
+        .track_focus(&self.navigation.more)
+        .busy(self.state.busy)
+        .on_click(cx.listener(move |this, _, _, _| {
+            this.client.send(if songs {
+                Command::MoreSongs
             } else {
-                title
+                Command::More
             })
-            .disabled(self.state.busy)
-            .on_click(cx.listener(move |this, _, _, _| {
-                this.client.send(if songs {
-                    Command::MoreSongs
-                } else {
-                    Command::More
-                })
-            }));
+        }));
         if let Some(message) = error {
-            notice_bar(message.clone()).child(button)
+            banner(message.clone(), cx).child(button)
         } else {
             row().w_full().justify_center().child(button)
         }
@@ -376,13 +416,13 @@ impl Shell {
                 range
                     .map(|row_index| {
                         if row_index == shape.rows {
-                            return this.more_results(false, cx);
+                            return row().size_full().child(this.more_results(false, cx));
                         }
                         let start = row_index * layout.columns;
                         let end = (start + layout.columns).min(this.state.albums.len());
                         row()
-                            .w_full()
-                            .gap(px(layout.gap))
+                            .items_start()
+                            .ml(px(-TILE_PAD))
                             .children((start..end).map(|index| {
                                 this.album_tile(&this.state.albums[index], index, layout.sleeve, cx)
                             }))
@@ -390,13 +430,17 @@ impl Shell {
                     .collect()
             },
         )
+        // The hover container of the outer tiles reaches into the margin, so
+        // the list itself has to be wide enough to show it.
+        .px(px(SCROLL_GUTTER))
+        .pb(px(MARGIN))
         .track_scroll(&grid.scroll);
 
         div()
-            .w_full()
             .relative()
             .flex_1()
             .min_h_0()
+            .mx(px(-SCROLL_GUTTER))
             .overflow_hidden()
             .child(rows)
             .vertical_scrollbar(&grid.scroll)
@@ -411,57 +455,45 @@ impl Shell {
                 (false, "Albums", s.albums.len(), s.more),
                 (true, "Songs", s.results.len(), s.more_songs),
             ];
-            bar = bar.child(
-                row()
-                    .gap_1()
-                    .p_1()
-                    .rounded(px(11.))
-                    .bg(rgb(PANEL))
-                    .children(tabs.map(|(songs, category, count, more)| {
-                        let suffix = if more { "+" } else { "" };
-                        let active = self.library_pane.show_songs == songs;
-                        Button::new(category)
-                            .ghost()
-                            .h(px(30.))
-                            .px_3()
-                            .label(format!("{category}  {count}{suffix}"))
-                            .accessibility_label(format!(
-                                "Show {count}{suffix} {}",
-                                category.to_lowercase()
-                            ))
-                            .selected(active)
-                            .aria_selected(active)
-                            .when(active, |b| b.bg(rgb(ACTIVE)).text_color(rgb(TEXT)))
-                            .when(!active, |b| b.text_color(rgb(MUTED)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.library_pane.show_songs = songs;
-                                cx.notify();
-                            }))
-                    })),
-            );
+            bar = bar.child(connected(tabs.map(|(songs, category, count, more)| {
+                let suffix = if more { "+" } else { "" };
+                let button = Button::new(
+                    category,
+                    Emphasis::Tonal,
+                    format!("{category}  {count}{suffix}"),
+                )
+                .accessibility_label(format!("Show {count}{suffix} {}", category.to_lowercase()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.library_pane.show_songs = songs;
+                    cx.notify();
+                }));
+                (button, self.library_pane.show_songs == songs)
+            })));
         } else {
             let label = if s.busy {
                 format!("Searching for “{}”…", s.query)
             } else {
                 format!("Results for “{}”", s.query)
             };
-            bar = bar.child(secondary(label).flex_1().min_w_0().truncate());
+            bar = bar.child(supporting(label, cx).flex_1().min_w_0().truncate());
         }
         bar.child(
-            Button::new("discover-more")
-                .ghost()
-                .icon(Icon::new(Glyph::Compass))
-                .label("Search outside my library")
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.discover_term(term.clone(), false, window, cx)
-                })),
+            Button::new(
+                "discover-more",
+                Emphasis::Plain,
+                "Search outside my library",
+            )
+            .icon(Symbol::SearchOnline)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.discover_term(term.clone(), false, window, cx)
+            })),
         )
     }
 
-    pub(super) fn library(&mut self, layout: Layout, cx: &Context<Self>) -> Div {
+    pub(super) fn library(&mut self, layout: Layout, window: &Window, cx: &Context<Self>) -> Div {
         let s = &self.state;
         let recent = s.query.is_empty();
-        let mut body = col().w_full().gap_4();
+        let mut body = col().w_full().gap_3().child(self.library_bar(window, cx));
         if !recent {
             body = body.child(self.search_categories(cx));
         }
@@ -475,25 +507,32 @@ impl Shell {
         }
         if s.albums.is_empty() && s.results.is_empty() {
             if s.busy {
-                if recent {
-                    body = body.child(secondary("Loading albums…"));
-                }
-                return body;
+                return body.child(waiting(
+                    "library-wait",
+                    if recent {
+                        "Loading albums…"
+                    } else {
+                        "Searching your library…"
+                    },
+                    cx,
+                ));
             }
             if s.library_error.is_some() {
                 return body;
             }
             return body.child(if recent {
-                empty_message(
-                    Glyph::Library,
+                empty(
+                    Symbol::Library,
                     "No albums yet",
                     "Check your Navidrome library, then refresh.",
+                    cx,
                 )
             } else {
-                empty_message(
-                    Glyph::Search,
+                empty(
+                    Symbol::Search,
                     "No matches in your library",
                     "Try a different title or artist.",
+                    cx,
                 )
             });
         }
@@ -519,9 +558,10 @@ mod tests {
 
     #[test]
     fn resizing_the_grid_keeps_the_first_visible_cover_in_view() {
-        let wide = GridShape::new(Layout::new(1190.), 121, true);
-        let compact = GridShape::new(Layout::new(850.), 121, true);
-        assert_eq!((wide.rows, compact.rows), (31, 41));
+        let at = |width| Layout::new(gpui::size(gpui::px(width), gpui::px(800.)), None);
+        let wide = GridShape::new(at(1190.), 121, true);
+        let compact = GridShape::new(at(850.), 121, true);
+        assert_eq!((wide.rows, compact.rows), (25, 31));
         for row in 0..wide.rows {
             let offset = compact.offset_after_resize(wide, (row as f32 + 0.25) * wide.height);
             let after = offset / compact.height;

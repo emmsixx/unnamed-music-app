@@ -32,154 +32,159 @@ impl LogCache {
 }
 
 impl Shell {
-    pub(super) fn diagnostics(&mut self, layout: Layout, cx: &Context<Self>) -> Div {
+    pub(super) fn diagnostics(
+        &mut self,
+        layout: Layout,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let log = self.client.diagnostics_snapshot();
         let events = self
             .logs
             .rows(log.clone(), &self.log_filter.read(cx).value());
         let version = log.raw().lines().next().unwrap_or_default().to_owned();
-        let count = match events.visible.len() {
+        let total = events.visible.len();
+        let count = match total {
             1 => "1 event".to_owned(),
             n => format!("{n} events"),
         };
-        let available = layout.content
-            + if self.state.connected {
-                0.
-            } else {
-                layout.rail
-            };
-        let compact = available < 780.;
-        col()
-            .gap_3()
-            .w_full()
-            .when(!self.state.connected, |el| {
-                el.child(
-                    row().child(
-                        Button::new("back-login")
-                            .ghost()
-                            .label("Back to sign in")
-                            .icon(Icon::new(Glyph::ArrowLeft))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.navigate(Page::Library, cx)),
-                            ),
-                    ),
-                )
+        let compact = layout.content < 780.;
+        let s = cx.scheme();
+        let filter = search_field(
+            &self.log_filter,
+            "Filter events",
+            row()
+                .size(px(40.))
+                .justify_center()
+                .child(Symbol::Search.el(24.).text_color(s.on_surface_variant)),
+            window,
+            cx,
+        )
+        .ml_auto()
+        .flex_1()
+        .min_w(px(200.))
+        .max_w(px(400.));
+        let copy = Button::new(
+            "copy-log",
+            Emphasis::Tonal,
+            if self.copied { "Copied" } else { "Copy log" },
+        )
+        .icon(if self.copied {
+            Symbol::Check
+        } else {
+            Symbol::Copy
+        })
+        .tooltip("Copy all events without server addresses, credentials or track names")
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(log.raw().to_owned()));
+            this.copied = true;
+            cx.notify();
+            cx.spawn(async move |shell, cx| {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let _ = shell.update(cx, |shell, cx| {
+                    shell.copied = false;
+                    cx.notify();
+                });
             })
+            .detach();
+        }));
+        col()
+            .gap_4()
+            .w_full()
             .child(
-                row()
-                    .justify_between()
-                    .child(row().gap_2().child(Self::heading("Diagnostics"))
-                        .child(icon_button("refresh-diagnostics", "Refresh events", Glyph::RefreshCw)
-                            .text_color(rgb(MUTED))
+                Self::page_bar()
+                    .when(!self.state.connected, |bar| {
+                        bar.child(
+                            Button::icon_only("back-login", Symbol::Back, "Back to sign in")
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.navigate(Page::Library, cx)),
+                                ),
+                        )
+                    })
+                    .child(Self::heading("Diagnostics"))
+                    .child(
+                        Button::icon_only("refresh-diagnostics", Symbol::Refresh, "Refresh events")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.scroll.diagnostics = UniformListScrollHandle::new();
                                 cx.notify();
-                            }))))
-                    .child(div().w(px(if compact { 280. } else { 378. })).child(
-                        Input::new(&self.log_filter)
-                            .aria_label("Filter events")
-                            .min_h(px(38.))
-                            .rounded(px(12.))
-                            .bg(rgb(HOVER))
-                            .border_color(rgb(LINE))
-                            .prefix(Icon::new(Glyph::Search).text_color(rgb(MUTED)))
-                            .cleanable(true),
-                    )),
+                            })),
+                    )
+                    .child(filter),
             )
             .child(
-                row().justify_between().gap_3()
-                    .child(secondary(version).flex_1().min_w_0().truncate())
-                    .child(secondary(count))
-                    .child(
-                        Button::new("copy-log")
-                            .label(if self.copied { "Copied" } else { "Copy log" })
-                            .tooltip("Copy all events without server addresses, credentials or track names")
-                            .icon(Icon::new(Glyph::Copy))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(log.raw().to_owned()));
-                                this.copied = true;
-                                cx.notify();
-                                cx.spawn(async move |shell, cx| {
-                                    cx.background_executor().timer(Duration::from_secs(2)).await;
-                                    let _ = shell.update(cx, |shell, cx| {
-                                        shell.copied = false;
-                                        cx.notify();
-                                    });
-                                })
-                                .detach();
-                            })),
-                    ),
+                row()
+                    .gap_4()
+                    .flex_shrink_0()
+                    .child(supporting(version, cx).flex_1().min_w_0().truncate())
+                    .child(supporting(count, cx).tabular())
+                    .child(copy),
             )
-            .child(log_row(None, compact, cx))
-            .when(events.visible.is_empty(), |body| {
-                body.child(secondary("No matching events."))
+            .when(total == 0, |body| {
+                body.child(empty(
+                    Symbol::Search,
+                    "No matching events",
+                    "Try a service name or part of an event.",
+                    cx,
+                ))
             })
-            .child(Self::scrolling_rows(
-                "events",
-                events.visible.len(),
-                &self.scroll.diagnostics,
-                cx,
-                move |_, index, cx| log_row(events.log.at(events.visible[index]), compact, cx),
-            ))
+            .when(total > 0, |body| {
+                body.child(Self::scrolling_rows(
+                    "events",
+                    total,
+                    &self.scroll.diagnostics,
+                    cx,
+                    move |_, index, cx| {
+                        let item = log_row(events.log.at(events.visible[index]), compact, cx);
+                        div()
+                            .w_full()
+                            .h(px(if compact { 64. } else { 48. } + SEGMENT_GAP))
+                            .pb(px(SEGMENT_GAP))
+                            .child(segment_corners(item, index == 0, index + 1 == total))
+                    },
+                ))
+            })
     }
 }
 
-fn log_row(row_data: Option<&DiagnosticEvent>, compact: bool, cx: &App) -> Div {
-    let is_header = row_data.is_none();
-    let (timestamp, component, event, value) = match row_data {
-        None => ("UTC".to_owned(), "Service", "Event", "Value"),
-        Some(item) => (
-            if compact {
-                item.utc.replacen(' ', "\n", 1)
-            } else {
-                item.utc.clone()
-            },
-            item.service,
-            item.title,
-            item.value.as_str(),
-        ),
-    };
-    let label = |text: &str| div().min_w_0().child(text.to_owned());
-    row()
-        .w_full()
-        .pr(px(16.))
-        .gap_3()
-        .h(px(if is_header {
-            28.
-        } else if compact {
-            52.
-        } else {
-            36.
-        }))
+fn log_row(event: Option<&DiagnosticEvent>, compact: bool, cx: &App) -> Div {
+    let s = cx.scheme();
+    let (container, ink) = item_color(&s, false);
+    let item = row()
+        .size_full()
+        .px_4()
+        .gap_4()
+        .bg(container)
+        .text_color(ink);
+    let Some(event) = event else { return item };
+    let time = div()
         .flex_shrink_0()
-        .border_b_1()
-        .border_color(rgb(LINE))
-        .text_size(px(13.))
-        .when(is_header, |el| el.font_weight(FontWeight::SEMIBOLD))
-        .child(
-            label(&timestamp)
-                .w(px(if compact { 98. } else { 184. }))
-                .flex_shrink_0()
-                .when(!is_header, |el| {
-                    el.font_family(Theme::global(cx).mono_font_family.clone())
-                        .text_size(px(12.))
-                        .text_color(rgb(MUTED))
-                }),
-        )
-        .when(compact, |el| {
-            el.child(if is_header {
-                label("Event and service").flex_1()
-            } else {
-                col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(label(event).truncate())
-                    .child(secondary(component.to_owned()).truncate())
-            })
-        })
-        .when(!compact, |el| {
-            el.child(label(component).w(px(170.)).truncate())
-                .child(label(event).flex_1().truncate())
-        })
-        .child(label(value).text_right().w(px(148.)).line_clamp(2))
+        .w(px(if compact { 84. } else { 184. }))
+        .whitespace_nowrap()
+        .tabular()
+        .text_color(s.on_surface_variant)
+        .when(compact, |el| el.type_style(Type::BodySmall))
+        .child(if compact {
+            event.utc.replacen(' ', "\n", 1)
+        } else {
+            event.utc.clone()
+        });
+    let title = div().truncate().child(event.title);
+    let service = supporting(event.service, cx).truncate();
+    let item = item.child(time);
+    let item = if compact {
+        item.child(col().flex_1().min_w_0().child(title).child(service))
+    } else {
+        item.child(service.w(px(160.)).flex_shrink_0())
+            .child(title.flex_1().min_w_0())
+    };
+    item.child(
+        div()
+            .w(px(148.))
+            .flex_shrink_0()
+            .text_right()
+            .tabular()
+            .line_clamp(2)
+            .text_ellipsis()
+            .child(event.value.clone()),
+    )
 }

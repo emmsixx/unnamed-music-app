@@ -110,10 +110,10 @@ impl Shell {
             }
             Collection::Tracks(source) => {
                 let (tracks, scroll, _) = self.track_list(source);
-                let footer = source == TrackSource::Library
-                    && self.state.more_songs
-                    && index + 1 == tracks.len();
-                scroll.scroll_to_item(index + usize::from(footer), ScrollStrategy::Nearest);
+                // Bring in what follows the last song: Load more, or the
+                // blank end of the list.
+                let last = index + 1 == tracks.len();
+                scroll.scroll_to_item(index + usize::from(last), ScrollStrategy::Nearest);
             }
             Collection::Catalog(source) => {
                 source
@@ -126,7 +126,8 @@ impl Shell {
                 } else {
                     &self.scroll.playlists
                 };
-                scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+                let last = index + 1 == self.state.playlists.items.len();
+                scroll.scroll_to_item(index + usize::from(last), ScrollStrategy::Nearest);
             }
         }
     }

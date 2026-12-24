@@ -1,5 +1,6 @@
 //! Keep the visible shelf and player, then fill the remaining space with
 //! recently used covers. The account-scoped file cache stays independent.
+use crate::material::Palette;
 use gpui::{
     App, AppContext, Asset, Entity, ImageAssetLoader, ImageCache, ImageCacheError, RenderImage,
     Resource, Window,
@@ -74,6 +75,24 @@ fn decode(bytes: &[u8]) -> Loaded {
         pixel.swap(0, 2); // GPUI expects BGRA.
     }
     Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
+}
+
+/// Colours for the player, from the cover it shows. Shares the decoder limit
+/// with the thumbnails and works on roughly 100 × 100 samples.
+pub(super) async fn read_palette(path: Arc<Path>) -> Option<Palette> {
+    let image = read_thumbnail(path).await.ok()?;
+    let size = image.size(0);
+    let step = (size.width.0.max(size.height.0) / 100).max(1) as usize;
+    let width = (size.width.0 as usize).max(1);
+    let (pixels, _) = image.as_bytes(0)?.as_chunks::<4>();
+    let samples = pixels
+        .chunks(width)
+        .step_by(step)
+        .flat_map(|line| line.iter().step_by(step))
+        // Stored as BGRA. Transparent pixels show no colour of their own.
+        .filter(|pixel| pixel[3] > 127)
+        .map(|pixel| [pixel[2], pixel[1], pixel[0]]);
+    Some(Palette::from_pixels(samples))
 }
 
 #[derive(Default)]

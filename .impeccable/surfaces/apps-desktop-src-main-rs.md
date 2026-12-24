@@ -2,29 +2,29 @@
 version: 1
 slug: "apps-desktop-src-main-rs"
 primary_target: "apps/desktop/src/main.rs"
-related_targets: ["apps/ios/Music"]
+related_targets: []
 ---
 
 # Music library and player
 
-Mode is Operate. A desktop listener browses a Navidrome collection, switches speed, and edits playlists while music continues. Use native controls on each platform.
+Mode is Operate. A desktop listener browses a Navidrome collection, switches speed, and edits playlists while music continues. The desktop app follows Material 3 and its expressive update. The iPhone app keeps its native SwiftUI design and is outside this direction.
 
 ## Direction contract
 
-**Thesis**. Make the playing song easy to recognize everywhere. Carry artwork from shelf to playlist to the player, keeping the listener's place.
+**Thesis**. The playing record colours the one surface that controls it. Everything else stays in a calm static Material scheme, so the eye always knows where playback lives. Refuses the always-dark streaming client with one neon accent.
 
-**Own-world**. Dark charcoal, a red sleeve, bright coral states and quieter secondary text. Use two short lines beneath each cover and a record with fine grooves when a cover is missing.
+**Own-world**. Google Sans Flex, Material colour roles from a fixed red source for light and dark, and a second content scheme taken from the playing cover for the player alone. Tonal containers replace lines and shadows. Buttons are pills that square off when pressed or on. Segmented lists, rounded panes and shapes from the Material library carry the rest.
 
-**Story**. Connect with either method, search or pick a sleeve, play a record, then jump through the queue or save a song without losing playback.
+**Story**. Connect with either method, search or pick an album, play it, change speed, move through the queue or save a song, all without losing playback or place.
 
-**First viewport**. A compact navigation rail sits beside a wide shelf. Search shares a line with Recently added. The full-width player centers Play between equal sides, with speed and volume on the right.
+**First viewport**. A navigation rail stands on the window ground beside one rounded pane. Recently added and a 56px pill search share its top line above a wall of large covers. A docked player toolbar spans the window below, painted from the cover it is playing, with a wide Play button centred between equal sides and speed above volume at the right.
 
-**Form**. Jewel case and red spine, fifth direction, seed:35d823f6316e27f6. Keep the desktop controls native to GPUI.
+**Form**. Material 3 Expressive, seed: none (pinned), "completely redesign the desktop app to follow google's material 3", "I want you to follow it", "start fresh", "u should be using the Google Sans Flex font". Signature interaction: the played part of the seek bar is a wave while music plays and settles flat on pause or while scrubbing. Motion uses the Material spring tokens and stops with reduced motion.
 
-**Finish**. unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+**Finish**. "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"
 
 ## Desktop implementation
 
-Use the desktop defaults in `DESIGN.md` for measurements, colors and control states. Keep the responsive layout in `apps/desktop/src/style.rs` and the shared song rows in `apps/desktop/src/tracks.rs`.
+Theme roles, type, shape, motion and components live in `apps/desktop/src/material`. Pages use roles, never raw colours. Keep the responsive measurements in `apps/desktop/src/layout.rs` and the shared song rows in `apps/desktop/src/tracks.rs`.
 
-Use `sleeve.svg` at sign-in and `record.svg` when artwork is unavailable. Album art comes from the listener’s server. Leave the full player visible when a listener opens a playlist or changes the queue.
+Follow the system's light or dark appearance. Album art comes from the listener's server. Missing art shows a Material shape. Keep the player visible when a listener opens a playlist or changes the queue, and use at most two colour schemes on a screen.
