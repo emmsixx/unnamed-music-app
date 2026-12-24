@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 // Keep the first visible album across search without materializing album
 // IDs for the entire grid. The heading is part of the first row's position.
