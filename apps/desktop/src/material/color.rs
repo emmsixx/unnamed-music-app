@@ -1,6 +1,7 @@
 //! Material 3 color roles. A scheme always comes from one source color, so
 //! every pairing of a container with its "on" role keeps its contrast.
-use gpui::{App, Global, Hsla, Rgba, SharedString, rgb};
+use super::motion::{lerp, soft};
+use gpui::{App, Global, Hsla, Rgba, SharedString, Task, rgb};
 use gpui_component::{Theme, ThemeMode};
 use material_colors::{
     color::Rgb,
@@ -8,7 +9,7 @@ use material_colors::{
     quantize::{Quantizer, QuantizerCelebi},
     score::Score,
 };
-use std::sync::OnceLock;
+use std::{sync::OnceLock, time::Duration};
 
 /// The color the app is themed from. A scheme keeps the hue and sets its
 /// own lightness and strength, so every choice is as readable as the next.
@@ -122,7 +123,7 @@ fn role(color: Rgb) -> Hsla {
     rgb(u32::from(color.red) << 16 | u32::from(color.green) << 8 | u32::from(color.blue)).into()
 }
 
-fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
+pub fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
     let (from, to) = (Rgba::from(from), Rgba::from(to));
     let at = |a: f32, b: f32| (a + (b - a) * t).clamp(0., 1.);
     Rgba {
@@ -203,11 +204,54 @@ impl Palette {
     pub fn scheme(&self, dark: bool) -> Scheme {
         if dark { self.dark } else { self.light }
     }
+
+    /// Between the light scheme at zero and the dark one at one, for as long
+    /// as the window changes over.
+    pub fn shaded(&self, shade: f32) -> Scheme {
+        if shade <= 0. || shade >= 1. {
+            self.scheme(shade >= 1.)
+        } else {
+            self.light.mix(self.dark, shade)
+        }
+    }
 }
 
 struct Material {
     accent: Accent,
     dark: bool,
+    /// What is on screen. It differs from the choice above during a fade.
+    shown: Look,
+    fade: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    scheme: Scheme,
+    /// Zero in the light, one in the dark.
+    shade: f32,
+}
+
+impl Look {
+    fn of(accent: Accent, dark: bool) -> Self {
+        Self {
+            scheme: accent.palette().scheme(dark),
+            shade: f32::from(dark),
+        }
+    }
+
+    fn toward(self, to: Self, t: f32) -> Self {
+        let t = soft(t);
+        if t <= 0. {
+            self
+        } else if t >= 1. {
+            to
+        } else {
+            Self {
+                scheme: self.scheme.mix(to.scheme, t),
+                shade: lerp(self.shade, to.shade, t),
+            }
+        }
+    }
 }
 
 impl Global for Material {}
@@ -216,6 +260,8 @@ pub trait Tones {
     fn accent(&self) -> Accent;
     fn scheme(&self) -> Scheme;
     fn is_dark(&self) -> bool;
+    /// How dark the window is right now, from zero to one.
+    fn shade(&self) -> f32;
 }
 
 impl Tones for App {
@@ -224,29 +270,65 @@ impl Tones for App {
     }
 
     fn scheme(&self) -> Scheme {
-        let material = self.global::<Material>();
-        material.accent.palette().scheme(material.dark)
+        self.global::<Material>().shown.scheme
     }
 
     fn is_dark(&self) -> bool {
         self.global::<Material>().dark
     }
+
+    fn shade(&self) -> f32 {
+        self.global::<Material>().shown.shade
+    }
 }
 
 pub fn install(accent: Accent, mode: impl Into<ThemeMode>, cx: &mut App) {
     let dark = mode.into() == ThemeMode::Dark;
-    cx.set_global(Material { accent, dark });
+    cx.set_global(Material {
+        accent,
+        dark,
+        shown: Look::of(accent, dark),
+        fade: None,
+    });
     share_roles(cx);
 }
 
 pub fn follow_appearance(mode: impl Into<ThemeMode>, cx: &mut App) {
-    cx.global_mut::<Material>().dark = mode.into() == ThemeMode::Dark;
-    share_roles(cx);
+    let dark = mode.into() == ThemeMode::Dark;
+    if cx.is_dark() != dark {
+        cx.global_mut::<Material>().dark = dark;
+        fade_over(cx);
+    }
 }
 
 pub fn set_accent(accent: Accent, cx: &mut App) {
     cx.global_mut::<Material>().accent = accent;
-    share_roles(cx);
+    fade_over(cx);
+}
+
+/// Every role moves together, from the colors on screen to the new ones. A
+/// change during a fade starts from wherever that one had got to.
+fn fade_over(cx: &mut App) {
+    const LENGTH: f32 = 0.32;
+    let material = cx.global::<Material>();
+    let from = material.shown;
+    let to = Look::of(material.accent, material.dark);
+    let start = cx.background_executor().now();
+    let fade = cx.spawn(async move |cx| {
+        loop {
+            let timer = cx.background_executor().timer(Duration::from_millis(16));
+            timer.await;
+            let t = (cx.background_executor().now() - start).as_secs_f32() / LENGTH;
+            cx.update(|cx| {
+                cx.global_mut::<Material>().shown = from.toward(to, t);
+                share_roles(cx);
+            });
+            if t >= 1. {
+                break;
+            }
+        }
+    });
+    cx.global_mut::<Material>().fade = Some(fade);
 }
 
 /// Hand the same roles to the text fields, scrollbars and dialog scrim that
@@ -261,6 +343,11 @@ fn share_roles(cx: &mut App) {
     Theme::change(mode, None, cx);
     Theme::update(cx, |theme| {
         theme.font_family = SharedString::from(super::type_scale::TEXT);
+        // Dialogs are the one surface that component layer still moves.
+        theme.motion.duration_normal = Duration::from_millis(260);
+        if let Ok(curve) = gpui_base::motion::Easing::cubic_bezier(0.2, 0., 0., 1.) {
+            theme.motion.easing_enter = curve;
+        }
         let c = &mut theme.colors;
         c.background = s.surface_container_high;
         c.foreground = s.on_surface;
@@ -379,5 +466,18 @@ mod tests {
             from.mix(to, 1.).surface_container,
             to.surface_container
         ));
+    }
+
+    #[test]
+    fn a_theme_change_crosses_over_and_lands_exactly() {
+        let light = Look::of(Accent::Red, false);
+        let dark = Look::of(Accent::Blue, true);
+        assert_eq!(light.toward(dark, 0.), light);
+        assert_eq!(light.toward(dark, 1.), dark);
+        let half = light.toward(dark, 0.5);
+        assert!(half.shade > 0. && half.shade < 1.);
+        assert!(half.scheme != light.scheme && half.scheme != dark.scheme);
+        // A second change starts from what is on screen.
+        assert_eq!(half.toward(light, 0.), half);
     }
 }

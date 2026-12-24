@@ -5,6 +5,7 @@ mod artwork;
 mod browser;
 mod diagnostics;
 mod discovery;
+mod flight;
 mod keyboard;
 mod layout;
 mod library;
@@ -53,6 +54,9 @@ enum Page {
     Settings,
     Diagnostics,
 }
+
+/// How long the last page has the pane to itself while it fades out.
+const FADE_THROUGH: f32 = 0.06;
 
 /// Where the content pane is. Its depth decides which way a page enters.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -121,6 +125,21 @@ struct Shell {
     route: Route,
     travel: Travel,
     visits: usize,
+    /// When the page, and then what its list shows, came into view.
+    page_in: Moment,
+    list_in: Moment,
+    shelf: Option<(Route, String)>,
+    /// When the rail and the player joined the window.
+    signed_in: Moment,
+    flights: flight::Flights,
+    /// A cover is on its way into the page.
+    carried: bool,
+    /// The page that fades out behind this one.
+    leaving: Option<Page>,
+    /// The collection of the last frame.
+    opened: Option<SharedString>,
+    /// Still readable while the notice leaves.
+    last_error: String,
     subscriptions: Vec<Subscription>,
 }
 
@@ -195,6 +214,15 @@ impl Shell {
             route: Route::SignIn,
             travel: Travel::Across,
             visits: 0,
+            page_in: Moment::default(),
+            list_in: Moment::default(),
+            shelf: None,
+            signed_in: Moment::default(),
+            flights: flight::Flights::default(),
+            carried: false,
+            leaving: None,
+            opened: None,
+            last_error: String::new(),
             subscriptions: Vec::new(),
         };
         shell.bind_inputs(window, cx);
@@ -205,6 +233,9 @@ impl Shell {
         self.sound.update(&view);
         if view.revision == self.state.revision {
             return;
+        }
+        if let Some(error) = &view.error {
+            self.last_error = error.to_string();
         }
         if self.page == Page::Queue {
             self.scroll.follow_queue(&self.state, &view);
@@ -235,6 +266,7 @@ impl Shell {
         if self.state.connected && !view.connected {
             self.page = Page::Library;
             self.library_pane = library::LibraryPane::default();
+            self.flights = flight::Flights::default();
             self.scroll = tracks::ListPositions::default();
             self.navigation = keyboard::Navigation::new(cx);
             self.images = artwork::Covers::new(cx);
@@ -391,16 +423,121 @@ impl Shell {
         }
     }
 
-    fn notice(&self, cx: &Context<Self>) -> Option<Div> {
-        let message = self.state.error.clone()?;
+    /// The collection on screen, by the name its cover flies under.
+    fn collection(&self) -> Option<SharedString> {
+        match self.route() {
+            Route::Collection(_) => match (&self.state.detail, &self.state.playlists.selected) {
+                (Some(album), _) => Some(flight::album(&album.id)),
+                (None, Some(list)) => Some(flight::playlist(&list.id)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// When the rows of the page being built began to arrive.
+    fn rows_in(&self) -> Moment {
+        if self.flights.behind() {
+            Moment::default()
+        } else {
+            self.list_in
+        }
+    }
+
+    /// Names what the list on this page shows, once there is something to
+    /// show. A different name means that new rows arrive.
+    fn shelf(&self) -> Option<(Route, String)> {
+        let state = &self.state;
+        let lists = &state.playlists;
+        let route = self.route();
+        let (name, vacant) = match route {
+            Route::SignIn => return None,
+            Route::Collection(_) => {
+                let vacant = if state.detail.is_some() {
+                    state.tracks.is_empty()
+                } else {
+                    lists.tracks.is_empty()
+                };
+                (self.collection()?.to_string(), vacant)
+            }
+            Route::Chooser(_) | Route::Page(Page::Playlists) => {
+                (String::new(), lists.items.is_empty())
+            }
+            Route::Page(Page::Library) => {
+                let songs = self.library_pane.show_songs;
+                let vacant = state.albums.is_empty() && state.results.is_empty();
+                (format!("{songs} {}", state.query), vacant)
+            }
+            Route::Page(Page::Discover) => {
+                let vacant = state.suggestions.is_empty()
+                    && (!state.discovery_query.is_empty() || state.artist_seeds.is_empty());
+                (state.discovery_query.clone(), vacant)
+            }
+            Route::Page(Page::Queue) => (String::new(), state.queue.is_empty()),
+            Route::Page(Page::Requests) => (String::new(), state.requests.is_empty()),
+            Route::Page(Page::Settings | Page::Diagnostics) => (String::new(), false),
+        };
+        (!vacant).then_some((route, name))
+    }
+
+    /// Decides what moves in this frame, before anything is built.
+    fn choreograph(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flights.begin_frame();
+        let (route, opened) = (self.route(), self.collection());
+        let moved = self.visits == 0 || route != self.route;
+        if moved {
+            self.travel = self.route.travel(route);
+            let cover = match (self.route, route) {
+                (Route::Page(from), Route::Collection(to)) if from == to => opened.clone(),
+                (Route::Collection(from), Route::Page(to)) if from == to => self.opened.take(),
+                _ => None,
+            };
+            self.carried = cover.is_some_and(|key| self.flights.depart(key, cx));
+            if !self.carried {
+                self.flights.land();
+            }
+            if self.route == Route::SignIn && self.state.connected {
+                self.signed_in = Moment::now(cx);
+            }
+            // An open collection takes its songs with it when it closes. Any
+            // other page is still there to fade out.
+            self.leaving = match self.route {
+                Route::Page(page) if self.visits > 0 && route != Route::SignIn => Some(page),
+                _ => None,
+            };
+            self.route = route;
+            self.visits += 1;
+            self.page_in = Moment::now(cx);
+            // A page someone returns to is as they left it.
+            self.list_in = Moment::default();
+        }
+        self.opened = opened;
+        let shelf = self.shelf();
+        if shelf != self.shelf {
+            let returning = moved && self.travel == Travel::Back;
+            if shelf.is_some() && !returning {
+                let wait = if moved && self.leaving.is_some() {
+                    FADE_THROUGH
+                } else {
+                    0.
+                };
+                self.list_in = Moment::after(wait, cx);
+            }
+            self.shelf = shelf;
+        }
+        if self.page_in.running(cx) || self.list_in.running(cx) || self.signed_in.running(cx) {
+            window.request_animation_frame();
+        }
+    }
+
+    fn notice(&self, cx: &Context<Self>) -> Reveal {
         let ink = cx.scheme().on_error_container;
-        Some(
-            banner(message, cx).child(
-                Button::icon_only("dismiss", Symbol::Close, "Dismiss")
-                    .colors(on_container(ink))
-                    .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
-            ),
-        )
+        let banner = banner(self.last_error.clone(), cx).child(
+            Button::icon_only("dismiss", Symbol::Close, "Dismiss")
+                .colors(on_container(ink))
+                .on_click(cx.listener(|this, _, _, _| this.client.send(Command::DismissError))),
+        );
+        reveal("notice", self.state.error.is_some(), 0., banner)
     }
 
     fn login_fields(&self, window: &Window, cx: &Context<Self>) -> Div {
@@ -441,7 +578,7 @@ impl Shell {
                     )),
             )
             .when(saved, |body| {
-                body.children(self.notice(cx)).child(
+                body.child(self.notice(cx).gap(16.)).child(
                     row()
                         .w_full()
                         .gap_2()
@@ -467,9 +604,12 @@ impl Shell {
             })
             .child(field("Server address", &self.server, false))
             .child(methods)
-            .when(!self.key_auth, |body| {
-                body.child(field("Username", &self.username, false))
-            })
+            .child(reveal(
+                "username",
+                !self.key_auth,
+                16.,
+                field("Username", &self.username, false),
+            ))
             .child(field(
                 if self.key_auth {
                     "Navidrome API key"
@@ -479,7 +619,7 @@ impl Shell {
                 &self.secret,
                 true,
             ))
-            .when(!saved, |body| body.children(self.notice(cx)))
+            .when(!saved, |body| body.child(self.notice(cx).gap(16.)))
             .child(
                 row().mt_2().child(
                     Button::new(
@@ -533,7 +673,7 @@ impl Shell {
                                 .type_style(Type::TitleLarge)
                                 .child("Connecting to Navidrome…"),
                         )
-                        .children(self.notice(cx).map(|notice| notice.max_w(px(480.)))),
+                        .child(div().w_full().max_w(px(480.)).child(self.notice(cx))),
                 )
                 .child(row().child(diagnostics(s.on_surface_variant)));
         }
@@ -558,7 +698,7 @@ impl Shell {
                             .flex_1()
                             .min_h_0()
                             .justify_center()
-                            .child(sign_in_shapes(stage, cx)),
+                            .child(sign_in_shapes(stage, self.page_in, cx)),
                     )
                     .child(
                         row()
@@ -568,28 +708,43 @@ impl Shell {
             )
             .child(
                 div()
-                    .id("sign-in")
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .overflow_y_scroll()
+                    .child(glide(&self.scroll.form))
                     .child(
-                        row()
-                            .min_h(size.height - px(2. * EDGE))
-                            .justify_center()
-                            .px_8()
-                            .py_6()
-                            .child(self.login_fields(window, cx)),
+                        div()
+                            .id("sign-in")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll.form)
+                            .child(
+                                row()
+                                    .min_h(size.height - px(2. * EDGE))
+                                    .justify_center()
+                                    .px_8()
+                                    .py_6()
+                                    .child(self.login_fields(window, cx)),
+                            ),
                     ),
             )
     }
 }
 
-/// The app's mark as a record among the shapes its controls are made of.
-fn sign_in_shapes(stage: f32, cx: &App) -> Div {
+/// The app's mark as a record among the shapes its controls are made of. They
+/// roll into place one after the other.
+fn sign_in_shapes(stage: f32, since: Moment, cx: &App) -> Div {
     let s = cx.scheme();
-    let at = |x: f32, y: f32, shape: Shape, side: f32, color: Hsla, turn: f32| {
+    let mut order = 0.;
+    let mut at = |x: f32, y: f32, shape: Shape, side: f32, color: Hsla, turn: f32| {
+        let delay = 0.07 * order;
+        order += 1.;
+        let grown = since.travel(delay, SLOW, cx);
+        let side = side * grown.max(0.01);
+        let turn = turn - 1.6 * (1. - grown);
         div()
+            .opacity(since.fade(delay, cx))
             .absolute()
             .left(px((x - side / 2.) * stage))
             .top(px((y - side / 2.) * stage))
@@ -614,7 +769,8 @@ fn sign_in_shapes(stage: f32, cx: &App) -> Div {
                     svg()
                         .path("music/mark.svg")
                         .size(px(stage * 0.34))
-                        .text_color(s.on_primary),
+                        .text_color(s.on_primary)
+                        .opacity(since.fade(0.3, cx)),
                 ),
         )
 }
@@ -639,9 +795,14 @@ fn clear_secret(input: &Entity<InputState>, window: &mut Window, cx: &mut App) {
 struct MusicWindow(Entity<Shell>);
 
 impl Render for MusicWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = self.0.read(cx);
         let s = cx.scheme();
+        if shell.signed_in.running(cx) {
+            window.request_animation_frame();
+        }
+        // The player comes up from below the window after signing in.
+        let below = 1. - shell.signed_in.travel(0.08, DEFAULT, cx);
         col()
             .image_cache(shell.images.clone())
             .size_full()
@@ -656,6 +817,8 @@ impl Render for MusicWindow {
             .when(shell.state.connected, |el| {
                 el.child(
                     div()
+                        .relative()
+                        .top(px((PLAYER_HEIGHT + 2. * EDGE) * below))
                         .p(px(EDGE))
                         .flex_shrink_0()
                         .child(shell.player.clone()),
@@ -708,6 +871,14 @@ fn main() -> anyhow::Result<()> {
                     let app = cx.new(|cx| {
                         cx.observe_window_appearance(window, |_, window, cx| {
                             follow_appearance(window.appearance(), cx);
+                        })
+                        .detach();
+                        // Windows only says so when asked, and this is the
+                        // moment someone comes back from its settings.
+                        cx.observe_window_activation(window, |_, window, cx| {
+                            if window.is_window_active() {
+                                gpui_base::apply_system_reduce_motion(cx);
+                            }
                         })
                         .detach();
                         MusicWindow(view)

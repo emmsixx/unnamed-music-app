@@ -1,6 +1,10 @@
 //! Material Symbols Rounded at weight 400. The filled form marks a selection
 //! or a transport control.
-use gpui::{AssetSource, SharedString, Styled, Svg, px, svg};
+use super::motion::{FAST, Moment, channel, stand};
+use gpui::{
+    App, AssetSource, Div, ElementId, Hsla, ParentElement, SharedString, Styled, Svg,
+    Transformation, Window, div, px, size, svg,
+};
 use gpui_kit_assets::AllAssets;
 use std::borrow::Cow;
 
@@ -79,6 +83,61 @@ impl Symbol {
     pub fn el(self, size: f32) -> Svg {
         svg().path(self.path()).size(px(size)).flex_shrink_0()
     }
+
+    /// Drawn larger or smaller without taking more or less room.
+    pub fn scaled(self, side: f32, scale: f32) -> Svg {
+        let scale = scale.max(0.);
+        self.el(side)
+            .with_transformation(Transformation::scale(size(scale, scale)))
+    }
+}
+
+struct Change {
+    now: Symbol,
+    before: Symbol,
+    at: Moment,
+}
+
+/// An icon that turns into the next one instead of being replaced by it:
+/// Play into Pause, a speaker into a muted one.
+pub fn morphing(
+    id: &ElementId,
+    icon: Symbol,
+    side: f32,
+    ink: Hsla,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let change = window.use_keyed_state(channel(id, "icon"), cx, |_, _| Change {
+        now: icon,
+        before: icon,
+        at: Moment::default(),
+    });
+    let (before, at) = change.update(cx, |change, cx| {
+        if change.now != icon {
+            change.before = std::mem::replace(&mut change.now, icon);
+            change.at = Moment::now(cx);
+        }
+        (change.before, change.at)
+    });
+    let slot = div().relative().size(px(side)).flex_shrink_0();
+    let shown = at.fade(0., cx);
+    if shown >= 1. && !at.running(cx) {
+        return slot.child(icon.el(side).text_color(ink));
+    }
+    window.request_animation_frame();
+    let t = at.travel(0.03, FAST, cx);
+    slot.child(
+        before
+            .scaled(side, stand(1. - 0.6 * t, cx))
+            .absolute()
+            .text_color(ink.opacity(1. - shown)),
+    )
+    .child(
+        icon.scaled(side, 0.4 + 0.6 * t)
+            .absolute()
+            .text_color(ink.opacity(shown)),
+    )
 }
 
 /// Everything stays in the binary, with no paths relative to the launch

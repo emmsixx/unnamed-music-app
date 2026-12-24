@@ -108,7 +108,7 @@ The desktop app follows [Material 3](https://m3.material.io) with its expressive
 
 On desktop, one surface belongs to the music. The player takes its colors from the cover that is playing and changes with it. Everything else stays in one quiet Material scheme that the listener picks, so playback is always the thing that stands out. Covers do the rest of the work.
 
-Shape and motion carry the personality. Buttons are pills that square off under the pointer. Play turns into a rounded square while music plays. The played part of the seek bar ripples and settles flat on pause. Missing covers, empty pages and waits use shapes from the Material library in place of illustrations.
+Shape and motion carry the personality. Buttons are pills that square off under the pointer. Play turns into a rounded square while music plays. The played part of the seek bar is a wave that travels while music plays and settles flat on pause. A cover flies from the library into the page it opens. Missing covers, empty pages and waits use shapes from the Material library in place of illustrations.
 
 On iPhone, follow a song from the library to a playlist and the player by its cover and waveform. The mini-player follows the system tab bar and opens Now Playing in a sheet.
 
@@ -136,7 +136,7 @@ On iPhone, follow a song from the library to a playlist and the player by its co
 
 **The Role Pair Rule.** Text and symbols use the "on" role of the container beneath them. Every pair keeps at least 4.5:1 in both appearances, for any cover and every theme color. A test holds this.
 
-State layers put the content color over its container at 8% for hover and 10% for press. Disabled content sits at 38% on a 10% container.
+State layers put the content color over its container at 8% for hover and 10% for press. Hover fades in, and a press spreads from the pointer to the edges of the control. Disabled content sits at 38% on a 10% container.
 
 ### iPhone
 
@@ -222,11 +222,11 @@ Desktop symbols are Material Symbols Rounded, stored in `apps/desktop/assets/sym
 
 `apps/desktop/src/material` owns every component. GPUI keeps activation, focus and accessibility.
 
-- **Buttons** come at 32, 40 and 56px. Use one filled button per page for its main action, tonal for the next one, outlined for a choice that ends something and text in dialogs. Each icon button names itself in a tooltip.
+- **Buttons** come at 32, 40 and 56px. Use one filled button per page for its main action, tonal for the next one, outlined for a choice that ends something and text in dialogs. Each icon button names itself in a tooltip, which stays away once the button is pressed.
 - **Connected groups** hold one choice among a few, such as the sign-in method and result type.
 - **Transport** is a standard button group. The pressed button grows by 15% and its neighbors give up the room, so the group stays put. Shuffle and Repeat fill when on.
 - **Sliders** split at a 4px handle with a 6px gap on both sides. The handle narrows to 2px while it is held or focused. Volume uses a 12px track and speed a 16px one. Volume shows its value in a bubble above the handle while it is held or focused. The seek bar uses a 4px track with a 3px wave on the played part, one crest every 40px.
-- **Popups** rise 8px above the button that opened them, on surface container high with 28px corners. The button squares off while its popup is open. Focus starts on the main control and returns to the button. Escape or a press anywhere outside closes the popup, and that press does nothing else.
+- **Popups** sit 8px above the button that opened them, on surface container high with 28px corners. They grow out of the button and shrink back into it. The button squares off while its popup is open. Focus starts on the main control and returns to the button. Escape or a press anywhere outside closes the popup, and that press does nothing else.
 - **Theme swatches** are 40px circles in each theme’s own primary. The chosen one turns into a cookie with a check, so color is never the only cue. Arrow keys move the choice.
 - **Text fields** keep a small label above the value. A secret has a Show button. Search bars hold their submit button in front and Clear behind.
 - **Focus** is a 3px secondary outline, 2px clear of the control. Rows draw it inside. Show it only after keyboard input.
@@ -235,9 +235,19 @@ Desktop symbols are Material Symbols Rounded, stored in `apps/desktop/assets/sym
 
 ### Motion
 
-Desktop uses the Material spring tokens. Corners, widths and handles use the fast spatial spring (damping 0.6, stiffness 800). Pages fade in over 280ms on the emphasized decelerate curve. Opening a collection or going back also slides it 30px. The player crossfades to a new cover's colors. Waits show the shape indicator at 30 frames a second. When the system asks for reduced motion, all of it stops.
+Whatever moves on desktop uses a Material spatial spring and may pass its target a little. Color and opacity ease and never overshoot.
 
-Keep the wave still while a song plays. Its crests appear as the song passes them, so playback asks for no frames beyond the clock.
+- **Springs.** Corners, widths and handles use the fast one (damping 0.6, stiffness 800). Pages, rows, popups and the rail use the default one (0.8, 380). A cover crossing the window uses the slow one (0.8, 200).
+- **Fades** take 130ms for hover and press and 220ms for everything else. A new theme color, or a switch between light and dark, crossfades the whole window over 320ms. The player takes 450ms to reach a new cover's colors.
+- **Between destinations** the old page fades out first. The new one rises 20px as it fades in. The outgoing page takes no input.
+- **Opening a collection** carries its cover from the tile or row to the page, and back again on return. Without a cover on screen to start from, the page slides 56px sideways.
+- **Rows and tiles** follow each other in, 28ms apart, when their page opens or their results arrive. After the fifteenth they come together. Rows scrolled into view later are already at rest. A cover fades in once it is decoded.
+- **Song changes** follow the direction through the queue. The old title is gone before the new one is legible. Within an album the cover stays still.
+- **The wheel** glides a list to its next stop without passing it. Trackpads, the scrollbar and the keyboard move it directly.
+- **The wave** advances one crest every 1.8 seconds at 20 frames a second, which is as smooth as its pace needs. It stands still in a window that is hidden or behind another one.
+- **Waits** show the shape indicator at 30 frames a second.
+
+**The Stillness Rule.** With the system's reduced motion on, nothing slides, grows, flies or flows. The fades stay, so a change can still be seen happening. Read the setting again when the listener returns to the window.
 
 ### Sign-in and navigation
 

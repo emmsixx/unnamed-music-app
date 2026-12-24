@@ -2,8 +2,9 @@
 //! states and the shared card and list shapes.
 use super::{
     Button, Emphasis, Shape, Symbol, Tones, Type, TypeScale,
-    color::{HOVER, Scheme, layer},
-    motion,
+    color::Scheme,
+    motion::{DEFAULT, Moment, Physics, fading, lerp},
+    touch::state_layer,
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -49,12 +50,31 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     }
 }
 
-/// Corner radii of one item in a segmented list.
-pub fn segment_corners<E: Styled>(el: E, first: bool, last: bool) -> E {
+/// Corner radii of one item in a segmented list. A `lifted` item, such as the
+/// song that is playing, rounds all of them.
+pub fn segment(first: bool, last: bool, lifted: f32) -> Corners<Pixels> {
     const INNER: f32 = 4.;
     const OUTER: f32 = 16.;
-    el.rounded_t(px(if first { OUTER } else { INNER }))
-        .rounded_b(px(if last { OUTER } else { INNER }))
+    let side = |outer: bool| {
+        px(if outer {
+            OUTER
+        } else {
+            lerp(INNER, OUTER, lifted)
+        })
+    };
+    Corners {
+        top_left: side(first),
+        top_right: side(first),
+        bottom_left: side(last),
+        bottom_right: side(last),
+    }
+}
+
+pub fn rounded<E: Styled>(el: E, corners: Corners<Pixels>) -> E {
+    el.rounded_tl(corners.top_left)
+        .rounded_tr(corners.top_right)
+        .rounded_bl(corners.bottom_left)
+        .rounded_br(corners.bottom_right)
 }
 
 /// Space between the items of a segmented list.
@@ -118,13 +138,19 @@ pub fn empty(icon: Symbol, title: &'static str, detail: &'static str, cx: &App) 
                 .justify_center()
                 .size(px(120.))
                 .mb_4()
-                .child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .child(Shape::Cookie9.el(120., s.secondary_container)),
-                )
-                .child(icon.el(48.).text_color(s.on_secondary_container)),
+                .child(div().absolute().inset_0().with_animation(
+                    ("empty", icon as usize),
+                    Animation::new(Duration::from_millis(700)),
+                    move |el, t| {
+                        // It rolls in and comes to rest behind the icon.
+                        let grown = Physics(0.7, 200.).at(t * 0.7);
+                        let side = 120. * grown.max(0.01);
+                        el.child(div().absolute().inset(px((120. - side) / 2.)).child(
+                            Shape::Cookie9.turned(side, s.secondary_container, 1.4 * (grown - 1.)),
+                        ))
+                    },
+                ))
+                .child(icon.el(48.).relative().text_color(s.on_secondary_container)),
         )
         .child(div().type_style(Type::TitleLarge).child(title))
         .child(supporting(detail, cx).max_w(px(420.)))
@@ -192,13 +218,15 @@ pub fn text_field(
         .cursor_text()
         .when(disabled, |el| el.opacity(0.6))
         .when(!disabled, |el| {
-            el.hover(|el| el.bg(layer(container, s.on_surface, HOVER)))
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            el.child(state_layer(s.on_surface, px(16.))).on_mouse_down(
+                MouseButton::Left,
+                move |_, window, cx| {
                     let focus = target.focus_handle(cx);
                     if !focus.is_focused(window) {
                         focus.focus(window, cx);
                     }
-                })
+                },
+            )
         })
         .child(
             col()
@@ -222,16 +250,25 @@ pub fn text_field(
                 ),
         )
         .children(reveal)
-        .when(focused, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(16.))
-                    .border_2()
-                    .border_color(s.primary),
-            )
-        })
+        .child(focus_edge(state, focused, 16., s.primary))
+}
+
+/// The outline of the field that has the keyboard. It fades with the focus.
+fn focus_edge(
+    state: &Entity<InputState>,
+    focused: bool,
+    radius: f32,
+    ink: Hsla,
+) -> impl IntoElement {
+    fading(("focus-edge", state.entity_id()), focused, move |shown| {
+        div()
+            .absolute()
+            .inset_0()
+            .rounded(px(radius))
+            .border_2()
+            .border_color(ink)
+            .opacity(shown)
+    })
 }
 
 /// The M3 search bar, with the submit action as its leading icon.
@@ -268,7 +305,7 @@ pub fn search_field(
         .rounded_full()
         .bg(container)
         .cursor_text()
-        .hover(|el| el.bg(layer(container, s.on_surface, HOVER)))
+        .child(state_layer(s.on_surface, px(28.)))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             let focus = target.focus_handle(cx);
             if !focus.is_focused(window) {
@@ -284,16 +321,12 @@ pub fn search_field(
                 .h(px(40.)),
         )
         .children(clear)
-        .when(focused && window.last_input_was_keyboard(), |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded_full()
-                    .border_2()
-                    .border_color(s.primary),
-            )
-        })
+        .child(focus_edge(
+            state,
+            focused && window.last_input_was_keyboard(),
+            28.,
+            s.primary,
+        ))
 }
 
 pub struct Confirm {
@@ -373,21 +406,37 @@ pub enum Travel {
     Back,
 }
 
-/// Content enters with a short fade. Going deeper or back also slides.
-pub fn enter(content: Div, serial: usize, travel: Travel) -> impl IntoElement {
-    let slide = match travel {
-        Travel::Across => 0.,
-        Travel::Forward => 30.,
-        Travel::Back => -30.,
-    };
-    content.with_animation(
-        ("page", serial),
-        Animation::new(Duration::from_millis(280)).with_easing(motion::decelerate),
-        move |el, t| {
-            el.opacity(0.2 + 0.8 * t.clamp(0., 1.))
-                .left(px(slide * (1. - t)))
-        },
-    )
+/// Content fades in as it comes to rest. Destinations rise into place, and
+/// going deeper or back moves sideways. A `carried` page has a cover flying
+/// into it, which already shows where it came from. A page that follows
+/// another one waits `delay` seconds for it to clear.
+pub fn enter(
+    content: Div,
+    (since, delay): (Moment, f32),
+    travel: Travel,
+    carried: bool,
+    cx: &App,
+) -> Div {
+    let left = 1. - since.travel(delay, DEFAULT, cx);
+    let content = content.opacity(since.fade(delay, cx));
+    match travel {
+        _ if carried => content,
+        Travel::Across => content.top(px(20. * left)),
+        Travel::Forward => content.left(px(56. * left)),
+        Travel::Back => content.left(px(-56. * left)),
+    }
+}
+
+/// One of several rows or tiles that arrive together, each a beat after the
+/// one before it. Nobody waits for the end of a long list.
+pub fn arrive<E: Styled>(item: E, since: Moment, order: usize, cx: &App) -> E {
+    if !since.running(cx) {
+        return item;
+    }
+    let delay = 0.028 * order.min(14) as f32;
+    item.relative()
+        .top(px(32. * (1. - since.travel(delay, DEFAULT, cx))))
+        .opacity(since.fade(delay, cx))
 }
 
 /// Reaches past every edge of the window behind a popup, so the press that
@@ -401,26 +450,6 @@ pub fn backdrop(window: &Window) -> Div {
         .w(size.width * 3.)
         .h(size.height * 3.)
         .occlude()
-}
-
-/// A popup above its button rises the last few pixels into place. GPUI fades
-/// a surface and its shadow separately, so the shadow waits until the surface
-/// covers it.
-pub fn rise(id: &'static str, surface: Stateful<Div>) -> impl IntoElement {
-    surface.with_animation(
-        id,
-        Animation::new(Duration::from_millis(200)).with_easing(motion::decelerate),
-        |el, t| {
-            let t = t.clamp(0., 1.);
-            el.opacity(t).top(px(8. * (1. - t))).shadow(vec![BoxShadow {
-                color: black().opacity(0.24 * t.powi(3)),
-                offset: point(px(0.), px(4.)),
-                blur_radius: px(16.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-        },
-    )
 }
 
 /// The color of a list item for its state.

@@ -236,6 +236,7 @@ impl Shell {
         };
         let s = cx.scheme();
         let (container, ink) = item_color(&s, false);
+        let corners = segment(i == 0, i + 1 == items.len(), 0.);
         let item = row()
             .id((ElementId::from("playlist"), id.clone()))
             .tooltip(tip(info.name.clone()))
@@ -245,6 +246,7 @@ impl Shell {
             .gap_4()
             .border_3()
             .border_color(s.secondary.opacity(0.))
+            .relative()
             .bg(container)
             .text_color(ink)
             .role(if disabled {
@@ -256,7 +258,7 @@ impl Shell {
             .when(!disabled, |item| {
                 self.list_item(item, keyboard::Collection::Playlists, i, cx)
                     .cursor_pointer()
-                    .hover(|el| el.bg(layer(container, ink, HOVER)))
+                    .child(state_layer(ink, corners).outset(3.))
                     .focus_visible(|el| el.border_color(s.secondary))
                     .on_click(cx.listener(move |this, _, _, _| {
                         if let Some(song) = &this.adding {
@@ -271,8 +273,21 @@ impl Shell {
                     }))
             })
             .child(
-                self.playlist_art
-                    .tile(self, items, i, info.cover_art.as_deref(), (56., 8.), cx),
+                self.flights.perch(
+                    flight::playlist(&info.id),
+                    self.state
+                        .artwork(info.cover_art.as_deref())
+                        .map(str::to_owned),
+                    8.,
+                    self.playlist_art.tile(
+                        self,
+                        items,
+                        i,
+                        info.cover_art.as_deref(),
+                        (56., 8.),
+                        cx,
+                    ),
+                ),
             )
             .child(
                 col()
@@ -306,7 +321,7 @@ impl Shell {
             .w_full()
             .h(px(72. + SEGMENT_GAP))
             .pb(px(SEGMENT_GAP))
-            .child(segment_corners(item, i == 0, i + 1 == items.len()))
+            .child(rounded(item, corners))
     }
 
     pub(super) fn playlist_detail(
@@ -360,7 +375,12 @@ impl Shell {
                     })),
             ],
         }
-        .render(songs, layout, cx)
+        .render(
+            songs,
+            (&self.flights, flight::playlist(&info.id)),
+            layout,
+            cx,
+        )
     }
 
     pub(super) fn remove_button(

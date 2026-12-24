@@ -133,16 +133,55 @@ impl Tint {
     }
 
     fn scheme(&mut self, window: &mut Window, cx: &mut App) -> Scheme {
-        // Every change moves the spring by one, so a skip during a fade
+        // Every change moves the fade by one, so a skip in the middle of it
         // continues from the colors on screen.
-        let spring = slow_effects("tint".into(), self.changes as f32, window, cx);
-        self.shown = (spring + 1. - self.changes as f32).clamp(0., 1.);
-        let dark = cx.is_dark();
+        let reached = slow_effects("tint".into(), self.changes as f32, window, cx);
+        self.shown = (reached + 1. - self.changes as f32).clamp(0., 1.);
+        let shade = cx.shade();
         if self.shown >= 1. {
-            self.to.scheme(dark)
+            self.to.shaded(shade)
         } else {
-            self.from.scheme(dark).mix(self.to.scheme(dark), self.shown)
+            let from = self.from.shaded(shade);
+            from.mix(self.to.shaded(shade), self.shown)
         }
+    }
+}
+
+/// One song giving way to the next. A skip pushes the old one out ahead of
+/// the new one, in the direction of the skip.
+struct Handover {
+    since: Moment,
+    /// Where the new song comes from: 1 for the right, -1 for the left.
+    side: f32,
+    title: String,
+    artist: String,
+    cover: Option<String>,
+    /// Two songs of one album leave the cover alone.
+    same_cover: bool,
+}
+
+impl Handover {
+    fn between(old: &Snapshot, new: &Snapshot, cx: &App) -> Option<Self> {
+        let (before, after) = (old.now_playing(), new.now_playing());
+        if before.map(|song| &song.id) == after.map(|song| &song.id) {
+            return None;
+        }
+        let art = |song: Option<&music_core::Track>| song.and_then(|song| song.cover_art.clone());
+        Some(Self {
+            since: Moment::now(cx),
+            // A new queue always comes from the front.
+            side: if Arc::ptr_eq(&old.queue, &new.queue) && new.current < old.current {
+                -1.
+            } else {
+                1.
+            },
+            title: before.map_or_else(String::new, |song| song.title.clone()),
+            artist: before.map_or_else(String::new, |song| song.artist.clone()),
+            cover: old
+                .artwork(before.and_then(|song| song.cover_art.as_deref()))
+                .map(str::to_owned),
+            same_cover: before.is_some() && art(before) == art(after),
+        })
     }
 }
 
@@ -155,6 +194,7 @@ pub struct Player {
     seek: Entity<SliderState>,
     scrub: Scrub,
     tint: Tint,
+    handover: Option<Handover>,
     position: u32,
     clock: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -242,6 +282,7 @@ impl Player {
             seek,
             scrub: Scrub::Idle,
             tint: Tint::new(cx.accent().palette().at_rest()),
+            handover: None,
             position: 0,
             clock: None,
             _subscriptions: vec![s1, s2, s3, visibility, focus],
@@ -273,6 +314,9 @@ impl Player {
             self.volume.update(cx, |slider, cx| {
                 slider.set_value(f32::from(state.volume.percent()), window, cx)
             });
+        }
+        if let Some(handover) = Handover::between(&self.state, &state, cx) {
+            self.handover = Some(handover);
         }
         self.state = state;
         self.follow_cover(cx);
@@ -489,6 +533,7 @@ impl Player {
             track: 12.,
             handle: 28.,
             wave: 0.,
+            flowing: false,
             bubble: Some(Bubble {
                 unit: "%",
                 container: s.inverse_surface,
@@ -496,12 +541,12 @@ impl Player {
             }),
         };
         let speed = speed::speed_button(
-            &self.client,
-            &self.speed,
-            &self.speed_focus,
+            (&self.client, &self.speed, &self.speed_focus),
             self.state.speed,
             narrow,
             *s,
+            window,
+            cx,
         );
         row()
             .id("playback-levels")
@@ -568,6 +613,8 @@ impl Player {
             track: 4.,
             handle: 24.,
             wave: wave.max(0.001),
+            // Nobody is looking at it behind another window.
+            flowing: wave > 0.05 && window.is_window_active() && window.is_visible(),
             bubble: None,
         };
         row()
@@ -600,6 +647,74 @@ impl Player {
 
     fn song(&self, layout: &PlayerLayout, cx: &Context<Self>) -> impl IntoElement + use<> {
         let track = self.state.now_playing();
+        let side = if layout.narrow { 64. } else { 80. };
+        let handover = self
+            .handover
+            .as_ref()
+            .filter(|handover| handover.since.running(cx));
+        let since = handover.map_or_else(Moment::default, |handover| handover.since);
+        let from = handover.map_or(0., |handover| handover.side);
+        // The words of the last song are gone before the next ones are legible.
+        let leaving = (since.fade(0., cx) * 1.8).min(1.);
+        let words = |title: String, artist: String| {
+            (
+                div()
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .type_style(Type::TitleMedium)
+                    .child(title),
+                div().truncate().child(artist),
+            )
+        };
+        let line = |line: Div, delay: f32| {
+            let left = 1. - since.travel(delay, DEFAULT, cx);
+            let shown = since.fade(delay, cx);
+            // With nothing sliding, the two would lie on top of each other.
+            let shown = if cx.reduce_motion() {
+                (shown * 2.25 - 1.25).max(0.)
+            } else {
+                shown
+            };
+            line.relative().left(px(36. * from * left)).opacity(shown)
+        };
+        let (title, artist) = match track {
+            Some(song) => words(
+                song.title.clone(),
+                if self.state.show_buffering {
+                    "Buffering…".into()
+                } else {
+                    song.artist.clone()
+                },
+            ),
+            None => words("Nothing playing".into(), "Pick an album to start".into()),
+        };
+        let place = |file: Option<&str>, scale: f32, shift: f32| {
+            let width = side * scale;
+            cover(file, width, 16. * scale, cx)
+                .absolute()
+                .top(px((side - width) / 2.))
+                .left(px((side - width) / 2. + shift))
+        };
+        let sleeve = div().relative().size(px(side)).flex_shrink_0();
+        let file = self
+            .state
+            .artwork(track.and_then(|song| song.cover_art.as_deref()));
+        let sleeve = match handover.filter(|handover| !handover.same_cover) {
+            Some(old) => {
+                let gone = since.fade(0., cx);
+                let left = if cx.reduce_motion() { 0. } else { gone };
+                let grown = since.travel(0., DEFAULT, cx);
+                sleeve
+                    .when(gone < 1. && !old.title.is_empty(), |el| {
+                        el.child(
+                            place(old.cover.as_deref(), 1. - 0.3 * left, -20. * from * left)
+                                .opacity(1. - gone),
+                        )
+                    })
+                    .child(place(file, 0.6 + 0.4 * grown, 20. * from * (1. - grown)).opacity(gone))
+            }
+            None => sleeve.child(place(file, 1., 0.)),
+        };
         row()
             .id(("playing-song", self.state.track_revision))
             .when_some(track, |info, song| {
@@ -619,38 +734,27 @@ impl Player {
             .flex_shrink_0()
             .min_w_0()
             .gap(px(if layout.narrow { 12. } else { 16. }))
-            .when(track.is_some(), |el| {
-                el.child(cover(
-                    self.state
-                        .artwork(track.and_then(|t| t.cover_art.as_deref())),
-                    if layout.narrow { 64. } else { 80. },
-                    16.,
-                    cx,
-                ))
-            })
+            .when(track.is_some(), |el| el.child(sleeve))
             .child(
-                col()
+                div()
+                    .relative()
                     .min_w_0()
                     .flex_1()
-                    .child(
-                        div()
-                            .line_clamp(2)
-                            .text_ellipsis()
-                            .type_style(Type::TitleMedium)
-                            .child(
-                                track
-                                    .map_or("Nothing playing", |t| t.title.as_str())
-                                    .to_owned(),
-                            ),
-                    )
-                    .child(match track {
-                        Some(t) => div().truncate().child(if self.state.show_buffering {
-                            "Buffering…".into()
-                        } else {
-                            t.artist.clone()
-                        }),
-                        None => div().child("Pick an album to start"),
-                    }),
+                    .when_some(handover.filter(|_| leaving < 1.), |el, old| {
+                        let (title, artist) = words(old.title.clone(), old.artist.clone());
+                        let left = if cx.reduce_motion() { 0. } else { leaving };
+                        el.child(
+                            col()
+                                .absolute()
+                                .inset_0()
+                                .justify_center()
+                                .left(px(-24. * from * left))
+                                .opacity(1. - leaving)
+                                .child(title.flex_shrink_0())
+                                .child(artist.flex_shrink_0()),
+                        )
+                    })
+                    .child(col().child(line(title, 0.05)).child(line(artist, 0.09))),
             )
     }
 }
@@ -659,6 +763,13 @@ impl Render for Player {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let layout = PlayerLayout::new(window.viewport_size().width.into());
         let s = self.tint.scheme(window, cx);
+        if let Some(handover) = &self.handover {
+            if handover.since.running(cx) {
+                window.request_animation_frame();
+            } else {
+                self.handover = None;
+            }
+        }
         let song = self.song(&layout, cx);
         row()
             .w_full()

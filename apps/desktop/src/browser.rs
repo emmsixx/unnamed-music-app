@@ -37,7 +37,8 @@ const DESTINATIONS: [(Page, &str, (Symbol, Symbol)); 7] = [
 ];
 
 impl Shell {
-    fn rail(&self, layout: Layout, cx: &Context<Self>) -> Div {
+    /// `open` is how far the rail has got between its two forms.
+    fn rail(&self, layout: Layout, open: f32, cx: &Context<Self>) -> Div {
         let expanded = layout.expanded;
         // Seven destinations fit the smallest window without scrolling.
         let item = if layout.height >= 580. { 64. } else { 56. };
@@ -59,7 +60,10 @@ impl Shell {
             cx.notify();
         }));
         let queued = self.state.queue.len();
+        let away = 1. - self.signed_in.travel(0., DEFAULT, cx);
         col()
+            .relative()
+            .left(px(-layout.rail * away))
             .w(px(layout.rail))
             .flex_shrink_0()
             .h_full()
@@ -69,14 +73,12 @@ impl Shell {
                     .flex_shrink_0()
                     .h(px(40.))
                     .mb_3()
-                    .when(expanded, |el| el.pl(px(20.)))
-                    .when(!expanded, |el| el.justify_center())
+                    .pl(px(lerp((COLLAPSED - 40.) / 2., 20., open)))
                     .child(menu),
             )
             .child(
                 col()
-                    .when(!expanded, |el| el.gap_1())
-                    .when(expanded, |el| el.px(px(EDGE)))
+                    .gap(px((4. * (1. - open)).max(0.)))
                     .children(DESTINATIONS.map(|(page, name, icon)| {
                         RailItem::new(
                             name,
@@ -84,7 +86,7 @@ impl Shell {
                             self.page == page,
                             cx.listener(move |this, _, _, cx| this.navigate(page, cx)),
                         )
-                        .expanded(expanded)
+                        .open(open)
                         .height(item)
                         .count(if page == Page::Queue {
                             queued
@@ -93,6 +95,65 @@ impl Shell {
                         })
                     })),
             )
+    }
+
+    fn page(
+        &mut self,
+        page: Page,
+        layout: Layout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let content = match page {
+            Page::Library => self.library(layout, window, cx),
+            Page::Playlists => self.playlist_index(layout, window, cx),
+            Page::Queue => self.queue(layout, cx),
+            Page::Discover => self.discover(layout, window, cx),
+            Page::Requests => self.requests(cx),
+            Page::Settings => self.settings_page(window, cx),
+            Page::Diagnostics => self.diagnostics(layout, window, cx),
+        };
+        content.size_full()
+    }
+
+    fn settings_page(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        // The colors on this page have hover circles that reach outside it.
+        let gutter = px(SCROLL_GUTTER);
+        let content = self.settings(window, cx).pb(px(MARGIN));
+        col().child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .mx(-gutter)
+                .child(glide(&self.scroll.form))
+                .child(
+                    div()
+                        .id("settings-page")
+                        .size_full()
+                        .px(gutter)
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll.form)
+                        .child(content),
+                )
+                .vertical_scrollbar(&self.scroll.form),
+        )
+    }
+
+    fn arriving(&self, content: Div, cx: &App) -> Div {
+        // With nothing to wait for, the page is quick to fill the pane.
+        let delay = if self.leaving.is_some() {
+            FADE_THROUGH
+        } else {
+            -0.05
+        };
+        enter(
+            content,
+            (self.page_in, delay),
+            self.travel,
+            self.carried,
+            cx,
+        )
     }
 
     pub(super) fn search_bar(&self, page: Page, window: &Window, cx: &Context<Self>) -> Div {
@@ -197,7 +258,8 @@ impl Shell {
         );
         let s = cx.scheme();
         let segment = |first, last| {
-            segment_corners(col().w_full().p_4().bg(s.surface_container), first, last)
+            let el = col().w_full().p_4().bg(s.surface_container);
+            rounded(el, material::segment(first, last, 0.))
         };
         let service = |icon: Symbol, title: &'static str, detail: &'static str| {
             row()
@@ -364,11 +426,12 @@ impl Shell {
         )
     }
 
-    fn snackbar(&self, cx: &Context<Self>) -> impl IntoElement {
+    fn snackbar(&self, shown: f32, risen: f32, cx: &Context<Self>) -> Div {
         let s = cx.scheme();
         row()
             .absolute()
-            .bottom(px(EDGE))
+            .bottom(px(EDGE - 40. * (1. - risen)))
+            .opacity(shown)
             .left_0()
             .w_full()
             .justify_center()
@@ -383,11 +446,6 @@ impl Shell {
                     .text_color(s.inverse_on_surface)
                     .shadow_md()
                     .child("Playlist saved"),
-            )
-            .with_animation(
-                "snackbar",
-                Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
-                |el, t| el.opacity(t).bottom(px(EDGE - 16. * (1. - t))),
             )
     }
 }
@@ -406,57 +464,47 @@ impl Render for Shell {
                 shell.import_art.finish_frame();
             }
         });
-        let route = self.route();
-        if route != self.route {
-            self.travel = self.route.travel(route);
-            self.route = route;
-            self.visits += 1;
-        }
+        self.choreograph(window, cx);
+        let route = self.route;
+        // Every visit is its own page, so nothing carries on from the last.
+        let page = div().id(("page", self.visits)).size_full();
         let shell = col().relative().size_full();
         if route == Route::SignIn {
-            return shell.child(enter(
-                self.login_form(window, cx).relative(),
-                self.visits,
-                self.travel,
-            ));
+            let form = self.login_form(window, cx).relative();
+            return shell.child(page.child(self.arriving(form, cx)));
         }
         let connected = self.state.connected;
-        let layout = if connected {
-            Layout::new(window.viewport_size(), self.rail_expanded)
+        let (layout, open) = if connected {
+            let layout = Layout::new(window.viewport_size(), self.rail_expanded);
+            let target = if layout.expanded { 100. } else { 0. };
+            let open = default_spatial("rail".into(), target, window, cx) / 100.;
+            (layout.with_rail(lerp(COLLAPSED, EXPANDED, open)), open)
         } else {
-            Layout::without_rail(window.viewport_size())
+            (Layout::without_rail(window.viewport_size()), 0.)
         };
-        let settings = route == Route::Page(Page::Settings);
-        let content = if self.adding.is_some() {
-            self.playlist_index(layout, window, cx)
-        } else if let Some(album) = &self.state.detail {
-            self.album(album, layout, cx)
-        } else {
-            match self.page {
-                Page::Library => self.library(layout, window, cx),
-                Page::Playlists => match &self.state.playlists.selected {
-                    Some(info) => self.playlist_detail(info, layout, cx),
-                    None => self.playlist_index(layout, window, cx),
-                },
-                Page::Queue => self.queue(layout, cx),
-                Page::Discover => self.discover(layout, window, cx),
-                Page::Requests => self.requests(cx),
-                Page::Settings => self.settings(window, cx),
-                Page::Diagnostics => self.diagnostics(layout, window, cx),
-            }
+        let saved = self.show_saved;
+        let shown = fade("saved-shown".into(), saved, FADE, window, cx);
+        let target = if saved { 100. } else { 0. };
+        let risen = default_spatial("saved-risen".into(), target, window, cx) / 100.;
+        let risen = stand(risen, cx);
+        // Still on its way out while the new page comes in.
+        let gone = self.page_in.fade(-0.08, cx);
+        let leaving = self.leaving.filter(|_| gone < 1.).map(|page| {
+            let flights = self.flights.clone();
+            let page = flights.while_behind(|| self.page(page, layout, window, cx));
+            let page = div().id(("page", self.visits - 1)).size_full().child(page);
+            flights.backstage(page, 1. - gone)
+        });
+        let content = match route {
+            Route::Page(page) => self.page(page, layout, window, cx),
+            Route::Chooser(_) => self.playlist_index(layout, window, cx).size_full(),
+            _ => match (&self.state.detail, &self.state.playlists.selected) {
+                (Some(album), _) => self.album(album, layout, cx).size_full(),
+                (None, Some(info)) => self.playlist_detail(info, layout, cx).size_full(),
+                _ => div(),
+            },
         };
         self.reveal_after_resize(window);
-        let content = if settings {
-            col().size_full().child(
-                div()
-                    .id("settings-page")
-                    .size_full()
-                    .child(content.pb(px(MARGIN)))
-                    .overflow_y_scrollbar(),
-            )
-        } else {
-            content.size_full()
-        };
         let pane = col()
             .flex_1()
             .min_w_0()
@@ -467,18 +515,22 @@ impl Render for Shell {
             .pt(px(20.))
             .px(px(MARGIN))
             .gap_3()
-            .children(self.notice(cx))
-            .child(div().flex_1().min_h_0().w_full().child(enter(
-                content.relative(),
-                self.visits,
-                self.travel,
-            )));
+            .child(self.notice(cx).gap(12.))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .children(leaving)
+                    .child(page.child(self.arriving(content.relative(), cx))),
+            );
         shell
             .child(
                 row()
                     .items_start()
                     .size_full()
-                    .when(connected, |el| el.child(self.rail(layout, cx)))
+                    .when(connected, |el| el.child(self.rail(layout, open, cx)))
                     .child(
                         div()
                             .flex_1()
@@ -490,6 +542,6 @@ impl Render for Shell {
                             .child(pane.size_full()),
                     ),
             )
-            .when(self.show_saved, |el| el.child(self.snackbar(cx)))
+            .when(shown > 0., |el| el.child(self.snackbar(shown, risen, cx)))
     }
 }

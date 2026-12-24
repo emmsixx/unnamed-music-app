@@ -2,8 +2,11 @@
 //! focus and accessibility, this file owns the M3 anatomy.
 use super::{
     Symbol, Tones, Type, TypeScale,
-    color::{DISABLED, DISABLED_CONTAINER, HOVER, PRESSED, Scheme, layer},
-    motion, tip,
+    color::{DISABLED, DISABLED_CONTAINER, Scheme, mix},
+    motion::{self, FADE},
+    symbols::morphing,
+    tip,
+    touch::state_layer,
 };
 use gpui::{prelude::*, *};
 
@@ -318,11 +321,15 @@ impl RenderOnce for Button {
             }
             colors
         });
-        let (container, content) = if selected {
-            (base.selected_container, base.selected_content)
-        } else {
-            (base.container, base.content)
-        };
+        let on = motion::fade(
+            motion::channel(&self.id, "selected"),
+            selected,
+            FADE,
+            window,
+            cx,
+        );
+        let container = mix(base.container, base.selected_container, on);
+        let content = mix(base.content, base.selected_content, on);
         let (container, content) = if self.disabled {
             let ink = self.colors.map_or(scheme.on_surface, |c| c.content);
             let faded = ink.opacity(if container.a == 0. {
@@ -382,20 +389,15 @@ impl RenderOnce for Button {
                     .into_any_element(),
             )
         } else {
-            self.icon
-                .map(|icon| icon.el(icon_size).text_color(content).into_any_element())
-        };
-        let hover = if container.a == 0. {
-            content.opacity(HOVER)
-        } else {
-            layer(container, content, HOVER)
-        };
-        let active = if container.a == 0. {
-            content.opacity(PRESSED)
-        } else {
-            layer(container, content, PRESSED)
+            self.icon.map(|icon| {
+                morphing(&self.id, icon, icon_size, content, window, cx).into_any_element()
+            })
         };
         let outlined = self.style == Emphasis::Outlined && self.colors.is_none() && !selected;
+        // Once pressed, a button needs no explaining until the pointer returns.
+        let used = window.use_keyed_state(motion::channel(&self.id, "used"), cx, |_, _| false);
+        let known = *used.read(cx);
+        let spent = used.clone();
         let release = press.clone();
         let release_out = press.clone();
         let width_key = motion::channel(&self.id, "width");
@@ -423,13 +425,17 @@ impl RenderOnce for Button {
             })
             .when(!off, |el| {
                 el.cursor_pointer()
-                    .hover(|el| el.bg(hover))
-                    .active(|el| el.bg(active))
                     .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        spent.write(cx, true);
                         press.update(cx, |state, cx| {
                             *state = Some(index);
                             cx.notify();
                         })
+                    })
+                    .on_hover(move |over, _, cx| {
+                        if !over && *used.read(cx) {
+                            used.write(cx, false);
+                        }
                     })
                     .on_mouse_up(MouseButton::Left, move |_, _, cx| lift(&release, index, cx))
                     .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
@@ -439,7 +445,7 @@ impl RenderOnce for Button {
             .when_some(self.open, |el, open| el.aria_expanded(open))
             // The popup already says what its button is for.
             .when_some(
-                self.tooltip.filter(|_| self.open != Some(true)),
+                self.tooltip.filter(|_| !known && self.open != Some(true)),
                 |el, text| el.tooltip(tip(text)),
             )
             .when_some(self.on_click, |el, handler| el.on_click(handler));
@@ -462,7 +468,17 @@ impl RenderOnce for Button {
         } else {
             button
         };
+        let edges = Corners {
+            top_left: px(corners.0),
+            bottom_left: px(corners.0),
+            top_right: px(corners.1),
+            bottom_right: px(corners.1),
+        };
         button
+            .when(!off, |el| {
+                let border = if outlined { 1. } else { 0. };
+                el.child(state_layer(content, edges).outset(border))
+            })
             .when(self.show_label, |el| {
                 let icon_side = if leading.is_some() {
                     // Optical balance: the icon carries its own side bearing.

@@ -1,5 +1,7 @@
 //! A row of theme colors. One tab stop, and arrow keys move the choice.
-use super::{Accent, HOVER, Shape, Symbol, Tones, button::focus_ring, motion, tip};
+use super::{
+    Accent, FADE, Shape, Symbol, Tones, button::focus_ring, motion, tip, touch::state_layer,
+};
 use gpui::{prelude::*, *};
 use gpui_base::{Radio, RadioGroup};
 use std::rc::Rc;
@@ -17,7 +19,7 @@ pub fn swatches<F: Fn(Accent, &mut Window, &mut App) + 'static>(
     cx: &mut App,
 ) -> impl IntoElement + use<F> {
     let s = cx.scheme();
-    let dark = cx.is_dark();
+    let shade = cx.shade();
     let choose = Rc::new(choose);
     let count = Accent::ALL.len();
     let items = Accent::ALL.into_iter().enumerate().map(|(index, accent)| {
@@ -30,8 +32,10 @@ pub fn swatches<F: Fn(Accent, &mut Window, &mut App) + 'static>(
         let focused = focus.is_focused(window) && window.last_input_was_keyboard();
         // Ten steps, as the spring settles on tenths.
         let turned = if on { 10. } else { 0. };
-        let shape = motion::fast_spatial(motion::channel(&id, "shape"), turned, window, cx) / 10.;
-        let colors = accent.palette().scheme(dark);
+        let shape =
+            motion::default_spatial(motion::channel(&id, "shape"), turned, window, cx) / 10.;
+        let checked = motion::fade(motion::channel(&id, "check"), on, FADE, window, cx);
+        let colors = accent.palette().shaded(shade);
         let choose = choose.clone();
         Radio::new(id)
             .track_focus(&focus)
@@ -48,15 +52,19 @@ pub fn swatches<F: Fn(Accent, &mut Window, &mut App) + 'static>(
             .size(px(TARGET))
             .rounded_full()
             .cursor_pointer()
-            .hover(|el| el.bg(s.on_surface.opacity(HOVER)))
+            .child(state_layer(s.on_surface, px(TARGET / 2.)))
             .child(
                 div()
                     .absolute()
                     .inset(px((TARGET - SWATCH) / 2.))
                     .child(Shape::Cookie9.emerging(SWATCH, colors.primary, shape)),
             )
-            .when(on, |el| {
-                el.child(Symbol::Check.el(24.).text_color(colors.on_primary))
+            .when(checked > 0., |el| {
+                el.child(
+                    Symbol::Check
+                        .scaled(24., motion::stand(shape, cx))
+                        .text_color(colors.on_primary.opacity(checked)),
+                )
             })
             .when(focused, |el| {
                 el.child(focus_ring(TARGET / 2., s.secondary).inset(px(-3.)))

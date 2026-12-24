@@ -1,6 +1,6 @@
 //! The M3 shape library, reduced to the silhouettes this app draws. Each one
 //! is a radius per angle, so any two of them can morph.
-use super::motion::spring_step;
+use super::motion::Physics;
 use gpui::{prelude::*, *};
 use std::{
     f32::consts::{FRAC_PI_4, PI, TAU},
@@ -128,7 +128,7 @@ pub fn loading(id: impl Into<ElementId>, size: f32, color: Hsla) -> impl IntoEle
         move |el, t| {
             let at = t * SEQUENCE.len() as f32;
             let index = at as usize % SEQUENCE.len();
-            let step = spring_step(0.6, 200., at.fract() * MORPH);
+            let step = Physics(0.6, 200.).at(at.fract() * MORPH);
             let (from, to) = (SEQUENCE[index], SEQUENCE[(index + 1) % SEQUENCE.len()]);
             // A quarter turn per shape, over one slow full turn per cycle.
             let turn = (index as f32 + step) * PI / 2. + t * (TAU + PI / 2.);

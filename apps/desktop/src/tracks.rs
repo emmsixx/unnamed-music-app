@@ -25,6 +25,8 @@ pub(super) struct ListPositions {
     pub requests: gpui_base::VirtualListScrollHandle,
     pub catalog: discovery::CatalogSizes,
     pub diagnostics: UniformListScrollHandle,
+    /// Settings or sign-in, whichever is open.
+    pub form: ScrollHandle,
 }
 
 impl Default for ListPositions {
@@ -40,6 +42,7 @@ impl Default for ListPositions {
             requests: gpui_base::VirtualListScrollHandle::new(),
             catalog: discovery::CatalogSizes::default(),
             diagnostics: UniformListScrollHandle::new(),
+            form: ScrollHandle::new(),
         }
     }
 }
@@ -142,10 +145,11 @@ impl<T: 'static> RowArt<T> {
             |tile| {
                 let client = shell.client.clone();
                 let requested = self.requested.clone();
+                let flights = shell.flights.clone();
                 let request = self.request;
                 let rows = rows.clone();
                 tile.on_prepaint(move |bounds, window, _| {
-                    if bounds.intersects(&window.content_mask().bounds) {
+                    if !flights.behind() && bounds.intersects(&window.content_mask().bounds) {
                         requested
                             .borrow_mut()
                             .visible(&rows, index, || request(&client, &rows, index));
@@ -169,6 +173,7 @@ impl Shell {
         const SIDE: f32 = 44.;
         const RADIUS: f32 = 8.;
         let s = cx.scheme();
+        let still = cx.reduce_motion();
         self.row_art
             .tile(
                 self,
@@ -178,17 +183,21 @@ impl Shell {
                 (SIDE, RADIUS),
                 cx,
             )
-            .when(current, |tile| {
-                tile.child(
-                    row()
-                        .absolute()
-                        .inset_0()
-                        .rounded(px(RADIUS))
-                        .justify_center()
-                        .bg(s.primary.opacity(0.86))
-                        .child(Symbol::Equalizer.el(24.).text_color(s.on_primary)),
-                )
-            })
+            .child(fading(("on-air", index), current, move |shown| {
+                row()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(RADIUS))
+                    .justify_center()
+                    .bg(s.primary.opacity(0.86 * shown))
+                    .when(shown > 0., |el| {
+                        el.child(
+                            Symbol::Equalizer
+                                .scaled(24., if still { 1. } else { shown })
+                                .text_color(s.on_primary),
+                        )
+                    })
+            }))
     }
 
     pub(super) fn scrolling_rows<R: IntoElement>(
@@ -208,14 +217,19 @@ impl Shell {
             .pr(px(SCROLL_GUTTER))
             .overflow_hidden()
             .relative()
+            .child(glide(scroll))
             .child(
                 uniform_list(
                     id,
                     count + 1,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let first = range.start;
                         range
-                            .map(|i| (i < count).then(|| render_row(this, i, cx)))
-                            .map(|row| div().w_full().children(row))
+                            .map(|i| {
+                                let row = (i < count).then(|| render_row(this, i, cx));
+                                let slot = div().w_full().children(row);
+                                arrive(slot, this.rows_in(), i - first, cx)
+                            })
                             .collect()
                     }),
                 )
@@ -311,8 +325,11 @@ impl Shell {
         } else {
             format!("{} — {}", t.title, t.artist)
         };
-        let (container, ink) = item_color(&s, current);
+        let ink = item_color(&s, current).1;
+        let (first, last) = (i == 0, i + 1 == tracks.len());
+        let corners = segment(first, last, f32::from(current));
         let quiet = if current { ink } else { s.on_surface_variant };
+        let still = cx.reduce_motion();
         let collection = keyboard::Collection::Tracks(source);
         // Numbers in a long queue need more room than an album's.
         let number_width = if multi {
@@ -356,16 +373,30 @@ impl Shell {
                         .justify_center()
                         .text_color(quiet)
                         .tabular()
-                        .when(album && current, |el| {
-                            el.child(Symbol::Equalizer.el(24.).text_color(ink))
-                        })
-                        .when(!(album && current), |el| {
-                            el.child(if multi {
-                                format!("{disc}–{number:02}")
-                            } else {
-                                number.to_string()
-                            })
-                        }),
+                        .child(fading("number", album && current, move |shown| {
+                            // The number gives way to the song that is on.
+                            row()
+                                .relative()
+                                .w_full()
+                                .h(px(24.))
+                                .justify_center()
+                                .when(shown < 1., |el| {
+                                    el.child(div().opacity(1. - shown).child(if multi {
+                                        format!("{disc}–{number:02}")
+                                    } else {
+                                        number.to_string()
+                                    }))
+                                })
+                                .when(shown > 0., |el| {
+                                    el.child(
+                                        row().absolute().inset_0().justify_center().child(
+                                            Symbol::Equalizer
+                                                .scaled(24., if still { 1. } else { shown })
+                                                .text_color(ink.opacity(shown)),
+                                        ),
+                                    )
+                                })
+                        })),
                 )
             })
             .when(!album, |item| {
@@ -412,12 +443,12 @@ impl Shell {
         let action = |button: Button| button.icon_size(20.).colors(on_container(quiet));
         // Listen on the row so list navigation also works from its buttons.
         let item = self
-            .list_keys(row(), collection, i, cx)
+            .list_keys(row().id(("song", i)), collection, i, cx)
+            .relative()
             .size_full()
             .pr_2()
-            .bg(container)
             .text_color(ink)
-            .hover(|item| item.bg(layer(container, ink, HOVER)))
+            .child(state_layer(ink, corners))
             .child(play_target)
             .when(source != TrackSource::Queue, |item| {
                 let enqueue = TrackRow::new(tracks, i);
@@ -460,11 +491,11 @@ impl Shell {
             .when_some(self.editable_playlist(source), |item, info| {
                 item.child(action(self.remove_button(i, t, info, cx)))
             });
-        let item = if current {
-            item.rounded(px(16.))
-        } else {
-            segment_corners(item, i == 0, i + 1 == tracks.len())
-        };
+        let item = fading(("playing", i), current, move |shown| {
+            let rest = item_color(&s, false).0;
+            let playing = item_color(&s, true).0;
+            rounded(item, segment(first, last, shown)).bg(mix(rest, playing, shown))
+        });
         div()
             .w_full()
             .h(px(if album {

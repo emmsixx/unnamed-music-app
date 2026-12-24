@@ -135,6 +135,18 @@ impl Shell {
             self.suggestion_art
                 .tile(self, &state.suggestions, i, art, SLEEVE, cx)
         };
+        let sleeve = match resolved {
+            Some(album) => self
+                .flights
+                .perch(
+                    flight::album(&album.id),
+                    state.artwork(art).map(str::to_owned),
+                    SLEEVE.1,
+                    sleeve,
+                )
+                .into_any_element(),
+            None => sleeve.into_any_element(),
+        };
         let stage = request.map(|r| r.stage);
         let can_request = resolved.is_none()
             && matches!(stage, None | Some(Stage::Attention))
@@ -232,7 +244,9 @@ impl Shell {
                 .focus_visible(|el| el.border_color(s.secondary))
         };
         let (container, ink) = item_color(&s, false);
-        let content = segment_corners(content, i == 0, i + 1 == visible.count())
+        let corners = segment(i == 0, i + 1 == visible.count(), 0.);
+        let content = rounded(content, corners)
+            .relative()
             .size_full()
             .border_3()
             .border_color(s.secondary.opacity(0.))
@@ -254,7 +268,7 @@ impl Shell {
                 el.role(Role::Button)
                     .aria_label(format!("Open {} by {} in library", item.title, item.artist))
                     .cursor_pointer()
-                    .hover(|el| el.bg(layer(container, ink, HOVER)))
+                    .child(state_layer(ink, corners).outset(3.))
                     .on_click(cx.listener(move |this, _, _, _| {
                         this.navigation.catalog = Some(CatalogOrigin {
                             index: i,
@@ -308,8 +322,12 @@ impl Shell {
             id,
             self.scroll.catalog.get(source, &self.state),
             move |this, range, _, cx| {
+                let first = range.start;
                 range
-                    .map(|index| this.discovery_row(source, index, cx))
+                    .map(|index| {
+                        let row = this.discovery_row(source, index, cx);
+                        arrive(row, this.rows_in(), index - first, cx)
+                    })
                     .collect()
             },
         )
@@ -322,6 +340,7 @@ impl Shell {
             .mr(px(-SCROLL_GUTTER))
             .pr(px(SCROLL_GUTTER))
             .overflow_hidden()
+            .child(glide(scroll))
             .child(rows)
             .vertical_scrollbar(scroll)
     }
@@ -422,7 +441,10 @@ impl Shell {
                 .items_start()
                 .flex_shrink_0()
                 .ml(px(-TILE_PAD))
-                .children((start..end).map(|index| self.artist_tile(index, layout.sleeve, cx)))
+                .children((start..end).map(|index| {
+                    let tile = self.artist_tile(index, layout.sleeve, cx);
+                    arrive(tile, self.rows_in(), 2 * r + index - start, cx)
+                }))
         });
         body.child(
             div()
@@ -430,6 +452,7 @@ impl Shell {
                 .flex_1()
                 .min_h_0()
                 .mx(px(-SCROLL_GUTTER))
+                .child(glide(&self.scroll.artists))
                 .child(
                     col()
                         .id("artist-seeds")
@@ -453,7 +476,7 @@ impl Shell {
     }
 
     /// Artists are round, so they never read as one more album to play.
-    fn artist_tile(&self, index: usize, width: f32, cx: &Context<Self>) -> impl IntoElement {
+    fn artist_tile(&self, index: usize, width: f32, cx: &Context<Self>) -> Stateful<Div> {
         let s = cx.scheme();
         let seeds = &self.state.artist_seeds;
         let album = &seeds[index];
@@ -473,7 +496,8 @@ impl Shell {
             .aria_label(name.clone())
             .tooltip(tip(name))
             .focus_visible(|el| el.border_color(s.secondary))
-            .hover(|el| el.bg(s.on_surface.opacity(HOVER)))
+            .relative()
+            .child(state_layer(s.on_surface, px(24.)).outset(3.))
             .cursor_pointer()
             .text_center()
             .child(self.album_art.tile(

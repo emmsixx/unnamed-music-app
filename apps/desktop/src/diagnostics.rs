@@ -139,7 +139,7 @@ impl Shell {
                             .w_full()
                             .h(px(if compact { 64. } else { 48. } + SEGMENT_GAP))
                             .pb(px(SEGMENT_GAP))
-                            .child(segment_corners(item, index == 0, index + 1 == total))
+                            .child(rounded(item, segment(index == 0, index + 1 == total, 0.)))
                     },
                 ))
             })

@@ -41,7 +41,7 @@ impl Shell {
             .when(recent, |bar| {
                 bar.child(
                     Button::icon_only("refresh", Symbol::Refresh, "Refresh recently added")
-                        .busy(self.state.busy)
+                        .busy(self.state.busy && !self.flights.behind())
                         .on_click(cx.listener(|this, _, window, cx| this.show_recent(window, cx))),
                 )
             })
@@ -54,9 +54,12 @@ impl Shell {
         index: usize,
         width: f32,
         cx: &Context<Self>,
-    ) -> impl IntoElement {
+    ) -> Stateful<Div> {
         let s = cx.scheme();
         let id = album.id.clone();
+        let key = flight::album(&id);
+        let landed = self.flights.landed(&key, cx);
+        let still = cx.reduce_motion();
         let on_deck = self
             .state
             .now_playing()
@@ -71,19 +74,28 @@ impl Shell {
                 (width, 16.),
                 cx,
             )
-            .when(on_deck, |art| {
-                art.child(
-                    row()
-                        .absolute()
-                        .bottom_2()
-                        .left_2()
-                        .size(px(36.))
-                        .rounded(px(12.))
-                        .justify_center()
-                        .bg(s.primary)
-                        .child(Symbol::Equalizer.el(24.).text_color(s.on_primary)),
-                )
-            });
+            .child(fading(("on-deck", index), on_deck, move |shown| {
+                let shown = shown * landed;
+                let grown = if still { 1. } else { shown };
+                row()
+                    .absolute()
+                    .bottom_2()
+                    .left_2()
+                    .size(px(36.))
+                    .rounded(px(12.))
+                    .justify_center()
+                    .opacity(shown)
+                    .bg(s.primary)
+                    .child(
+                        Symbol::Equalizer
+                            .scaled(24., grown)
+                            .text_color(s.on_primary),
+                    )
+            }));
+        let file = self.state.artwork(album.cover_art.as_deref());
+        let artwork = self
+            .flights
+            .perch(key, file.map(str::to_owned), 16., artwork);
         self.list_item(
             col().id(("album", index)),
             keyboard::Collection::Albums,
@@ -100,7 +112,8 @@ impl Shell {
         .focus_visible(|el| el.border_color(s.secondary))
         .flex_shrink_0()
         .cursor_pointer()
-        .hover(|el| el.bg(s.on_surface.opacity(HOVER)))
+        .relative()
+        .child(state_layer(s.on_surface, px(24.)).outset(3.))
         .tooltip(tip(format!("{} — {}", album.name, album.artist)))
         .on_click(cx.listener(move |this, _, _, _| this.client.send(Command::Album(id.clone()))))
         .child(artwork)
@@ -178,7 +191,7 @@ impl Shell {
                     })),
             ],
         }
-        .render(songs, layout, cx)
+        .render(songs, (&self.flights, flight::album(&album.id)), layout, cx)
     }
 }
 
@@ -195,7 +208,17 @@ pub(super) struct Collection {
 }
 
 impl Collection {
-    pub fn render(self, songs: Div, layout: Layout, cx: &App) -> Div {
+    pub fn render(
+        self,
+        songs: Div,
+        (flights, key): (&flight::Flights, SharedString),
+        layout: Layout,
+        cx: &App,
+    ) -> Div {
+        let sleeve = |side: f32, radius: f32| {
+            let art = cover(self.art.as_deref(), side, radius, cx);
+            flights.perch(key, self.art.clone(), radius, art)
+        };
         let s = cx.scheme();
         let two_pane = layout.two_pane();
         let title = div()
@@ -241,7 +264,7 @@ impl Collection {
                     row()
                         .gap_6()
                         .flex_shrink_0()
-                        .child(cover(self.art.as_deref(), COVER, 20., cx).shadow_none())
+                        .child(sleeve(COVER, 20.))
                         .child(
                             col().flex_1().min_w_0().gap_4().child(text).child(
                                 row().gap_2().children(
@@ -268,7 +291,7 @@ impl Collection {
                     .flex_shrink_0()
                     .gap_4()
                     .child(bar)
-                    .child(cover(self.art.as_deref(), side, 28., cx))
+                    .child(sleeve(side, 28.))
                     .child(text)
                     .child(row().flex_wrap().gap_2().children(self.actions)),
             )
@@ -283,7 +306,7 @@ pub(super) struct LibraryPane {
     recent: AlbumGrid,
     results: AlbumGrid,
     pub songs: UniformListScrollHandle,
-    show_songs: bool,
+    pub show_songs: bool,
 }
 
 impl LibraryPane {
@@ -413,6 +436,7 @@ impl Shell {
             },
             grid.sizes.clone(),
             move |this, range, _, cx| {
+                let first = range.start;
                 range
                     .map(|row_index| {
                         if row_index == shape.rows {
@@ -424,7 +448,10 @@ impl Shell {
                             .items_start()
                             .ml(px(-TILE_PAD))
                             .children((start..end).map(|index| {
-                                this.album_tile(&this.state.albums[index], index, layout.sleeve, cx)
+                                let album = &this.state.albums[index];
+                                let tile = this.album_tile(album, index, layout.sleeve, cx);
+                                let order = 2 * (row_index - first) + index - start;
+                                arrive(tile, this.rows_in(), order, cx)
                             }))
                     })
                     .collect()
@@ -442,6 +469,7 @@ impl Shell {
             .min_h_0()
             .mx(px(-SCROLL_GUTTER))
             .overflow_hidden()
+            .child(glide(&grid.scroll))
             .child(rows)
             .vertical_scrollbar(&grid.scroll)
     }

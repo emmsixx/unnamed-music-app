@@ -1,9 +1,9 @@
 //! Keep the visible shelf and player, then fill the remaining space with
 //! recently used covers. The account-scoped file cache stays independent.
-use crate::material::Palette;
+use crate::material::{Moment, Palette};
 use gpui::{
-    App, AppContext, Asset, Entity, ImageAssetLoader, ImageCache, ImageCacheError, RenderImage,
-    Resource, Window,
+    App, AppContext, Asset, Entity, Global, ImageAssetLoader, ImageCache, ImageCacheError, Img,
+    RenderImage, Resource, Styled, WeakEntity, Window, img,
 };
 use image::{DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, Limits};
 use music_core::{COVER_SIZE, MAX_COVER_BYTES, MAX_COVER_EDGE};
@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     fs::File,
     io::{Cursor, Read},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -99,7 +99,13 @@ pub(super) async fn read_palette(path: Arc<Path>) -> Option<Palette> {
 struct Entry {
     cost: usize,
     last_used: u64,
+    appeared: Option<Moment>,
 }
+
+/// Lets every view that draws a cover ask how far it has faded in.
+struct Shelf(WeakEntity<Covers>);
+
+impl Global for Shelf {}
 
 #[derive(Default)]
 pub(super) struct Covers {
@@ -124,7 +130,24 @@ impl Covers {
             }
         })
         .detach();
+        cx.set_global(Shelf(cache.downgrade()));
         cache
+    }
+
+    /// A cover that fades in once it is decoded. One that is still in memory
+    /// is simply there. It names its cache, as the one around it is out of
+    /// reach for anything drawn on top of the page.
+    pub fn image(path: &str, cx: &App) -> Img {
+        let image = img(PathBuf::from(path));
+        let Some(cache) = cx.try_global::<Shelf>().and_then(|shelf| shelf.0.upgrade()) else {
+            return image;
+        };
+        let shown = cache
+            .read(cx)
+            .images
+            .get(Path::new(path))
+            .map_or(1., |entry| entry.appeared.map_or(0., |at| at.fade(0., cx)));
+        image.image_cache(&cache).opacity(shown)
     }
 
     /// Sweep once after a page render. Player clock ticks reuse the page and
@@ -159,8 +182,21 @@ impl ImageCache for Covers {
         };
         self.serial += 1;
         let image = window.use_asset::<Thumbnail>(path, cx);
+        let known = self.images.contains_key(path);
         let entry = self.images.entry(path.clone()).or_default();
         entry.last_used = self.serial;
+        if image.is_some() {
+            let appeared = entry.appeared.get_or_insert_with(|| {
+                if known {
+                    Moment::now(cx)
+                } else {
+                    Moment::default()
+                }
+            });
+            if appeared.fade(0., cx) < 1. {
+                window.request_animation_frame();
+            }
+        }
         entry.cost = match &image {
             Some(Ok(image)) => image
                 .as_bytes(0)

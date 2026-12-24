@@ -780,37 +780,87 @@
       {
         "name": "spring-fast-spatial",
         "value": "damping 0.6, stiffness 800",
-        "purpose": "Corners, button widths, the rail indicator and slider handles."
+        "purpose": "Corners, button widths, the rail indicator, icon swaps and slider handles."
       },
       {
         "name": "spring-default-spatial",
         "value": "damping 0.8, stiffness 380",
-        "purpose": "The seek wave settling flat on pause."
+        "purpose": "Pages, rows and tiles, the speed popup, the rail's width, the snackbar and the words in the player. The seek wave settling flat on pause."
       },
       {
-        "name": "spring-slow-effects",
-        "value": "damping 1, stiffness 80",
+        "name": "spring-slow-spatial",
+        "value": "damping 0.8, stiffness 200",
+        "purpose": "A cover crossing the window. The sign-in shapes rolling into place."
+      },
+      {
+        "name": "fade-slow",
+        "value": "450ms cubic-bezier(0.4, 0, 0.2, 1)",
         "purpose": "The player crossfading to a new cover’s colors."
       },
       {
+        "name": "fade-quick",
+        "value": "130ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Hover, press and a closing popup."
+      },
+      {
+        "name": "fade",
+        "value": "220ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Selection, pages, rows, banners, decoded covers and an opening popup. Stays on with reduced motion."
+      },
+      {
+        "name": "ripple",
+        "value": "420ms ease-out cubic, 300ms to fade",
+        "purpose": "A press spreads from the pointer to the edges of the control."
+      },
+      {
+        "name": "theme-crossfade",
+        "value": "320ms",
+        "purpose": "Every color role moves together when the theme color changes or the system switches between light and dark."
+      },
+      {
         "name": "page-enter",
-        "value": "280ms cubic-bezier(0.05, 0.7, 0.1, 1)",
-        "purpose": "A page fades in. Opening a collection or going back also slides 30px."
+        "value": "20px rise after 60ms",
+        "purpose": "A destination fades in once the last one has faded out."
+      },
+      {
+        "name": "cover-flight",
+        "value": "spring-slow-spatial",
+        "purpose": "An album or playlist cover travels between its tile or row and its page. Without a cover to start from, the page slides 56px."
+      },
+      {
+        "name": "list-arrival",
+        "value": "32px rise, 28ms apart, 15 steps at most",
+        "purpose": "Rows and tiles follow each other in with their page or their results."
+      },
+      {
+        "name": "song-change",
+        "value": "36px in, 24px out",
+        "purpose": "The title and artist follow the direction through the queue. The cover stays still within an album."
+      },
+      {
+        "name": "wheel-glide",
+        "value": "critically damped, stiffness 420",
+        "purpose": "Spreads a wheel notch over a few frames without passing its stop."
+      },
+      {
+        "name": "seek-wave",
+        "value": "one 40px crest every 1.8s at 20 fps",
+        "purpose": "The played part of the seek bar while music plays in the active window."
+      },
+      {
+        "name": "speed-popup",
+        "value": "spring-default-spatial in, 220ms out",
+        "purpose": "The speed popup grows out of its button and shrinks back into it."
+      },
+      {
+        "name": "snackbar",
+        "value": "40px rise",
+        "purpose": "A saved playlist edit."
       },
       {
         "name": "waiting-indicator",
         "value": "seven Material shapes at 30 fps",
         "purpose": "Waits for a page and a busy button."
-      },
-      {
-        "name": "speed-popup",
-        "value": "200ms cubic-bezier(0.05, 0.7, 0.1, 1)",
-        "purpose": "The speed popup fades in over its last 8px."
-      },
-      {
-        "name": "snackbar",
-        "value": "220ms ease-out-quint",
-        "purpose": "A saved playlist edit rises 16px."
       },
       {
         "name": "mini-player-return",

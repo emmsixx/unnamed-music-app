@@ -28,6 +28,9 @@ pub(super) struct Layout {
     pub expanded: bool,
     pub rail: f32,
     pub content: f32,
+    /// What `content` will be once the rail is at rest. Decisions between two
+    /// arrangements use this one, so nothing flips back and forth on the way.
+    target: f32,
     pub columns: usize,
     pub sleeve: f32,
     /// Room between the top and the bottom of the content pane.
@@ -40,7 +43,7 @@ impl Layout {
     pub fn new(window: Size<Pixels>, expanded: Option<bool>) -> Self {
         let (width, height) = (f32::from(window.width), f32::from(window.height));
         let expanded = expanded.unwrap_or(width >= 1200.);
-        let rail = if expanded { 220. } else { 96. };
+        let rail = if expanded { EXPANDED } else { COLLAPSED };
         Self::within(width - rail - EDGE, height, expanded, rail)
     }
 
@@ -55,36 +58,51 @@ impl Layout {
         let columns = ((content + COLUMN_GAP) / (MIN_COVER + COLUMN_GAP))
             .floor()
             .max(1.) as usize;
-        let sleeve = (content - (columns - 1) as f32 * COLUMN_GAP) / columns as f32;
         Self {
             expanded,
             rail,
             content,
+            target: content,
             columns,
-            sleeve,
+            sleeve: sleeve(content, columns),
             height: height - PLAYER_HEIGHT - 3. * EDGE,
+        }
+    }
+
+    /// The same arrangement in the room a moving rail leaves it.
+    pub fn with_rail(self, rail: f32) -> Self {
+        let content = (self.target + self.rail - rail).max(1.);
+        Self {
+            rail,
+            content,
+            sleeve: sleeve(content, self.columns),
+            ..self
         }
     }
 
     /// Room for a collection's cover beside its songs.
     pub fn two_pane(self) -> bool {
-        self.content >= 860.
+        self.target >= 860.
     }
 
     /// Width of the cover pane in the two-pane form.
     pub fn supporting_pane(self) -> f32 {
-        (self.content * 0.3).clamp(264., 340.)
+        (self.target * 0.3).clamp(264., 340.)
     }
 
     /// Width of the songs beside or below a collection's cover.
     pub fn album_column(self, two_pane: bool) -> Option<f32> {
         let width = if two_pane {
-            self.content - self.supporting_pane() - MARGIN
+            self.target - self.supporting_pane() - MARGIN
         } else {
-            self.content
+            self.target
         };
         (width >= 720.).then(|| (width * 0.26).min(340.))
     }
+}
+
+fn sleeve(content: f32, columns: usize) -> f32 {
+    (content - (columns - 1) as f32 * COLUMN_GAP) / columns as f32
 }
 
 pub(super) struct PlayerLayout {
@@ -114,7 +132,8 @@ impl PlayerLayout {
     }
 }
 
-/// A cover, or a quiet shape where the library has none.
+/// A cover, or a quiet shape where the library has none. One that has just
+/// been decoded fades in.
 pub(super) fn cover(file: Option<&str>, width: f32, radius: f32, cx: &App) -> Div {
     let s = cx.scheme();
     let (container, shape, ink) = (
@@ -148,7 +167,7 @@ pub(super) fn cover(file: Option<&str>, width: f32, radius: f32, cx: &App) -> Di
         .overflow_hidden()
         .bg(container)
         .child(match file {
-            Some(path) => img(PathBuf::from(path))
+            Some(path) => artwork::Covers::image(path, cx)
                 .size_full()
                 .rounded(px(radius))
                 .with_fallback(move || missing().into_any_element())
@@ -201,6 +220,23 @@ mod tests {
         assert_eq!(at(850.).columns, 4);
         assert_eq!(at(1190.).columns, 5);
         assert_eq!(at(1440.).columns, 6);
+    }
+
+    #[test]
+    fn a_moving_rail_stretches_the_covers_without_moving_them_to_other_rows() {
+        let window = size(px(1190.), px(800.));
+        let open = Layout::new(window, Some(true));
+        let closed = Layout::new(window, Some(false));
+        assert_eq!(open.with_rail(open.rail).sleeve, open.sleeve);
+        for rail in [96., 130., 180., 222.] {
+            let layout = open.with_rail(rail);
+            let count = layout.columns as f32;
+            let used = count * layout.sleeve + (count - 1.) * super::COLUMN_GAP;
+            assert_eq!(layout.columns, open.columns);
+            assert!((used - layout.content).abs() < 0.01);
+            assert!((layout.content + rail - closed.content - closed.rail).abs() < 0.01);
+            assert_eq!(layout.two_pane(), open.two_pane());
+        }
     }
 
     #[test]

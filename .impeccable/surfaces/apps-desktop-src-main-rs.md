@@ -19,7 +19,7 @@ Mode is Operate. A desktop listener browses a Navidrome collection, switches spe
 
 **First viewport**. A navigation rail stands on the window ground beside one rounded pane. Recently added and a 56px pill search share its top line above a wall of large covers. A docked player toolbar spans the window below, painted from the cover it is playing, with a wide Play button centred between equal sides and a quiet speed button beside volume at the right. Speed opens in a popup above the player.
 
-**Form**. Material 3 Expressive, seed: none (pinned), "completely redesign the desktop app to follow google's material 3", "I want you to follow it", "start fresh", "u should be using the Google Sans Flex font". Signature interaction: the played part of the seek bar is a wave while music plays and settles flat on pause or while scrubbing. Motion uses the Material spring tokens and stops with reduced motion.
+**Form**. Material 3 Expressive, seed: none (pinned), "completely redesign the desktop app to follow google's material 3", "I want you to follow it", "start fresh", "u should be using the Google Sans Flex font". Signature interaction: the played part of the seek bar is a wave while music plays and settles flat on pause or while scrubbing. Covers fly between the library and the page they open. Motion uses the Material spring tokens. With reduced motion only the fades stay.
 
 **Finish**. "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"
 

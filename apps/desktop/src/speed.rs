@@ -26,15 +26,26 @@ fn slower(speed: u16) -> u16 {
     (speed.saturating_sub(1) / STEP * STEP).max(MIN)
 }
 
-/// `s` holds the player's colors. The popup belongs to the player.
+/// `s` holds the player's colors. The popup belongs to the player and grows
+/// out of its button.
 pub(super) fn speed_button(
-    client: &Arc<Client>,
-    slider: &Entity<SliderState>,
-    focus: &FocusHandle,
+    (client, slider, focus): (&Arc<Client>, &Entity<SliderState>, &FocusHandle),
     speed: u16,
     narrow: bool,
     s: Scheme,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement + use<> {
+    let open = window.use_keyed_state("speed-open", cx, |_, _| false);
+    let place = window.use_keyed_state("speed-place", cx, |_, _| Place::default());
+    let place = place.read(cx).clone();
+    let is_open = *open.read(cx);
+    let at = unfolding("speed-popup", is_open, window, cx);
+    let width = if narrow { 60. } else { 84. };
+    let origin = Origin {
+        size: size(width, 32.),
+        gap: RISE,
+    };
     let changed = speed != NORMAL;
     let ink = s.on_primary_container;
     let mut button = Button::new("speed-button", Emphasis::Plain, short(speed))
@@ -52,30 +63,53 @@ pub(super) fn speed_button(
         .square(changed)
         .tooltip("Playback speed")
         .accessibility_label(format!("Playback speed, {}", short(speed)))
-        .width(if narrow { 60. } else { 84. });
+        .width(width);
     if !narrow {
         button = button.icon(Symbol::Speed);
     }
-    let (client, slider, first) = (client.clone(), slider.clone(), focus.clone());
-    Popover::new("speed")
-        .flex_shrink_0()
+    let popup = |focus: Option<FocusHandle>| {
+        let (client, slider, place) = (client.clone(), slider.clone(), place.clone());
+        move |window: &mut Window, cx: &mut App| {
+            let content = popup(client, slider, focus, speed, s, window, cx);
+            unfold(content, at, origin, (s.surface_container_high, 28.), &place)
+        }
+    };
+    let leaving = (!is_open && at.1 > 0.).then(|| leaving(popup(None)(window, cx), &place));
+    let content = popup(Some(focus.clone()));
+    let popover = Popover::new("speed")
         .anchor(Anchor::BottomCenter)
         .offset(px(RISE))
         // Arrow keys change the speed as soon as the popup is open.
         .track_focus(focus)
         .trigger(button)
-        .content(move |_, window, cx| popup(client, slider, first, speed, s, window, cx))
+        .on_open_change(move |is_open, _, cx| {
+            open.update(cx, |open, cx| {
+                *open = *is_open;
+                cx.notify();
+            });
+        })
+        .content(move |_, window, cx| {
+            div()
+                .relative()
+                .child(backdrop(window))
+                .child(content(window, cx))
+        });
+    div()
+        .relative()
+        .flex_shrink_0()
+        .child(popover)
+        .children(leaving)
 }
 
 fn popup(
     client: Arc<Client>,
     state: Entity<SliderState>,
-    focus: FocusHandle,
+    focus: Option<FocusHandle>,
     speed: u16,
     s: Scheme,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement + use<> {
+) -> Stateful<Div> {
     let tonal = Colors {
         container: s.secondary_container,
         content: s.on_secondary_container,
@@ -107,10 +141,11 @@ fn popup(
         track: 16.,
         handle: 36.,
         wave: 0.,
+        flowing: false,
         bubble: None,
     };
     let (hover, press) = (client.clone(), client.clone());
-    let surface = col()
+    col()
         .id("speed-popup")
         .on_hover(move |inside, _, _| {
             if *inside {
@@ -118,12 +153,9 @@ fn popup(
             }
         })
         .capture_any_mouse_down(move |_, _, _| press.prepare_adjustment())
-        .relative()
         .w(px(WIDTH))
         .p(px(20.))
         .gap_4()
-        .rounded(px(28.))
-        .bg(s.surface_container_high)
         .text_color(s.on_surface)
         .child(
             row()
@@ -141,16 +173,12 @@ fn popup(
             &state,
             "Playback speed, percent",
             look,
-            Some(focus),
+            focus,
             false,
             window,
             cx,
         )))
-        .child(row().gap_2().children(presets));
-    div()
-        .relative()
-        .child(backdrop(window))
-        .child(rise("speed-enter", surface))
+        .child(row().gap_2().children(presets))
 }
 
 #[cfg(test)]
