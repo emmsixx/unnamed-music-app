@@ -5,6 +5,12 @@ use music_core::Album;
 use std::rc::Rc;
 use tracks::TrackSource;
 
+fn cover_visible(cover: Bounds<Pixels>, clip: Bounds<Pixels>, scale: f32) -> bool {
+    // Intersecting and subtracting fractional corners can change a width by
+    // a rounding error. Include coincident edges, but reject a lost pixel.
+    cover.is_contained_within(&clip.dilate(px(0.5 / scale)))
+}
+
 impl Shell {
     pub(super) fn retry_notice(
         message: &str,
@@ -84,8 +90,9 @@ impl Shell {
                 width - 2. * FOCUS_RING,
             )
             .on_prepaint(move |bounds, window, _| {
-                let visible = window.content_mask().bounds.intersect(&bounds);
-                measured.set((visible.size == bounds.size).then_some(bounds));
+                let visible =
+                    cover_visible(bounds, window.content_mask().bounds, window.scale_factor());
+                measured.set(visible.then_some(bounds));
             })
             .when(on_deck, |art| {
                 art.child(
@@ -502,7 +509,27 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{GridShape, Layout};
+    use super::{GridShape, Layout, cover_visible};
+    use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn cover_visibility_survives_fractional_display_scaling() {
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            // Device pixel coordinates of a tile in the fourth column.
+            let unit = |v: f32| px(v / scale);
+            let tile = Bounds::new(point(unit(941.), unit(148.)), size(unit(238.), unit(238.)));
+            let viewport =
+                Bounds::new(point(unit(120.), unit(145.)), size(unit(1350.), unit(690.)));
+            assert!(cover_visible(tile, viewport, scale));
+            assert!(cover_visible(tile, tile, scale));
+            let mut clipped = tile;
+            clipped.size.height -= unit(1.);
+            assert!(!cover_visible(tile, clipped, scale));
+            let mut scrolled = viewport;
+            scrolled.origin.y = tile.top() + unit(1.);
+            assert!(!cover_visible(tile, scrolled, scale));
+        }
+    }
 
     #[test]
     fn short_releases_keep_seconds_and_long_collections_round_to_minutes() {
