@@ -2,7 +2,7 @@
 //! Sign-in uses it before there is an account, so it stays out of the core.
 use super::*;
 use gpui_base::ReduceMotionPreference;
-use std::{fs, io, path::Path};
+use std::{fs, io, path::Path, sync::Mutex};
 
 const FILE: &str = "appearance";
 /// Where releases before the full Settings page kept the color alone.
@@ -134,6 +134,9 @@ pub(super) fn load(root: &Path) -> Choices {
     }
 }
 
+/// One write at a time, and none after the last one on quit.
+static FINISHED: Mutex<bool> = Mutex::new(false);
+
 fn store(root: &Path, choices: &Choices) -> io::Result<()> {
     fs::create_dir_all(root)?;
     let draft = root.join("appearance.new");
@@ -141,8 +144,11 @@ fn store(root: &Path, choices: &Choices) -> io::Result<()> {
     fs::rename(draft, root.join(FILE))
 }
 
-/// Closing the window drops a write that has not begun. Call it on quit.
+/// Closing the window drops a write that has not begun, and one under way
+/// may hold an earlier choice. Call it on quit.
 pub(super) fn finish(root: &Path, choices: &Choices) {
+    let mut finished = FINISHED.lock().unwrap();
+    *finished = true;
     if load(root) != *choices {
         let _ = store(root, choices);
     }
@@ -230,7 +236,10 @@ impl Appearance {
             }
             // The choice is already on screen. If the disk refuses it, the
             // next launch starts with the previous one.
-            let _ = store(&root, &choices);
+            let finished = FINISHED.lock().unwrap();
+            if !*finished {
+                let _ = store(&root, &choices);
+            }
         }));
     }
 }

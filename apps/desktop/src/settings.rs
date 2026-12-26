@@ -562,7 +562,7 @@ impl Shell {
             .child(segment(false, true, cx).child(setting(
                 Symbol::Drive,
                 "Space for covers",
-                "The oldest ones go first when it is full",
+                "Those unseen for longest go first",
                 limits,
                 cx,
             )))

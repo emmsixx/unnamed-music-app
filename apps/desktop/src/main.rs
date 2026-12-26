@@ -850,12 +850,11 @@ fn main() -> anyhow::Result<()> {
             let session = client.clone();
             let home = root.clone();
             cx.on_app_quit(move |cx| {
-                let (session, home) = (session.clone(), home.clone());
-                let choices = cx.global::<appearance::Choices>().clone();
-                async move {
-                    session.checkpoint().await;
-                    appearance::finish(&home, &choices);
-                }
+                // GPUI soon stops waiting for quit handlers, and a busy
+                // database could use up all of that time.
+                appearance::finish(&home, cx.global::<appearance::Choices>());
+                let session = session.clone();
+                async move { session.checkpoint().await }
             })
             .detach();
             cx.on_window_closed(|cx, _| {

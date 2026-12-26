@@ -427,7 +427,7 @@ private struct CoverSettings: View {
             } header: {
                 FormHeader("Space for Covers")
             } footer: {
-                Text("The oldest covers go first when it is full.")
+                Text("Covers you haven’t seen for longest go first when it is full.")
                     .foregroundStyle(Color.supportingText)
             }
         }

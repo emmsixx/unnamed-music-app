@@ -115,7 +115,11 @@ impl Worker {
 
     pub fn set_report_plays(&mut self, on: bool) {
         if self.change_preferences(|p| p.report_plays = on) {
-            self.plays.restart(self.snapshot.track_revision);
+            self.plays.restart(
+                self.snapshot.track_revision,
+                self.playback_epoch,
+                self.engine.position_ms(),
+            );
         }
     }
 
@@ -137,6 +141,10 @@ impl Worker {
     /// A download reached the disk. Go a little below the limit, so a full
     /// cache isn't scanned again for every cover.
     pub fn cover_saved(&mut self, bytes: u64) {
+        // One read from the disk changes nothing.
+        if bytes == 0 {
+            return;
+        }
         self.covers_saved += bytes;
         let Some(used) = &mut self.snapshot.cover_bytes else {
             return;
@@ -144,9 +152,9 @@ impl Worker {
         *used += bytes;
         let limit = self.snapshot.preferences.cover_bytes();
         if *used > limit && !self.snapshot.clearing_covers {
+            self.sweep(limit - limit / 16, false);
             // Unknown until this sweep ends, which also keeps it the only one.
             self.snapshot.cover_bytes = None;
-            self.sweep(limit - limit / 16, false);
         }
     }
 
@@ -168,6 +176,7 @@ impl Worker {
             .collect();
         self.cover_sweeps += 1;
         self.covers_saved = 0;
+        let before = self.snapshot.cover_bytes;
         let current = self.cover_sweeps;
         let work = cache.sweep(limit, keep);
         self.start(
@@ -182,9 +191,15 @@ impl Worker {
                         // twice only brings the next sweep forward.
                         this.snapshot.cover_bytes = Some(swept.bytes + this.covers_saved);
                     }
-                } else if clearing {
-                    this.journal.record("storage", "write_failed", 0);
-                    this.error("Could not clear the saved covers.");
+                } else {
+                    if clearing {
+                        this.journal.record("storage", "write_failed", 0);
+                        this.error("Could not clear the saved covers.");
+                    }
+                    // Keep counting, so the next download tries again.
+                    if latest && this.snapshot.cover_bytes.is_none() {
+                        this.snapshot.cover_bytes = before.map(|used| used + this.covers_saved);
+                    }
                 }
                 if latest {
                     this.snapshot.clearing_covers = false;

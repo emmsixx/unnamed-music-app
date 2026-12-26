@@ -39,6 +39,8 @@ struct Writer {
     db: Store,
     playback: PlaybackCache,
     queue: Queue,
+    /// The last playback save reached the disk.
+    saved: bool,
 }
 
 struct Open {
@@ -65,6 +67,7 @@ enum Job {
     Close(Option<oneshot::Sender<()>>),
     Run(Box<dyn FnOnce(&mut Store) + Send>),
     Save(PlaybackSlot, Failed),
+    Saved(oneshot::Sender<bool>),
     Checkpoint(oneshot::Sender<()>),
 }
 
@@ -88,6 +91,7 @@ impl Writer {
                 db,
                 playback,
                 queue,
+                saved: true,
             },
             Restored {
                 access,
@@ -149,11 +153,16 @@ impl Writer {
                 Job::Save(pending, failed) => {
                     // Return the slot before serialization or disk access.
                     let next = pending.lock().unwrap().take();
-                    if let (Some(w), Some(update)) = (&mut writer, next)
-                        && let Err(err) = w.save(update)
-                    {
-                        failed(err);
+                    if let (Some(w), Some(update)) = (&mut writer, next) {
+                        let result = w.save(update);
+                        w.saved = result.is_ok();
+                        if let Err(err) = result {
+                            failed(err);
+                        }
                     }
+                }
+                Job::Saved(reply) => {
+                    let _ = reply.send(writer.as_ref().is_none_or(|w| w.saved));
                 }
             }
         }
@@ -249,6 +258,16 @@ impl Storage {
             rx.await
                 .map_err(|_| std::io::Error::other("music storage unavailable"))?
         }
+    }
+
+    /// Whether the playback saved just before this is on disk. True without
+    /// a store, as no later start could read an older one.
+    pub fn saved(&mut self) -> impl Future<Output = bool> + Send + use<> {
+        let (tx, rx) = oneshot::channel();
+        if self.access.is_some() {
+            self.send(Job::Saved(tx));
+        }
+        async move { rx.await.unwrap_or(true) }
     }
 
     fn run(&mut self, work: impl FnOnce(&mut Store) + Send + 'static) {

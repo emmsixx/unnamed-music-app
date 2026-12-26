@@ -236,6 +236,24 @@ async fn one_listen_counts_once_across_a_restart_and_a_replay_counts_again() {
     }
     let sent = requests(&server, "stream").await;
     assert_eq!(sent.last().unwrap(), "3-mp3128");
+
+    // A listen the disk refuses would count again after a restart.
+    fixture_db(&root)
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON state BEGIN SELECT RAISE(FAIL, 'full'); END;",
+        )
+        .unwrap();
+    client.send(Command::Transport(Transport::PreviousTrack));
+    wait(&client, |s| s.current == Some(1) && s.playing).await;
+    let until = Instant::now() + Duration::from_secs(5);
+    while client.position_ms() < 1_500 {
+        assert!(Instant::now() < until, "{}", client.diagnostics());
+        out.render(480, |_, _, _| {});
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    client.checkpoint().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(requests(&server, "scrobble").await, ["3", "3"]);
 }
 
 #[tokio::test]

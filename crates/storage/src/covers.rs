@@ -56,7 +56,7 @@ impl CoverCache {
         }
     }
 
-    /// Delete the oldest covers above a limit, except those in use. Reads
+    /// Delete the covers unseen for longest above a limit, except those in use. Reads
     /// and writes from now on are safe. The returned operation belongs on a
     /// blocking pool and never touches SQLite.
     pub fn sweep(
