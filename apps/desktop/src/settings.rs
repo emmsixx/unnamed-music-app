@@ -427,44 +427,44 @@ impl Shell {
         };
         let actions = row()
             .gap_2()
-        .when(saved, |el| {
-            el.child(
-                Button::new("retry-lidarr", Emphasis::Tonal, "Retry")
-                    .icon(Symbol::Refresh)
-                    .accessibility_label("Retry saved Lidarr connection")
-                    .busy(pending)
-                    .on_click(cx.listener(|this, _, _, _| this.client.send(Command::RetryLidarr))),
-            )
-        })
-        .when(connected || saved, |el| {
-            let (label, name, title) = if saved {
-                (
-                    "Forget",
-                    "Forget saved Lidarr connection",
-                    "Forget saved Lidarr connection?",
+            .when(saved, |el| {
+                el.child(
+                    Button::new("retry-lidarr", Emphasis::Tonal, "Retry")
+                        .icon(Symbol::Refresh)
+                        .accessibility_label("Retry saved Lidarr connection")
+                        .busy(pending)
+                        .on_click(cx.listener(|this, _, _, _| this.client.send(Command::RetryLidarr))),
                 )
-            } else {
-                ("Disconnect", "Disconnect Lidarr", "Disconnect Lidarr?")
-            };
-            el.child(
-                Button::new("unlink", Emphasis::Outlined, label)
-                    .accessibility_label(name)
-                    .disabled(pending)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        let client = this.client.clone();
-                        confirm(
-                            Confirm {
-                                title: title.into(),
-                                detail: "The saved key will be removed. Requests already sent to Lidarr will keep running.".into(),
-                                action: label,
-                            },
-                            move |_, _| client.send(Command::DisconnectLidarr),
-                            window,
-                            cx,
-                        );
-                    })),
-            )
-        });
+            })
+            .when(connected || saved, |el| {
+                let (label, name, title) = if saved {
+                    (
+                        "Forget",
+                        "Forget saved Lidarr connection",
+                        "Forget saved Lidarr connection?",
+                    )
+                } else {
+                    ("Disconnect", "Disconnect Lidarr", "Disconnect Lidarr?")
+                };
+                el.child(
+                    Button::new("unlink", Emphasis::Outlined, label)
+                        .accessibility_label(name)
+                        .disabled(pending)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let client = this.client.clone();
+                            confirm(
+                                Confirm {
+                                    title: title.into(),
+                                    detail: "The saved key will be removed. Requests already sent to Lidarr will keep running.".into(),
+                                    action: label,
+                                },
+                                move |_, _| client.send(Command::DisconnectLidarr),
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+            });
         let lidarr = setting(Symbol::Download, "Lidarr", detail, actions, cx);
         if connected {
             return body.child(segment(false, true, cx).child(lidarr));

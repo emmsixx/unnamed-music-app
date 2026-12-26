@@ -159,6 +159,9 @@ impl Worker {
     }
 
     pub fn clear_covers(&mut self) {
+        if self.snapshot.clearing_covers {
+            return;
+        }
         self.snapshot.clearing_covers = true;
         self.journal.record("storage", "covers_cleared", 0);
         self.sweep(0, true);
