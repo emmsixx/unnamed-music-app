@@ -31,7 +31,7 @@ A song can go into the current queue or a saved playlist. Read-only playlists re
 - Speed changes rarely. On desktop keep it behind one button that stays quiet at 1× and stands out once the speed differs.
 - Keep looks and the output device on the device: light or dark, and on desktop also theme color, player color and animations. Keep streaming quality, asking before the queue is replaced, counting plays and the space for covers with the account.
 - Say in Settings what a choice does now, in one line. Changing the listener's server, such as counting plays, starts off.
-- Never throw away a queue the listener added to without asking. Playing an album or playlist over an untouched queue just plays.
+- Ask by default before throwing away a queue the listener added to. Playing an album or playlist over an untouched queue just plays.
 - Let the sleep timer pause where the listener can carry on. It belongs to one sitting and is never saved.
 - Keep desktop app volume beside the speed button. Restore volume and mute with the listening session. On iPhone, use system volume.
 - Use the listener's own server metadata and artwork. A permanent product name is undecided.

@@ -19,7 +19,6 @@ pub(crate) struct Edits {
     playlist_id: Option<String>,
     playlist_rows: Option<Rows>,
     /// Missing in older sessions.
-    #[serde(default)]
     edited: Option<bool>,
 }
 

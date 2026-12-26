@@ -773,7 +773,7 @@
       {
         "name": "speed-popup",
         "value": "0 4px 16px rgb(0 0 0 / 0.24)",
-        "purpose": "Lift the player's popups off the rows and covers it opens over."
+        "purpose": "Lift the player's popups off the rows and covers they open over."
       }
     ],
     "motion": [

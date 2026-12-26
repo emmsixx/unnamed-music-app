@@ -352,17 +352,17 @@ impl Worker {
             } else {
                 rx.recv_timeout(delay)
             };
+            // Before anything can start another song. The device may also have
+            // slept past the timer, which must not stop what comes next.
+            let slept = self.sleep_in().is_zero() && self.sleep_now();
             match event {
                 Ok(Event::Command(command)) => {
                     // A pause or a seek ends the stretch heard so far.
                     self.count_play();
-                    // The device may have slept past the timer. It must not
-                    // stop what the listener starts now.
-                    if self.sleep_in().is_zero() {
-                        self.sleep_now();
-                        self.publish();
+                    // That tap was on a Pause button.
+                    if !(slept && matches!(command, Command::Transport(crate::Transport::Toggle))) {
+                        self.handle(command);
                     }
-                    self.handle(command);
                 }
                 Ok(Event::Artwork(cover)) => self.queue_cover(cover),
                 Ok(Event::ConfigureOutput(mut output, rate, reply)) => {
@@ -432,11 +432,6 @@ impl Worker {
                     .record("audio", "underruns", u64::from(current));
                 // A brief stall can start and finish between worker checks.
                 self.snapshot.timeline_revision += 1;
-            }
-            // Before a finished song can start the next one.
-            if self.sleep_in().is_zero() {
-                self.sleep_now();
-                self.publish();
             }
             if self.snapshot.playing
                 && self.engine.finished()

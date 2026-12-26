@@ -42,11 +42,9 @@ impl Worker {
         match self.snapshot.sleep {
             Some(Sleep::EndOfSong) => true,
             Some(Sleep::EndOfAlbum) => {
-                // Some servers leave the ID out of an album's own songs.
                 let album = |index: usize| {
                     let song = self.snapshot.queue.get(index)?;
-                    let id = song.album_id.as_deref().filter(|id| !id.is_empty());
-                    id.or(Some(song.album.as_str()).filter(|name| !name.is_empty()))
+                    song.album_id.as_deref()
                 };
                 // Repeat starts the song or the queue over, which also
                 // ends the album.
@@ -63,7 +61,7 @@ impl Worker {
 
     /// The song has ended and only its last buffer still plays.
     pub(super) fn about_to_sleep(&self) -> bool {
-        self.snapshot.playing && self.output_until.is_some() && self.sleeps_after_song()
+        self.snapshot.playing && self.engine.finished() && self.sleeps_after_song()
     }
 
     /// Wait on the next song, so Play carries on from there.
@@ -83,14 +81,19 @@ impl Worker {
             .unwrap_or(Duration::MAX)
     }
 
-    pub fn sleep_now(&mut self) {
-        if self.snapshot.playing && self.engine.finished() {
-            return self.sleep_after_song();
+    /// Returns whether it stopped anything.
+    pub fn sleep_now(&mut self) -> bool {
+        let playing = self.snapshot.playing;
+        if playing && self.engine.finished() {
+            self.sleep_after_song();
+        } else {
+            self.slept();
+            if playing {
+                self.pause();
+            }
         }
-        self.slept();
-        if self.snapshot.playing {
-            self.pause();
-        }
+        self.publish();
+        playing
     }
 
     fn slept(&mut self) {
