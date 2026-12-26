@@ -73,6 +73,9 @@ final class MusicSession: NSObject {
             }
         }
         view.lidarrConnected = !config.contains("-NoLidarr")
+        view.account = AccountView(
+            server: "https://music.example.com", username: config.contains("-Key") ? nil : "Sam", version: "0.58.0")
+        view.coverBytes = 38 << 20
         view.canRetryLogin = config.contains("-Saved")
         if view.canRetryLogin { view.error = "Couldn’t connect to Navidrome." }
         let colors: [UIColor] = [
@@ -188,6 +191,13 @@ final class MusicSession: NSObject {
     func takeOutput() -> UInt64? { 1 }
     func limits() -> RateLimits { RateLimits(minimum: 50, half: 75, normal: 100, double: 150, maximum: 200) }
     func version() -> String { "UI test" }
+    func qualities() -> [QualityOption] {
+        [
+            QualityOption(quality: .original, kbps: nil), QualityOption(quality: .high, kbps: 320),
+            QualityOption(quality: .medium, kbps: 192), QualityOption(quality: .low, kbps: 128),
+        ]
+    }
+    func coverLimits() -> [UInt32] { [128, 256, 512, 1024] }
     func positionMs() -> UInt32 { sourceTime }
     func logSnapshot() -> LogSnapshot { LogSnapshot() }
     func snapshot(after: UInt64?) -> AppSnapshot? { view }
@@ -244,6 +254,10 @@ final class MusicSession: NSObject {
         case .repeat: view.repeatMode = .one
         case .signOut: view.connected = false
         case .dismissError: view.error = nil
+        case .quality(let quality): view.quality = quality
+        case .reportPlays(let on): view.reportPlays = on
+        case .coverLimit(let mib): view.coverLimit = mib
+        case .clearCovers: view.coverBytes = 0
         case .disconnectLidarr: view.lidarrConnected = false
         case .library(let q):
             view.query = q

@@ -125,10 +125,10 @@ On iPhone, follow a song from the library to a playlist and the player by its co
 
 ### Desktop
 
-`apps/desktop/src/material/color.rs` builds every scheme from one source color with the TonalSpot variant. Use roles in views, never raw colors. Follow the system's light or dark appearance, and switch live when it changes.
+`apps/desktop/src/material/color.rs` builds every scheme from one source color with the TonalSpot variant. Use roles in views, never raw colors. Follow the system's light or dark appearance, and switch live when it changes, unless the listener picked one in Settings.
 
 - **Theme scheme.** The source is the theme color from Settings. The default is the red of the app icon (`#d12442`), and the tokens above show it. The others are orange, yellow, green, teal, blue, purple, pink and gray. TonalSpot keeps the hue and sets the lightness, so every choice reads the same. Gray uses the Neutral variant. Primary marks the main action of a page, links and the current field. Secondary container marks selection in the rail, lists and groups.
-- **Player scheme.** The source is the best-scoring color of the playing cover. A gray cover gets a monochrome scheme. A cover that is missing uses the theme scheme. With nothing playing the player rests on surface container highest.
+- **Player scheme.** The source is the best-scoring color of the playing cover. A gray cover gets a monochrome scheme. A cover that is missing uses the theme scheme. With nothing playing the player rests on surface container highest. The listener can give it the theme scheme for every song instead.
 - **Surfaces.** Surface container is the window ground, behind the rail. Surface is the content pane. Surface container low holds list items, high holds the search bar and dialogs, highest holds text fields and empty artwork.
 - **Error.** Error container holds failures beside the content they belong to. Never use it for a destructive choice in a dialog.
 
@@ -247,7 +247,7 @@ Whatever moves on desktop uses a Material spatial spring and may pass its target
 - **The wave** advances one crest every 1.8 seconds at 20 frames a second, which is as smooth as its pace needs. It stands still in a window that is hidden or behind another one.
 - **Waits** show the shape indicator at 30 frames a second.
 
-**The Stillness Rule.** With the system's reduced motion on, nothing slides, grows, flies or flows. The fades stay, so a change can still be seen happening. Read the setting again when the listener returns to the window.
+**The Stillness Rule.** With reduced motion on, nothing slides, grows, flies or flows. The fades stay, so a change can still be seen happening. The system decides unless the listener picks Full or Reduced in Settings. Read the setting again when the listener returns to the window.
 
 ### Sign-in and navigation
 
@@ -256,6 +256,12 @@ Whatever moves on desktop uses a Material spatial spring and may pass its target
 **Restoring a saved connection** keeps Diagnostics in reach. Center the connection status on desktop. On iPhone show the system progress indicator with the sleeve where it fits. Keep the sign-in form visible during a manual attempt.
 
 **iPhone sign-in and Settings** use grouped forms and a segmented picker for the sign-in method. On first use, center the sleeve and app name above the Navidrome address. Leave the sleeve out in compact height. When a saved sign-in fails, move the title to the navigation bar and lead with the recovery actions so the fresh sign-in form stays in reach. Show both sign-in methods inline at accessibility sizes. Keep Diagnostics in the sign-in toolbar and Settings. Show server status before account actions. Settings, Discover and Requests push the same Lidarr form. Use the system back gesture to return to the starting screen.
+
+**Desktop Settings** is one column, up to 720px wide. Title-large names each section: Appearance, Playback, Servers, Storage, Keyboard shortcuts and About. Rows are segments on surface container with 16px at the sides and 12px above and below. A row holds a plain 24px symbol, a title-medium name, one line that says what the current choice does, and its control at the right. When the text would get less than 260px, the control moves below it. Two to four choices use a connected group. On or off uses a switch. A list that depends on the machine, such as output devices, opens in place as radio rows. Buttons never get a tonal circle around their row's symbol.
+
+**The switch** is a 52 × 32px track. Its handle grows from 16 to 24px and gains a check when on. **Radio rows** are 48px high with a 20px ring, and the chosen row takes secondary container. Arrow keys move the choice. **Keycaps** in the shortcut list are 28px high on surface container highest.
+
+**iPhone Settings** uses menu pickers for light or dark and streaming quality, and a toggle for counting plays. Put the consequence of both playback settings in the section footer. Navidrome and Saved Covers each push their own page. Sign out stays last. Section headers use the supporting text color, and destructive rows the higher-contrast red. At accessibility text sizes drop the row icons so each name has the full width.
 
 **The desktop rail** lists Library, Playlists, Queue, Discover, Requests, Settings and Diagnostics. It never hides. The menu button expands it. The selected item has a filled symbol, a pill and a bold label. Queue carries its length in a badge, capped at 999+. Below 736px of window height each item gives up 8px so all seven still fit.
 

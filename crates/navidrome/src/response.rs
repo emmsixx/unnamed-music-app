@@ -21,6 +21,8 @@ struct Envelope<S> {
 pub(super) struct Response<S = Search> {
     status: String,
     error: Option<Failure>,
+    #[serde(default, deserialize_with = "release")]
+    pub server_version: Option<String>,
     pub open_subsonic_extensions: Option<Vec<Extension>>,
     #[serde(default, deserialize_with = "object")]
     pub album_list2: Option<Albums>,
@@ -101,6 +103,26 @@ pub(super) struct List<E> {
     #[serde(default, alias = "readOnly", deserialize_with = "present")]
     pub readonly: Option<bool>,
     pub entry: Option<E>,
+}
+
+// Shown in Settings and nothing else. An odd value is dropped instead of
+// failing the reply that carries it.
+fn release<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Value {
+        Text(String),
+        Other(IgnoredAny),
+    }
+    let Value::Text(text) = Value::deserialize(d)? else {
+        return Ok(None);
+    };
+    // Navidrome adds the commit in brackets.
+    Ok(text
+        .split_whitespace()
+        .next()
+        .filter(|name| name.len() <= 32 && name.chars().all(|c| c.is_ascii_graphic()))
+        .map(str::to_owned))
 }
 
 // A server may omit these fields. An explicit null or wrong type must

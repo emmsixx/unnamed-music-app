@@ -8,7 +8,8 @@ pub use artwork::{COVER_SIZE, MAX_COVER_BYTES, MAX_COVER_EDGE, valid_cover};
 pub use playlists::{Playlist, PlaylistContents, PlaylistEdit, PlaylistError};
 pub use search::SearchCursor;
 pub use stream::{
-    BufferedAudio, SeekSource, Stream, StreamBuffer, StreamEvent, StreamGuard, StreamOpening,
+    BufferedAudio, Format, SeekSource, Stream, StreamBuffer, StreamEvent, StreamGuard,
+    StreamOpening,
 };
 
 use md5::{Digest, Md5};
@@ -58,6 +59,9 @@ pub struct TrackInfo {
     pub track: Option<u32>,
     pub disc_number: Option<u32>,
     pub suffix: String,
+    /// In kbps. Queues saved by earlier releases don't have it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bit_rate: Option<u32>,
 }
 
 /// One immutable record can be visible in multiple lists and queue orders.
@@ -95,6 +99,8 @@ pub struct Capabilities {
 pub struct Navidrome {
     session: Arc<Session>,
     pub capabilities: Capabilities,
+    /// The server's own release, when it says so.
+    pub version: Option<Arc<str>>,
 }
 
 struct Session {
@@ -114,6 +120,7 @@ impl Navidrome {
                 credentials,
             }),
             capabilities: Capabilities::default(),
+            version: None,
         })
     }
 
@@ -135,8 +142,36 @@ impl Navidrome {
                 form_post: has("formPost"),
             };
         }
-        instance.call("ping", &[]).await?;
+        let hello = instance.call("ping", &[]).await?;
+        instance.version = hello.server_version.map(Arc::from);
         Ok(instance)
+    }
+
+    /// The validated address without credentials or the API path.
+    pub fn address(&self) -> String {
+        let base = &self.session.base;
+        let path = base.path().trim_end_matches('/');
+        let path = path.strip_suffix("/rest").unwrap_or(path);
+        let host = base.host_str().unwrap_or_default();
+        let port = base
+            .port()
+            .map_or_else(String::new, |port| format!(":{port}"));
+        format!("{}://{host}{port}{path}", base.scheme())
+    }
+
+    /// Count one play, dated by when it began. The server adds to its total
+    /// on every call, so an uncertain reply must never be sent again.
+    pub async fn report_play(&self, id: &str, began_ms: u64) -> Result<(), Error> {
+        self.call(
+            "scrobble",
+            &[
+                ("id", id),
+                ("time", &began_ms.to_string()),
+                ("submission", "true"),
+            ],
+        )
+        .await?;
+        Ok(())
     }
 
     fn endpoint(&self, method: &str) -> Result<Url, Error> {

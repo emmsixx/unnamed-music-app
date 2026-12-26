@@ -1,6 +1,7 @@
 //! The app's Material 3 layer: roles, type, symbols, shapes, motion and the
 //! components built from them. Screens never use a raw color or duration.
 mod button;
+mod choices;
 mod color;
 mod glide;
 mod motion;
@@ -15,6 +16,7 @@ mod type_scale;
 mod unfold;
 
 pub use button::{Button, Colors, Emphasis, Scale, connected, group_widths};
+pub use choices::{radio_rows, switch};
 pub use color::{Accent, Palette, Scheme, Tones, follow_appearance, layer, mix, set_accent};
 pub use glide::glide;
 pub use motion::{
@@ -31,8 +33,11 @@ pub use touch::state_layer;
 pub use type_scale::{Type, TypeScale};
 pub use unfold::{Origin, Place, leaving, unfold, unfolding};
 
-pub fn install(accent: Accent, cx: &mut gpui::App) {
+pub fn install(
+    accent: Accent,
+    appearance: impl Into<gpui_component::ThemeMode>,
+    cx: &mut gpui::App,
+) {
     type_scale::install(cx);
-    let appearance = cx.window_appearance();
     color::install(accent, appearance, cx);
 }

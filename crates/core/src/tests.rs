@@ -10,6 +10,7 @@ mod library;
 mod playlists;
 mod requests;
 mod seeking;
+mod settings;
 mod transitions;
 mod volume;
 

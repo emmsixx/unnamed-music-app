@@ -50,7 +50,7 @@ impl AlbumReader {
 
 mod covers;
 mod history;
-pub use covers::CoverCache;
+pub use covers::{CoverCache, Sweep};
 pub use history::History;
 
 fn digest(value: &str) -> String {
@@ -224,8 +224,8 @@ mod tests {
         );
         assert!(open("B").get::<Vec<u8>>("queue").unwrap().is_none());
         assert!(!open("B").covers().path("../../escape").exists());
-        let mut reopened = open("A");
-        reopened.cover_cleanup(1)().unwrap();
+        let reopened = open("A");
+        reopened.covers().sweep(1, Default::default())().unwrap();
         assert!(!path.exists());
     }
 

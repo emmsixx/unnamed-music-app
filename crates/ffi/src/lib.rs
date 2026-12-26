@@ -300,6 +300,61 @@ pub struct AppSnapshot {
     pub shuffled: bool,
     pub repeat_mode: RepeatMode,
     pub speed: u16,
+    /// None before sign-in.
+    pub account: Option<AccountView>,
+    pub quality: StreamQuality,
+    pub report_plays: bool,
+    /// In MiB, one of `cover_limits`.
+    pub cover_limit: u32,
+    /// None until the covers on disk have been measured.
+    pub cover_bytes: Option<u64>,
+    pub clearing_covers: bool,
+}
+
+/// Who is signed in. Never a password, a key or a token.
+#[derive(uniffi::Record)]
+pub struct AccountView {
+    pub server: String,
+    /// None when signed in with an API key.
+    pub username: Option<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum StreamQuality {
+    Original,
+    High,
+    Medium,
+    Low,
+}
+
+impl From<core::Quality> for StreamQuality {
+    fn from(quality: core::Quality) -> Self {
+        match quality {
+            core::Quality::Original => Self::Original,
+            core::Quality::High => Self::High,
+            core::Quality::Medium => Self::Medium,
+            core::Quality::Low => Self::Low,
+        }
+    }
+}
+
+impl From<StreamQuality> for core::Quality {
+    fn from(quality: StreamQuality) -> Self {
+        match quality {
+            StreamQuality::Original => Self::Original,
+            StreamQuality::High => Self::High,
+            StreamQuality::Medium => Self::Medium,
+            StreamQuality::Low => Self::Low,
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct QualityOption {
+    pub quality: StreamQuality,
+    /// None plays the original.
+    pub kbps: Option<u16>,
 }
 
 #[derive(uniffi::Enum)]
@@ -411,6 +466,17 @@ pub enum Action {
     RetryLidarr,
     OutputOpening,
     MoreSongs,
+    Quality {
+        quality: StreamQuality,
+    },
+    ReportPlays {
+        on: bool,
+    },
+    CoverLimit {
+        mib: u32,
+    },
+    MeasureCovers,
+    ClearCovers,
 }
 
 impl From<Action> for Command {
@@ -430,6 +496,11 @@ impl From<Action> for Command {
             Action::Library { query } => Self::Library(query),
             Action::More => Self::More,
             Action::MoreSongs => Self::MoreSongs,
+            Action::Quality { quality } => Self::Quality(quality.into()),
+            Action::ReportPlays { on } => Self::ReportPlays(on),
+            Action::CoverLimit { mib } => Self::CoverLimit(mib),
+            Action::MeasureCovers => Self::MeasureCovers,
+            Action::ClearCovers => Self::ClearCovers,
             Action::Album { id } => Self::Album(id),
             Action::CloseAlbum => Self::CloseAlbum,
             Action::RefreshPlaylists => Self::RefreshPlaylists,
@@ -559,6 +630,16 @@ impl From<&Snapshot> for AppSnapshot {
                 core::Repeat::One => RepeatMode::One,
             },
             speed: s.speed,
+            account: s.account.as_ref().map(|account| AccountView {
+                server: account.server.clone(),
+                username: account.username.clone(),
+                version: account.version.as_deref().map(str::to_owned),
+            }),
+            quality: s.preferences.quality.into(),
+            report_plays: s.preferences.report_plays,
+            cover_limit: s.preferences.cover_limit,
+            cover_bytes: s.cover_bytes,
+            clearing_covers: s.clearing_covers,
         }
     }
 }
@@ -692,6 +773,20 @@ impl MusicSession {
         core::version()
     }
 
+    pub fn qualities(&self) -> Vec<QualityOption> {
+        core::Quality::ALL
+            .map(|quality| QualityOption {
+                quality: quality.into(),
+                kbps: quality.kbps(),
+            })
+            .into()
+    }
+
+    /// Sizes offered for the saved covers, in MiB.
+    pub fn cover_limits(&self) -> Vec<u32> {
+        core::COVER_LIMITS.into()
+    }
+
     pub fn log_snapshot(&self) -> Arc<LogSnapshot> {
         Arc::new(LogSnapshot(self.client.diagnostics_snapshot()))
     }
@@ -710,6 +805,34 @@ impl MusicSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_cross_the_bridge_in_both_directions() {
+        for quality in core::Quality::ALL {
+            let sent = Command::from(Action::Quality {
+                quality: quality.into(),
+            });
+            assert!(matches!(sent, Command::Quality(same) if same == quality));
+        }
+        let state = Snapshot {
+            account: Some(Arc::new(core::Account {
+                server: "https://music.example".into(),
+                username: None,
+                version: Some("0.58.0".into()),
+            })),
+            cover_bytes: Some(7),
+            ..Default::default()
+        };
+        let view = AppSnapshot::from(&state);
+        let account = view.account.unwrap();
+        assert_eq!(account.server, "https://music.example");
+        assert!(account.username.is_none());
+        assert_eq!(account.version.as_deref(), Some("0.58.0"));
+        assert_eq!(view.quality, StreamQuality::Original);
+        assert!(!view.report_plays && !view.clearing_covers);
+        assert!(core::COVER_LIMITS.contains(&view.cover_limit));
+        assert_eq!(view.cover_bytes, Some(7));
+    }
 
     #[test]
     fn a_connected_server_with_unreadable_history_is_distinct_from_an_empty_list() {

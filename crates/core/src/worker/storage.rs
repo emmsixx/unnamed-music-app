@@ -3,7 +3,7 @@
 //! change or the start of the next song.
 use super::{Recent, Worker};
 use crate::{
-    Queue, Repeat, Volume,
+    Preferences, Queue, Repeat, Volume,
     session::{PlaybackCache, SavedSession, Timeline},
 };
 use futures_util::{FutureExt, future::Shared};
@@ -30,9 +30,9 @@ struct Access {
 
 pub(super) struct Restored {
     access: Access,
-    cleanup: Box<dyn FnOnce() -> Result<(), Error> + Send>,
     pub saved: Result<Option<SavedSession>, Error>,
     pub recent: Result<Recent, Error>,
+    pub preferences: Result<Preferences, Error>,
 }
 
 struct Writer {
@@ -70,7 +70,7 @@ enum Job {
 
 impl Writer {
     fn open(root: PathBuf, server: String, account: String) -> Result<(Self, Restored), Error> {
-        let mut db = Store::open(&root, server.trim_end_matches('/'), &account)?;
+        let db = Store::open(&root, server.trim_end_matches('/'), &account)?;
         let mut playback = PlaybackCache::default();
         let saved = playback.restore(&db);
         let queue = match &saved {
@@ -78,7 +78,7 @@ impl Writer {
             _ => Queue::default(),
         };
         let recent = Recent::restore(&db);
-        let cleanup = Box::new(db.cover_cleanup(128 * 1024 * 1024));
+        let preferences = Preferences::restore(&db);
         let access = Access {
             albums: db.album_reader(),
             covers: db.covers().clone(),
@@ -91,9 +91,9 @@ impl Writer {
             },
             Restored {
                 access,
-                cleanup,
                 saved,
                 recent,
+                preferences,
             },
         ))
     }
@@ -264,9 +264,14 @@ impl Storage {
 
 impl Worker {
     pub(super) fn install_storage(&mut self, restored: Restored) {
-        self.rt.spawn_blocking(restored.cleanup);
         self.store.closing = None;
         self.store.access = Some(restored.access);
+        match restored.preferences {
+            Ok(saved) => self.snapshot.preferences = saved,
+            Err(_) => self.journal.record("storage", "preferences_unreadable", 0),
+        }
+        // Before the first cover is looked up.
+        self.sweep_covers();
         match restored.recent {
             Ok(recent) => self.recent = recent,
             Err(_) => self.journal.record("storage", "recent_unreadable", 0),

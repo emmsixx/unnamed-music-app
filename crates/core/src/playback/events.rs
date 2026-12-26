@@ -53,7 +53,7 @@ impl Worker {
     pub fn playback_event(&mut self, event: PlaybackEvent, timing: Option<PlaybackTiming>) {
         // The rejected original's timing reader and read-ahead task may
         // complete after fallback has already selected a different source.
-        if matches!(self.source, PlaybackSource::Transcode)
+        if matches!(self.source, PlaybackSource::Transcode(_))
             && matches!(
                 event,
                 PlaybackEvent::Stream(StreamEvent::Buffered(_))
@@ -106,7 +106,8 @@ impl Worker {
                 if let Some(start) = &mut self.pending_start {
                     start.opened = false;
                 }
-                self.source = PlaybackSource::Transcode;
+                self.source =
+                    PlaybackSource::Transcode(self.snapshot.preferences.quality.fallback());
                 self.journal.record("navidrome.stream", "mp3_fallback", 0);
                 self.snapshot.duration_hint = None;
             }

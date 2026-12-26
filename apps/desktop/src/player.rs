@@ -332,7 +332,12 @@ impl Player {
     }
 
     fn follow_cover(&mut self, cx: &mut Context<Self>) {
-        let source = Source::of(&self.state);
+        let mut source = Source::of(&self.state);
+        if cx.global::<appearance::Choices>().player == appearance::PlayerColor::Theme
+            && source != Source::Nothing
+        {
+            source = Source::Plain;
+        }
         if source == self.tint.source {
             return;
         }

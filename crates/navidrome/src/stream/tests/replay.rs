@@ -31,17 +31,18 @@ async fn a_proxy_without_ranges_must_finish_a_known_original_before_local_replay
     let missing_length = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nabcd".to_vec();
     let broken = reply("200 OK", 5, "", b"abcd");
     let large = reply("200 OK", BUFFER_BYTES + 1, "", b"abcd");
-    for (response, transcode, local_length, complete, replay) in [
-        (full.clone(), false, Some(4), true, true),
-        (full, true, None, true, false),
-        (missing_length, false, None, true, false),
-        (broken, false, Some(5), false, false),
-        (large, false, None, false, false),
+    for (response, format, local_length, complete, replay) in [
+        (full.clone(), Format::Original, Some(4), true, true),
+        (full.clone(), Format::Mp3, None, true, false),
+        (full, Format::Mp3UpTo(192), None, true, false),
+        (missing_length, Format::Original, None, true, false),
+        (broken, Format::Original, Some(5), false, false),
+        (large, Format::Original, None, false, false),
     ] {
         let (nav, task) = server(vec![response]).await;
         let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
         let stream = nav
-            .stream_with_events("a", transcode, 0, || 0, move |e| tx.send(e).unwrap())
+            .stream_with_events("a", format, 0, || 0, move |e| tx.send(e).unwrap())
             .await
             .unwrap();
         assert!(!stream.supports_ranges());
@@ -78,7 +79,7 @@ async fn seeking_in_a_small_sequential_original_never_opens_a_range_or_hides_a_c
                 first.write_all(b"datatail").await.unwrap();
             }
         });
-        let mut stream = nav.stream("a", false, 0).await.unwrap();
+        let mut stream = nav.stream("a", Format::Original, 0).await.unwrap();
         let guard = stream.guard();
         assert!(stream.seek_source().is_none());
         tokio::task::spawn_blocking(move || {
@@ -115,7 +116,7 @@ async fn length_probes_and_buffered_frame_searches_share_one_response() {
         b"0123456789",
     )])
     .await;
-    let mut stream = nav.stream("a", false, 0).await.unwrap();
+    let mut stream = nav.stream("a", Format::Original, 0).await.unwrap();
     assert_eq!(task.await.unwrap().len(), 1);
     // The server is gone. Read through the end, then search the retained bytes.
     tokio::task::spawn_blocking(move || {
@@ -165,7 +166,7 @@ async fn reading_mp4_metadata_keeps_the_opening_response_for_the_first_audio_pac
         let mut stream = nav
             .stream_with_events(
                 "track",
-                false,
+                Format::Original,
                 0,
                 || 0,
                 move |event| {
@@ -227,7 +228,7 @@ async fn an_mp4_trailer_arriving_after_a_cache_miss_needs_no_extra_get() {
         ready.await.unwrap();
         first.write_all(b"datatail").await.unwrap();
     });
-    let mut stream = nav.stream("a", false, 0).await.unwrap();
+    let mut stream = nav.stream("a", Format::Original, 0).await.unwrap();
     let mut buf = [0; 4];
     let reader = stream.reader.as_mut().unwrap();
     assert_eq!(reader.input.read(0, &mut buf).await, Some(4));
@@ -304,7 +305,7 @@ async fn check_pending_mp4(total: usize) {
     });
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let mut stream = nav
-        .stream_with_events("a", false, 0, || 0, move |e| tx.send(e).unwrap())
+        .stream_with_events("a", Format::Original, 0, || 0, move |e| tx.send(e).unwrap())
         .await
         .unwrap();
     assert!(stream.seek_source().is_none());
@@ -366,7 +367,7 @@ async fn a_failed_opening_and_trailer_share_one_retry_budget() {
     });
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let mut stream = nav
-        .stream_with_events("a", false, 0, || 0, move |e| tx.send(e).unwrap())
+        .stream_with_events("a", Format::Original, 0, || 0, move |e| tx.send(e).unwrap())
         .await
         .unwrap();
     let guard = stream.guard();
@@ -420,7 +421,7 @@ async fn reopening_large_originals_reuses_probes_but_rejects_unverified_audio() 
                 .await
                 .unwrap();
         });
-        let mut first = nav.stream("track", false, 0).await.unwrap();
+        let mut first = nav.stream("track", Format::Original, 0).await.unwrap();
         let original = first.seek_source().unwrap();
         tokio::task::spawn_blocking(move || {
             let mut head = [0; 4];
@@ -464,7 +465,7 @@ async fn reopened_seeks_can_replay_a_wrapped_tail_after_the_server_goes_away() {
         &audio,
     )])
     .await;
-    let first = nav.stream("track", false, 0).await.unwrap();
+    let first = nav.stream("track", Format::Original, 0).await.unwrap();
     let original = first.seek_source().unwrap();
     let (body, result) = drain(first).await;
     assert_eq!(result.unwrap(), audio.len());
@@ -525,7 +526,7 @@ async fn reopened_seeks_continue_at_the_first_uncached_byte_and_recheck_identity
                 .await;
             headers
         });
-        let mut first = nav.stream("track", false, 0).await.unwrap();
+        let mut first = nav.stream("track", Format::Original, 0).await.unwrap();
         let original = first.seek_source().unwrap();
         tokio::task::spawn_blocking(move || first.read_exact(&mut vec![0; split]).unwrap())
             .await
@@ -585,7 +586,7 @@ async fn a_reopened_range_has_only_one_retry_before_receiving_audio() {
                 .is_err()
         );
     });
-    let first = nav.stream("track", false, 0).await.unwrap();
+    let first = nav.stream("track", Format::Original, 0).await.unwrap();
     let original = first.seek_source().unwrap();
     drop(first);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

@@ -28,7 +28,7 @@ async fn a_timing_worker_can_start_after_the_decoder_reads_the_opening_packets()
         &vec![85; total],
     )])
     .await;
-    let mut stream = nav.stream("a", false, 0).await.unwrap();
+    let mut stream = nav.stream("a", Format::Original, 0).await.unwrap();
     let (_, mut observer) = stream.timing_reader().unwrap();
     let mut stream = tokio::task::spawn_blocking(move || {
         stream.read_exact(&mut vec![0; 64 * 1024]).unwrap();

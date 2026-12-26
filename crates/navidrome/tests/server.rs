@@ -1,4 +1,4 @@
-use music_navidrome::{Credentials, Navidrome};
+use music_navidrome::{Credentials, Format, Navidrome};
 use serde_json::json;
 use std::io::{Read, Seek, SeekFrom};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::*};
@@ -94,7 +94,7 @@ async fn api_key_and_range_reader_keep_reverse_proxy_path() {
     .await
     .unwrap();
     assert!(nav.capabilities.api_key && nav.capabilities.form_post);
-    let mut reader = nav.stream("a:b", false, 0).await.unwrap();
+    let mut reader = nav.stream("a:b", Format::Original, 0).await.unwrap();
     tokio::task::spawn_blocking(move || {
         let mut buf = [0; 3];
         reader.read_exact(&mut buf).unwrap();
@@ -338,4 +338,52 @@ async fn search_cursor_belongs_to_its_original_session_and_query() {
     ));
     let end = first.clone().continue_search(&next).await.unwrap();
     assert!(end.albums.is_empty() && end.next_albums.is_none());
+}
+
+#[tokio::test]
+async fn an_odd_server_version_does_not_block_sign_in() {
+    for (version, shown) in [
+        (json!(3), None),
+        (json!(null), None),
+        (json!(["0.58"]), None),
+        (json!("x".repeat(80)), None),
+        (json!(""), None),
+        (json!("0.49.3"), Some("0.49.3")),
+        (json!("0.58.0 (af2c8b1)"), Some("0.58.0")),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(path("/music/rest/ping"))
+            .respond_with(response(json!({"status":"ok","serverVersion":version})))
+            .mount(&server)
+            .await;
+        let nav = Navidrome::connect(
+            &format!("{}/music/", server.uri()),
+            Credentials::ApiKey("fixture".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(nav.version.as_deref(), shown);
+        assert_eq!(nav.address(), format!("{}/music", server.uri()));
+    }
+}
+
+#[tokio::test]
+async fn a_play_is_reported_once_even_if_the_reply_is_lost() {
+    let server = MockServer::start().await;
+    Mock::given(path("/rest/ping"))
+        .respond_with(response(json!({"status":"ok"})))
+        .mount(&server)
+        .await;
+    Mock::given(path("/rest/scrobble"))
+        .and(query_param("id", "a:b"))
+        .and(query_param("time", "1790000000000"))
+        .and(query_param("submission", "true"))
+        .respond_with(ResponseTemplate::new(502))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let nav = Navidrome::connect(&server.uri(), Credentials::ApiKey("fixture".into()))
+        .await
+        .unwrap();
+    assert!(nav.report_play("a:b", 1_790_000_000_000).await.is_err());
 }

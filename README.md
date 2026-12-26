@@ -39,6 +39,20 @@ Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/action
 5. Drag the seek bar and release to jump. On iPhone you can also tap the bar. While paused, only the last position you choose loads when you press **Play**. If the jump fails before audio starts, the player pauses at the last point you heard.
 6. On desktop, the volume slider below speed changes only this app's volume. Click the speaker to mute or restore the last nonzero level. The app remembers the setting for each account. Use the device's own volume controls on iPhone.
 
+### Settings
+
+| Setting | What it does | Where |
+| --- | --- | --- |
+| Light or dark | Follows the system, or stays light or dark | Both |
+| Theme color, player color | Picks the app's color, and whether the player takes its color from the cover | Desktop |
+| Animations | **Full** keeps them on even if the system turns them off. **Reduced** keeps only the fades. | Desktop |
+| Output device | Plays through a chosen device, or the system default while it isn't connected | Desktop |
+| Streaming quality | **Original**, or a limit of 320, 192 or 128 kbps from the next song. Navidrome converts larger files to MP3. | Both |
+| Count plays on Navidrome | Off by default. Counts a play after half a song or four minutes. Navidrome may pass it on to services you linked there. | Both |
+| Saved covers | Shows the space used, clears it and sets the limit | Both |
+
+Streaming quality, counting plays and the space for covers belong to your account on that device. The rest belongs to the device.
+
 If a saved connection fails when the app opens, choose **Retry saved sign-in** once Navidrome is reachable. For Lidarr, choose **Retry Lidarr** in Discover or Requests. You can keep listening while Lidarr is unavailable. **Settings** lets you retry or remove that connection separately. If the system credential store takes longer than five seconds to respond at startup, you can sign in again. You can pause or sign out while a credential save is pending. A late response cannot reopen a signed-out account.
 
 On iPhone, **swipe left** on the mini-player above the tabs for the next song or **swipe right** for the previous one. A right swipe goes back one song even after three seconds, when the **Previous** button would restart the current song. Swipes wrap around the queue only with Repeat All.
@@ -47,7 +61,7 @@ The mini-player shows a changed speed next to the artist when space allows. Tap 
 
 **Next** dims at the end of the queue unless Repeat All is on. Brief waits during a skip or seek keep the artist visible. If playback has to wait for half a second, the player shows **Buffering…** until audio resumes.
 
-Search the library by album, artist or song. When you find both **Albums** and **Songs**, switch between them above the results. A **+** after the count means there may be more. Use **Load more albums** or **Load more songs** at the end of each list. A failed page can be retried in place. Loading more leaves the playing queue alone. Cached matches can appear while Navidrome responds. Clear your search to return to **Recently added**. A waveform marks the current album and song. On desktop the player takes its colors from the playing cover, and the app follows the system's light or dark appearance.
+Search the library by album, artist or song. When you find both **Albums** and **Songs**, switch between them above the results. A **+** after the count means there may be more. Use **Load more albums** or **Load more songs** at the end of each list. A failed page can be retried in place. Loading more leaves the playing queue alone. Cached matches can appear while Navidrome responds. Clear your search to return to **Recently added**. A waveform marks the current album and song. On desktop the player takes its colors from the playing cover, and the app follows the system's light or dark appearance. **Settings** can change both.
 
 ### Desktop controls
 
@@ -67,7 +81,7 @@ Search the library by album, artist or song. When you find both **Albums** and *
 
 ### Streaming and recovery
 
-The player requests original audio and only asks Navidrome for MP3 when it cannot decode the original format. After a fallback, seeks request fresh MP3 audio directly for the rest of that queue entry. A song change or an explicit retry after a failure starts with the original again.
+The player requests original audio. It asks Navidrome for MP3 when you set a lower streaming quality and the song is above it, or when it cannot decode the original format. After a fallback, seeks request fresh MP3 audio directly for the rest of that queue entry. A song change or an explicit retry after a failure starts with your chosen quality again.
 
 The player buffers up to 2 MiB of encoded audio in memory. When the entire file fits and the received length matches, you can seek within it even if the proxy omits range support.
 

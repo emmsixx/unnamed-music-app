@@ -3,7 +3,7 @@ use crate::{
     artwork::{Cover, Covers},
     library::{Recent, SearchPages},
     playback::{
-        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Upcoming,
+        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Plays, Upcoming,
     },
     requests::RequestTasks,
     session::{Login, LoginSource, Vault},
@@ -70,6 +70,8 @@ pub(super) struct Worker {
     pub journal: Journal,
     pub snapshot: Snapshot,
     pub covers: Covers,
+    pub cover_sweeps: u64,
+    pub plays: Plays,
     pub recent: Recent,
     pub search_pages: SearchPages,
     pub import_refresh_pending: bool,
@@ -144,6 +146,8 @@ impl Worker {
                 ..Default::default()
             },
             covers: Covers::default(),
+            cover_sweeps: 0,
+            plays: Plays::default(),
             recent: Recent::default(),
             search_pages: SearchPages::default(),
             import_refresh_pending: false,
@@ -372,6 +376,7 @@ impl Worker {
                 _ => {}
             }
             self.observe_playback();
+            self.count_play();
             if self.covers.settle_in().is_zero() {
                 self.settle_covers();
             }
@@ -560,6 +565,11 @@ impl Worker {
                 self.speed_changed = true;
                 self.controls_changed = Some(Instant::now());
             }
+            Command::Quality(quality) => self.set_quality(quality),
+            Command::ReportPlays(on) => self.set_report_plays(on),
+            Command::CoverLimit(mib) => self.set_cover_limit(mib),
+            Command::MeasureCovers => self.sweep_covers(),
+            Command::ClearCovers => self.clear_covers(),
             _ => {}
         }
         self.publish();
@@ -612,6 +622,7 @@ impl Worker {
         self.login = None;
         self.catalog = None;
         self.covers.reset();
+        self.plays = Plays::default();
         self.recent = Recent::default();
         self.search_pages = SearchPages::default();
         self.import_refresh_pending = false;

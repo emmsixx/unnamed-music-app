@@ -274,6 +274,40 @@ async fn load(
 }
 
 impl Worker {
+    /// Covers on screen for certain, or on their way to it.
+    pub fn covers_in_use(&self) -> Vec<String> {
+        let shown = self.snapshot.art.keys();
+        shown
+            .filter(|id| self.snapshot.selected_cover(id))
+            .chain(self.covers.active.keys())
+            .cloned()
+            .collect()
+    }
+
+    /// Rows ask for these again when they next come into view.
+    pub fn forget_covers(&mut self, removed: &std::collections::HashSet<std::path::PathBuf>) {
+        if removed.is_empty() {
+            return;
+        }
+        let gone: Vec<_> = self
+            .snapshot
+            .art
+            .iter()
+            .filter(|(_, path)| removed.contains(std::path::Path::new(path)))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &gone {
+            self.snapshot.art.remove(id);
+        }
+        // A song may have started since the sweep chose what to keep.
+        for id in &gone {
+            self.artwork(id);
+        }
+        if !gone.is_empty() {
+            self.snapshot.artwork_revision = self.snapshot.revision + 1;
+        }
+    }
+
     pub fn artwork(&mut self, id: impl AsRef<str>) {
         self.covers.enqueue(id.as_ref(), None, &self.snapshot);
     }

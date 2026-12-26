@@ -1,8 +1,8 @@
 //! Verify the server before opening an account's local files. A slow
 //! schema read, migration or large saved queue must not hold up Sign Out.
 use super::{Login, LoginSource, Navidrome, Worker};
-use crate::Credentials;
-use std::time::Instant;
+use crate::{Account, Credentials};
+use std::{sync::Arc, time::Instant};
 
 impl Worker {
     pub(super) fn connect(&mut self, mut login: Login, source: LoginSource) {
@@ -95,6 +95,14 @@ impl Worker {
                     this.error("Could not open the local music cache.");
                 }
             }
+            this.snapshot.account = Some(Arc::new(Account {
+                server: nav.address(),
+                username: match &login.navidrome.credentials {
+                    Credentials::Password { username, .. } => Some(username.clone()),
+                    Credentials::ApiKey(_) => None,
+                },
+                version: nav.version.clone(),
+            }));
             this.nav = Some(nav);
             this.snapshot.connected = true;
             this.journal.record("navidrome", "connected", 0);

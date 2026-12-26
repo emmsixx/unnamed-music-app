@@ -1,6 +1,8 @@
 //! Queue selection and transport commands run on the control worker.
 mod decode;
 mod events;
+mod plays;
+pub(crate) use plays::Plays;
 
 use crate::{
     DurationHint, Transport,
@@ -8,7 +10,7 @@ use crate::{
     worker::{Notice, Worker},
 };
 use music_audio::{Error, Mp3Index};
-use music_navidrome::{BufferedAudio, Navidrome, SeekSource, StreamEvent, StreamOpening};
+use music_navidrome::{BufferedAudio, Format, Navidrome, SeekSource, StreamEvent, StreamOpening};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -80,14 +82,24 @@ pub(super) struct SeekableTrack {
 }
 
 /// Exactly one way to reopen the current queue occurrence. Fallback
-/// remembers the requested format, never the bytes of a transcode.
+/// remembers the requested format, never the bytes of a transcode. The
+/// original becomes a transcode on opening if the listener capped quality.
 #[derive(Clone, Default)]
 pub(super) enum PlaybackSource {
     #[default]
     Original,
     Buffered(BufferedAudio),
     Seekable(SeekableTrack),
-    Transcode,
+    Transcode(Format),
+}
+
+impl PlaybackSource {
+    fn format(&self) -> Format {
+        match self {
+            Self::Transcode(format) => *format,
+            _ => Format::Original,
+        }
+    }
 }
 
 /// A single opening tied to a particular occurrence, never an album cache.
@@ -95,6 +107,7 @@ pub(super) enum PlaybackSource {
 pub(super) struct Upcoming {
     index: usize,
     track: crate::Track,
+    format: Format,
     task: tokio::task::JoinHandle<StreamOpening>,
 }
 
@@ -110,6 +123,8 @@ struct PlaybackInput {
     duration: u32,
     opening: Option<OpeningBuffer>,
     source: PlaybackSource,
+    /// In case the original cannot be decoded.
+    fallback: Format,
     upcoming: Option<Upcoming>,
 }
 
@@ -315,11 +330,34 @@ impl Worker {
         let (Some(track), Some(nav)) = (self.snapshot.queue.get(index), self.nav.clone()) else {
             return;
         };
+        let format = self.snapshot.preferences.quality.format_for(track);
         self.upcoming = Some(Upcoming {
             index,
             track: track.clone(),
-            task: self.rt.spawn(nav.open_original(track.id.clone())),
+            format,
+            task: self.rt.spawn(nav.open_next(track.id.clone(), format)),
         });
+    }
+
+    /// Every fresh opening of a song passes through here, so a restored
+    /// session and a retry respect the setting as well.
+    fn choose_quality(&mut self) {
+        let Some(track) = self.queue.current() else {
+            return;
+        };
+        let format = self.snapshot.preferences.quality.format_for(track);
+        if let (PlaybackSource::Original, Format::Mp3UpTo(kbps)) = (&self.source, format) {
+            self.journal
+                .record("navidrome.stream", "limited_to_kbps", kbps.into());
+            self.source = PlaybackSource::Transcode(format);
+        }
+    }
+
+    pub(super) fn quality_changed(&mut self) {
+        self.upcoming = None;
+        if !self.ready {
+            self.source = PlaybackSource::Original;
+        }
     }
 
     pub(super) fn resume_after_output_change(&mut self) {
@@ -334,6 +372,9 @@ impl Worker {
     }
 
     fn load(&mut self, position: u32, playing: bool) {
+        if playing {
+            self.choose_quality();
+        }
         let Some(track) = self.queue.current() else {
             return;
         };
@@ -344,6 +385,7 @@ impl Worker {
             playing
                 && position == 0
                 && opening.index == self.queue.cursor
+                && opening.format == self.source.format()
                 && Arc::ptr_eq(&opening.track, track)
         });
         let track = track.clone();
@@ -387,6 +429,7 @@ impl Worker {
                 competing_covers: self.covers.network_requests() > 1,
             }),
             source: self.source.clone(),
+            fallback: self.snapshot.preferences.quality.fallback(),
             upcoming,
         };
         self.play_task = Some(self.start(
@@ -426,6 +469,7 @@ impl Worker {
         // the exact end of the slider still targets the last millisecond.
         let beyond_mp3_estimate = ms > duration
             && track.suffix.eq_ignore_ascii_case("mp3")
+            && self.source.format().is_original()
             && !matches!(
                 self.snapshot.duration_hint,
                 Some(DurationHint::MeasuredMs(_))

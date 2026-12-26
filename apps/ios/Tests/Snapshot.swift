@@ -20,6 +20,8 @@ extension AppSnapshot {
             queue: songs, nowPlaying: nil, durationMs: 0, currentAlbumId: nil, current: nil,
             canSkipNext: false, canSkipBack: false, playing: false,
             trackRevision: 0, timelineRevision: 0,
-            buffering: false, showBuffering: false, outputStops: 0, shuffled: false, repeatMode: .off, speed: 100)
+            buffering: false, showBuffering: false, outputStops: 0, shuffled: false, repeatMode: .off, speed: 100,
+            account: nil, quality: .original, reportPlays: false, coverLimit: 128,
+            coverBytes: nil, clearingCovers: false)
     }
 }

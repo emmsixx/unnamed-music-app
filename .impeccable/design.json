@@ -815,7 +815,7 @@
       {
         "name": "theme-crossfade",
         "value": "320ms",
-        "purpose": "Every color role moves together when the theme color changes or the system switches between light and dark."
+        "purpose": "Every color role moves together when the theme color changes, or the system or the listener switches between light and dark."
       },
       {
         "name": "page-enter",
