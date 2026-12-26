@@ -2,6 +2,7 @@
 
 Keep this file in sync with the workspace, build commands, tests and approved decisions.
 Finish and polish the agreed MVP before expanding it. Get explicit approval for new features.
+Keep planned work in GitHub issues and the summary in `ROADMAP.md`. An open issue is not approval to build it. Settle anything labelled `needs decision` first. Close an issue from its pull request and update `ROADMAP.md` in the same change.
 Use `PRODUCT.md` for the listening workflow and `DESIGN.md` for layout, colors and native control states.
 Use `.impeccable/surfaces/apps-desktop-src-main-rs.md` for the desktop listening flow and `.impeccable/surfaces/apps-ios-music-musicapp-swift.md` for iPhone. Keep layout measurements and component states in `DESIGN.md` and its `.impeccable/design.json` companion.
 
