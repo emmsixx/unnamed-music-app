@@ -29,6 +29,13 @@ impl Outputs {
     }
 }
 
+/// The system stays awake for as long as the task lives.
+#[derive(Default)]
+pub(super) struct Awake {
+    hold: Option<Task<()>>,
+    refused: bool,
+}
+
 fn output_detail(chosen: Option<&OutputDevice>, list: Option<&[OutputDevice]>) -> String {
     match (chosen, list) {
         (None, _) => "System default".into(),
@@ -154,6 +161,31 @@ fn options<T: Copy + PartialEq + 'static>(
 }
 
 impl Shell {
+    /// Ask once for each time playback starts, not for every update.
+    pub(super) fn keep_awake(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.global::<Choices>().awake;
+        let wanted = chosen && self.state.connected && self.state.playing;
+        self.awake.refused &= chosen;
+        if wanted == self.awake.hold.is_some() {
+            return;
+        }
+        self.awake.hold = wanted.then(|| {
+            let request = cx.prevent_idle_sleep("Playing music");
+            cx.spawn(async move |this, cx| {
+                let guard = request.await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.awake.refused != guard.is_err() {
+                        this.awake.refused = guard.is_err();
+                        cx.notify();
+                    }
+                });
+                if guard.is_ok() {
+                    std::future::pending::<()>().await;
+                }
+            })
+        });
+    }
+
     pub(super) fn list_outputs(&mut self, cx: &mut Context<Self>) {
         let list = self.sound.list_outputs();
         self.outputs.asking = Some(cx.spawn(async move |this, cx| {
@@ -366,6 +398,19 @@ impl Shell {
             window,
             cx,
         );
+        let awake = cx.global::<Choices>().awake;
+        let hold = cx.listener(|this, on: &bool, window, cx| {
+            let on = *on;
+            this.choose(|c| c.awake = on, window, cx);
+        });
+        let hold = switch(
+            "stay-awake",
+            "Keep the computer awake",
+            awake,
+            move |on, window, cx| hold(&on, window, cx),
+            window,
+            cx,
+        );
         section("Playback")
             .child(segment(true, false, cx).child(setting_with(
                 Symbol::Speaker,
@@ -383,11 +428,22 @@ impl Shell {
                 quality,
                 cx,
             )))
-            .child(segment(false, true, cx).child(setting(
+            .child(segment(false, false, cx).child(setting(
                 Symbol::Count,
                 "Count plays on Navidrome",
                 "Sent after half a song or four minutes. Navidrome passes plays on to services you linked there, such as Last.fm.",
                 plays,
+                cx,
+            )))
+            .child(segment(false, true, cx).child(setting(
+                Symbol::Coffee,
+                "Keep the computer awake",
+                if self.awake.refused {
+                    "Your system didn’t allow it"
+                } else {
+                    "It won’t go to sleep while music plays"
+                },
+                hold,
                 cx,
             )))
     }
@@ -569,13 +625,24 @@ impl Shell {
     }
 
     fn shortcut_section(cx: &App) -> Div {
-        let search: &[&str] = if cfg!(target_os = "macos") {
-            &["⌘", "F"]
+        const COMMAND: &str = if cfg!(target_os = "macos") {
+            "⌘"
         } else {
-            &["Ctrl", "F"]
+            "Ctrl"
         };
-        let shortcuts: [(&str, &[&str]); 6] = [
-            ("Search on this page", search),
+        const SHIFT: &str = if cfg!(target_os = "macos") {
+            "⇧"
+        } else {
+            "Shift"
+        };
+        let shortcuts: [(&str, &[&str]); 12] = [
+            ("Play or pause", &["Space"]),
+            ("Next song", &[COMMAND, "→"]),
+            ("Previous song, or restart this one", &[COMMAND, "←"]),
+            ("Volume up", &[COMMAND, "↑"]),
+            ("Volume down", &[COMMAND, "↓"]),
+            ("Mute or unmute", &[COMMAND, SHIFT, "↓"]),
+            ("Search on this page", &[COMMAND, "F"]),
             ("Go back, or cancel a seek", &["Esc"]),
             ("Move through a list or a slider", &["Arrow keys"]),
             ("First or last in a list", &["Home", "End"]),

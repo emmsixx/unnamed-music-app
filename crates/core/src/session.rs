@@ -43,6 +43,16 @@ impl Volume {
         }
     }
 
+    /// A step up brings back the level from before muting. A step down
+    /// leaves it muted.
+    pub(crate) fn step(&mut self, by: i8) {
+        if !self.muted {
+            self.set(self.level.saturating_add_signed(by));
+        } else if by > 0 {
+            self.muted = false;
+        }
+    }
+
     pub(crate) fn toggle_mute(&mut self) {
         self.muted = !self.muted;
     }

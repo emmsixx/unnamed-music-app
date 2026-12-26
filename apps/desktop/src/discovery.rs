@@ -260,7 +260,9 @@ impl Shell {
                     || full.clone(),
                     |stage| format!("{full}, {}", stage.label()),
                 );
-                el.role(Role::ListItem).aria_label(label)
+                el.role(Role::ListItem)
+                    .aria_label(label)
+                    .key_context(crate::shortcuts::IDLE)
             })
             .when_some(resolved, |el, album| {
                 let id = album.id.clone();

@@ -559,12 +559,12 @@ impl Worker {
                 }
             }
             Command::RemoteSeek(position) => self.seek(position, true),
-            Command::Volume(_) | Command::ToggleMute => {
+            Command::Volume(_) | Command::VolumeBy(_) | Command::ToggleMute => {
                 let before = self.snapshot.volume;
-                if let Command::Volume(level) = command {
-                    self.snapshot.volume.set(level);
-                } else {
-                    self.snapshot.volume.toggle_mute();
+                match command {
+                    Command::Volume(level) => self.snapshot.volume.set(level),
+                    Command::VolumeBy(step) => self.snapshot.volume.step(step),
+                    _ => self.snapshot.volume.toggle_mute(),
                 }
                 // Pointer motion can report the same step many times. Don't
                 // redraw both views or keep postponing the pending save.

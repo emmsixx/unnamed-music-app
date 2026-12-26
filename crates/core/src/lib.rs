@@ -269,6 +269,7 @@ pub enum Command {
     Seek { ms: u32, track_revision: u64 },
     RemoteSeek(u32),
     Volume(u8),
+    VolumeBy(i8),
     ToggleMute,
     Speed(u16),
     Quality(Quality),
