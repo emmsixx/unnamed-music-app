@@ -366,6 +366,17 @@ impl Shell {
             window,
             cx,
         );
+        let ask = cx.listener(|this, on: &bool, _, _| {
+            this.client.send(Command::AskReplace(*on));
+        });
+        let ask = switch(
+            "ask-replace",
+            "Ask before replacing the queue",
+            preferences.ask_replace,
+            move |on, window, cx| ask(&on, window, cx),
+            window,
+            cx,
+        );
         section("Playback")
             .child(segment(true, false, cx).child(setting_with(
                 Symbol::Speaker,
@@ -381,6 +392,13 @@ impl Shell {
                 "Streaming quality",
                 quality_detail,
                 quality,
+                cx,
+            )))
+            .child(segment(false, false, cx).child(setting(
+                Symbol::Queue,
+                "Ask before replacing the queue",
+                "When you play something else after adding songs",
+                ask,
                 cx,
             )))
             .child(segment(false, true, cx).child(setting(

@@ -190,6 +190,7 @@ pub struct Player {
     state: Arc<Snapshot>,
     speed: Entity<SliderState>,
     speed_focus: FocusHandle,
+    sleep_focus: FocusHandle,
     volume: Entity<SliderState>,
     seek: Entity<SliderState>,
     scrub: Scrub,
@@ -197,6 +198,8 @@ pub struct Player {
     handover: Option<Handover>,
     position: u32,
     clock: Option<Task<()>>,
+    /// Repaints as the sleep timer passes each minute.
+    countdown: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -278,6 +281,7 @@ impl Player {
             client,
             speed,
             speed_focus: cx.focus_handle(),
+            sleep_focus: cx.focus_handle(),
             volume,
             seek,
             scrub: Scrub::Idle,
@@ -285,6 +289,7 @@ impl Player {
             handover: None,
             position: 0,
             clock: None,
+            countdown: None,
             _subscriptions: vec![s1, s2, s3, visibility, focus],
         };
         player.follow_cover(cx);
@@ -317,6 +322,9 @@ impl Player {
         }
         if let Some(handover) = Handover::between(&self.state, &state, cx) {
             self.handover = Some(handover);
+        }
+        if self.state.sleep != state.sleep {
+            self.countdown = state.sleep.and_then(|sleep| sleep::countdown(sleep, cx));
         }
         self.state = state;
         self.follow_cover(cx);
@@ -553,6 +561,14 @@ impl Player {
             window,
             cx,
         );
+        let sleep = sleep::sleep_button(
+            &self.client,
+            &self.sleep_focus,
+            self.state.sleep,
+            *s,
+            window,
+            cx,
+        );
         row()
             .id("playback-levels")
             .when(self.state.playing, |levels| {
@@ -570,6 +586,7 @@ impl Player {
             .w_full()
             .gap_1()
             .child(speed)
+            .child(sleep)
             .child(
                 Button::icon_only("mute", icon, label)
                     .scale(Scale::Xs)

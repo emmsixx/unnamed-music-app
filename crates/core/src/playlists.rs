@@ -1,6 +1,6 @@
 //! Playlists live on Navidrome. Playback takes a snapshot of the ordered
 //! songs, so subsequent edits cannot move the current track or interrupt it.
-use crate::{Playlist, Track, worker::Worker};
+use crate::{Playlist, Track, playback::Selection, worker::Worker};
 use music_navidrome::{PlaylistContents, PlaylistEdit, PlaylistError};
 use std::sync::Arc;
 
@@ -186,8 +186,11 @@ impl Worker {
         if row.get(&list.tracks).is_none() {
             return;
         }
-        let replaced = self.queue.replace(&list.tracks, row.index, Some(&info.id));
-        self.play_selection(replaced);
+        self.play_list(Selection {
+            tracks: list.tracks.clone(),
+            index: row.index,
+            playlist: Some(info.id.clone()),
+        });
     }
 
     fn playlist_error(&mut self, error: PlaylistError) {

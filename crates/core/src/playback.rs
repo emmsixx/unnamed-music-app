@@ -2,7 +2,9 @@
 mod decode;
 mod events;
 mod plays;
+mod sleep;
 pub(crate) use plays::{Listen, Plays};
+pub use sleep::{SLEEP_MINUTES, Sleep};
 
 use crate::{
     DurationHint, Transport,
@@ -115,6 +117,13 @@ impl Drop for Upcoming {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+/// A list to play from, kept while the listener is asked about it.
+pub(super) struct Selection {
+    pub tracks: Arc<[crate::Track]>,
+    pub index: usize,
+    pub playlist: Option<String>,
 }
 
 struct PlaybackInput {
@@ -252,6 +261,9 @@ impl Worker {
 
     pub fn sync_queue(&mut self) {
         self.upcoming = None;
+        // The question was about the queue before this change.
+        self.snapshot.replacing = None;
+        self.replacement = None;
         self.store.queue_changed();
         self.show_queue();
     }
@@ -283,12 +295,60 @@ impl Worker {
             self.sync_queue();
             self.save_playback();
         } else if song.is_some() {
-            let replaced = self.queue.replace(&row.visible, row.index, None);
-            self.play_selection(replaced);
+            self.play_list(Selection {
+                tracks: row.visible.clone(),
+                index: row.index,
+                playlist: None,
+            });
         }
     }
 
+    /// Songs added by hand only exist in this queue. Ask before losing them,
+    /// and leave everything as it is until the answer.
+    pub fn play_list(&mut self, list: Selection) {
+        if self.snapshot.preferences.ask_replace
+            && self.queue.edited
+            && self
+                .queue
+                .changes_with(&list.tracks, list.playlist.as_deref())
+        {
+            self.questions += 1;
+            self.snapshot.replacing = Some(self.questions);
+            self.replacement = Some(list);
+        } else {
+            self.replace_queue(list);
+        }
+    }
+
+    pub fn answer_replace(&mut self, question: u64, replace: bool) {
+        // An answer to an earlier question must not replace anything.
+        if self.snapshot.replacing != Some(question) {
+            return;
+        }
+        self.snapshot.replacing = None;
+        let Some(mut list) = self.replacement.take().filter(|_| replace) else {
+            return;
+        };
+        // The playlist may have changed in the meantime. Play what was
+        // chosen, but no longer claim that its rows match.
+        if !Arc::ptr_eq(&list.tracks, &self.snapshot.playlists.tracks) {
+            list.playlist = None;
+        }
+        self.replace_queue(list);
+    }
+
+    fn replace_queue(&mut self, list: Selection) {
+        let replaced = self
+            .queue
+            .replace(&list.tracks, list.index, list.playlist.as_deref());
+        self.play_selection(replaced);
+    }
+
     pub fn play_selection(&mut self, queue_replaced: bool) {
+        self.select(queue_replaced, true);
+    }
+
+    fn select(&mut self, queue_replaced: bool, playing: bool) {
         // A restart of the same occurrence (including Repeat One) can
         // reuse the original. An equal ID elsewhere in the queue cannot.
         if queue_replaced || self.snapshot.current != Some(self.queue.cursor) {
@@ -301,7 +361,7 @@ impl Worker {
         }
         self.snapshot.track_revision += 1;
         self.supersede_seek();
-        self.load(0, true);
+        self.load(0, playing);
     }
 
     fn retire_reader(&mut self) {
@@ -321,6 +381,7 @@ impl Worker {
         if !self.snapshot.playing
             || self.engine.finished()
             || self.engine.rendered_position_ms().is_none()
+            || self.sleeps_after_song()
         {
             return;
         }
@@ -392,7 +453,7 @@ impl Worker {
             self.advance(true);
         }
         if self.output_until.is_some() {
-            self.pause();
+            self.advance(true);
         }
         self.publish();
     }
@@ -533,12 +594,15 @@ impl Worker {
     }
 
     pub fn advance(&mut self, automatic: bool) {
-        if self.queue.advance(automatic) {
+        let sleeping = automatic && self.sleeps_after_song();
+        if sleeping && self.output_until.is_some() {
+            self.sleep_after_song();
+        } else if !sleeping && self.queue.advance(automatic) {
             self.play_selection(false);
         } else if automatic {
             // Render hands a buffer to the OS before it is heard. Stop the
-            // device only at the end of the queue and after that buffer has
-            // played. A new selection or seek supersedes this deadline.
+            // device only at the end of the queue, or where the sleep timer
+            // wants it, and after that buffer has played. A new selection or seek supersedes this deadline.
             if self.output_until.is_none() {
                 self.output_until =
                     Some(Instant::now() + self.engine.output_tail() + self.route_delay);
@@ -574,6 +638,19 @@ impl Worker {
     }
 
     pub fn transport(&mut self, action: Transport) {
+        // The song has ended and only its last buffer is still playing.
+        if self.snapshot.playing && self.output_until.is_some() && self.sleeps_after_song() {
+            match action {
+                Transport::Pause | Transport::Toggle => return self.sleep_after_song(),
+                Transport::Play => {
+                    self.snapshot.sleep = None;
+                    if self.queue.advance(true) {
+                        return self.play_selection(false);
+                    }
+                }
+                _ => {}
+            }
+        }
         match action {
             Transport::Pause => self.pause(),
             Transport::Toggle if self.snapshot.playing => self.pause(),

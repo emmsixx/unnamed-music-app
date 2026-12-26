@@ -198,6 +198,7 @@ final class MusicSession: NSObject {
         ]
     }
     func coverLimits() -> [UInt32] { [128, 256, 512, 1024] }
+    func sleepMinutes() -> [UInt16] { [15, 30, 45, 60] }
     func positionMs() -> UInt32 { sourceTime }
     func logSnapshot() -> LogSnapshot { LogSnapshot() }
     func snapshot(after: UInt64?) -> AppSnapshot? { view }
@@ -257,6 +258,15 @@ final class MusicSession: NSObject {
         case .quality(let quality): view.quality = quality
         case .reportPlays(let on): view.reportPlays = on
         case .coverLimit(let mib): view.coverLimit = mib
+        case .askReplace(let on): view.askReplace = on
+        case .replaceQueue(_, let replace):
+            view.replacing = nil
+            if replace { select(3) }
+        case .sleepAfter(let minutes):
+            view.sleep = .at(ms: UInt64(Date.now.timeIntervalSince1970 * 1000) + UInt64(minutes) * 60_000)
+        case .sleepAfterSong: view.sleep = .endOfSong
+        case .sleepAfterAlbum: view.sleep = .endOfAlbum
+        case .sleepOff: view.sleep = nil
         case .clearCovers: view.coverBytes = 0
         case .disconnectLidarr: view.lidarrConnected = false
         case .library(let q):
@@ -296,6 +306,8 @@ final class MusicSession: NSObject {
             view.playlists.selected = nil
             view.playlists.tracks = TrackList([])
             view.playlists.error = nil
+        case .playTrack where view.askReplace && ProcessInfo.processInfo.arguments.contains("-EditedQueue"):
+            view.replacing = view.revision + 1
         case .playQueue(_, let index), .playTrack(_, let index), .playPlaylist(_, let index):
             view.queue = TrackList(tracks)
             select(Int(index))

@@ -18,6 +18,8 @@ pub(crate) struct Edits {
     shuffled: Option<Vec<usize>>,
     playlist_id: Option<String>,
     playlist_rows: Option<Rows>,
+    #[serde(default)]
+    edited: bool,
 }
 
 // The usual case after appending to a playlist queue is the entire
@@ -58,6 +60,7 @@ impl Base {
                     Rows::Indices(rows.clone())
                 }
             }),
+            edited: queue.edited,
         })
     }
 
@@ -86,6 +89,7 @@ impl Base {
             tracks,
             playlist_id: edits.playlist_id,
             playlist_rows,
+            edited: edits.edited,
         };
         queue.valid().then_some(queue)
     }

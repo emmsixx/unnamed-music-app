@@ -1,6 +1,5 @@
 //! Playback speed: one quiet button in the player and the popup behind it.
 use super::*;
-use gpui_base::Popover;
 use gpui_component::slider::SliderState;
 use music_core::{DOUBLE, HALF, MAX, MIN, NORMAL};
 
@@ -9,8 +8,6 @@ const PRESETS: [u16; 4] = [HALF, NORMAL, 125, DOUBLE];
 /// round numbers.
 const STEP: u16 = 5;
 const WIDTH: f32 = 320.;
-/// Lifts the popup from the button to just above the player.
-const RISE: f32 = (PLAYER_HEIGHT - 32.) / 2. + 8.;
 
 /// As short as the value allows: 1×, 1.5×, 1.23×.
 fn short(speed: u16) -> String {
@@ -26,8 +23,7 @@ fn slower(speed: u16) -> u16 {
     (speed.saturating_sub(1) / STEP * STEP).max(MIN)
 }
 
-/// `s` holds the player's colors. The popup belongs to the player and grows
-/// out of its button.
+/// `s` holds the player's colors.
 pub(super) fn speed_button(
     (client, slider, focus): (&Arc<Client>, &Entity<SliderState>, &FocusHandle),
     speed: u16,
@@ -36,16 +32,7 @@ pub(super) fn speed_button(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
-    let open = window.use_keyed_state("speed-open", cx, |_, _| false);
-    let place = window.use_keyed_state("speed-place", cx, |_, _| Place::default());
-    let place = place.read(cx).clone();
-    let is_open = *open.read(cx);
-    let at = unfolding("speed-popup", is_open, window, cx);
     let width = if narrow { 60. } else { 84. };
-    let origin = Origin {
-        size: size(width, 32.),
-        gap: RISE,
-    };
     let changed = speed != NORMAL;
     let ink = s.on_primary_container;
     let mut button = Button::new("speed-button", Emphasis::Plain, short(speed))
@@ -67,38 +54,20 @@ pub(super) fn speed_button(
     if !narrow {
         button = button.icon(Symbol::Speed);
     }
-    let popup = |focus: Option<FocusHandle>| {
-        let (client, slider, place) = (client.clone(), slider.clone(), place.clone());
-        move |window: &mut Window, cx: &mut App| {
-            let content = popup(client, slider, focus, speed, s, window, cx);
-            unfold(content, at, origin, (s.surface_container_high, 28.), &place)
-        }
-    };
-    let leaving = (!is_open && at.1 > 0.).then(|| leaving(popup(None)(window, cx), &place));
-    let content = popup(Some(focus.clone()));
-    let popover = Popover::new("speed")
-        .anchor(Anchor::BottomCenter)
-        .offset(px(RISE))
-        // Arrow keys change the speed as soon as the popup is open.
-        .track_focus(focus)
-        .trigger(button)
-        .on_open_change(move |is_open, _, cx| {
-            open.update(cx, |open, cx| {
-                *open = *is_open;
-                cx.notify();
-            });
-        })
-        .content(move |_, window, cx| {
-            div()
-                .relative()
-                .child(backdrop(window))
-                .child(content(window, cx))
-        });
-    div()
-        .relative()
-        .flex_shrink_0()
-        .child(popover)
-        .children(leaving)
+    let (client, slider) = (client.clone(), slider.clone());
+    player_popup(
+        PlayerPopup {
+            name: "speed",
+            button,
+            width,
+            // Arrow keys change the speed as soon as the popup is open.
+            focus: focus.clone(),
+            color: s.surface_container_high,
+        },
+        move |focus, window, cx| popup(client.clone(), slider.clone(), focus, speed, s, window, cx),
+        window,
+        cx,
+    )
 }
 
 fn popup(

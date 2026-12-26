@@ -110,6 +110,7 @@ private struct MusicTabs: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var playerTransition
     @State private var artwork = PlayerArtwork()
+    @State private var replacing: UInt64?
 
     var body: some View {
         @Bindable var model = model
@@ -135,6 +136,19 @@ private struct MusicTabs: View {
                 await artwork.load(model.state.nowPlaying?.cover)
             }
             .safeAreaInset(edge: .top, spacing: 0) { ErrorNotice() }
+            .onChange(of: model.state.replacing) { _, question in replacing = question }
+            .alert(
+                "Replace Your Queue?",
+                isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
+                presenting: replacing
+            ) { question in
+                Button("Replace") { model.send(.replaceQueue(question: question, replace: true)) }
+                Button("Cancel", role: .cancel) {
+                    model.send(.replaceQueue(question: question, replace: false))
+                }
+            } message: { _ in
+                Text("The songs you added to it will be removed.")
+            }
     }
 
     @ViewBuilder private var playerTabs: some View {

@@ -32,6 +32,7 @@ pub use music_navidrome::{
     Album, AlbumInfo, COVER_SIZE, Credentials, MAX_COVER_BYTES, MAX_COVER_EDGE, Playlist, Track,
     TrackInfo,
 };
+pub use playback::{SLEEP_MINUTES, Sleep};
 pub use playlists::{PlaylistAction, Playlists};
 pub use queue::Repeat;
 pub use session::Volume;
@@ -160,6 +161,11 @@ pub struct Snapshot {
     pub repeat: Repeat,
     pub speed: u16,
     pub volume: Volume,
+    /// Only the deadline. A view counts down to it by itself.
+    pub sleep: Option<Sleep>,
+    /// Playing a list would lose songs added to the queue by hand. Answer
+    /// with this number. It goes away once the question no longer applies.
+    pub replacing: Option<u64>,
     pub preferences: Preferences,
     pub account: Option<Arc<Account>>,
     /// Covers on this device, once they have been counted.
@@ -274,6 +280,9 @@ pub enum Command {
     Quality(Quality),
     ReportPlays(bool),
     CoverLimit(u32),
+    AskReplace(bool),
+    ReplaceQueue { question: u64, replace: bool },
+    Sleep(Option<Sleep>),
     MeasureCovers,
     ClearCovers,
     Device(DeviceEvent),

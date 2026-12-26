@@ -83,6 +83,7 @@ pub(super) fn field(area: &str, key: &str) -> Option<(&'static str, Unit)> {
         ("storage", "requests_partial") => ("Some saved requests couldn’t be read", Hidden),
         ("audio", "load_position_ms") => ("Loading at position", Position),
         ("audio", "quality_kbps") => ("Streaming quality", Kilobits),
+        ("audio", "sleep_timer") => ("Sleep timer ended", Hidden),
         ("audio", "speed_percent") => ("Playback speed", Speed),
         ("audio", "estimated_seconds") => ("Estimated duration", Seconds),
         ("audio", "measured_ms") => ("Measured duration", Position),

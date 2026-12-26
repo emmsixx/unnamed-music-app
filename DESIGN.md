@@ -132,7 +132,7 @@ On iPhone, follow a song from the library to a playlist and the player by its co
 - **Surfaces.** Surface container is the window ground, behind the rail. Surface is the content pane. Surface container low holds list items, high holds the search bar and dialogs, highest holds text fields and empty artwork.
 - **Error.** Error container holds failures beside the content they belong to. Never use it for a destructive choice in a dialog.
 
-**The Two Schemes Rule.** At most two schemes share the window, the theme's and the playing cover's. The cover's colors stay inside the player and the speed popup it opens.
+**The Two Schemes Rule.** At most two schemes share the window, the theme's and the playing cover's. The cover's colors stay inside the player and the popups it opens.
 
 **The Role Pair Rule.** Text and symbols use the "on" role of the container beneath them. Every pair keeps at least 4.5:1 in both appearances, for any cover and every theme color. A test holds this.
 
@@ -172,7 +172,7 @@ Open at 1190 × 800px with a minimum of 850 × 640px. The rail stands on the win
 | Rail, collapsed / expanded | 96 / 220px |
 | Rail opens expanded by default | from 1200px |
 | Pane padding | 20px top, 24px sides |
-| Player height / side columns | 120px / 23% of the bar, 196–300px |
+| Player height / side columns | 120px / 23% of the bar, 220–300px |
 | Gap between covers | 16px |
 | Cover beside its songs | 30% of the pane, 264–340px |
 
@@ -188,7 +188,7 @@ Order tabs Library, Playlists, Discover, Requests, Settings. Use a navigation st
 
 ## Elevation & Depth
 
-Desktop is flat. Tone separates surfaces and nothing has a border except an outlined button. The snackbar and the speed popup carry a small shadow because they float over scrolling rows. Dialogs dim the window with a 32% scrim.
+Desktop is flat. Tone separates surfaces and nothing has a border except an outlined button. The snackbar and the player's popups carry a small shadow because they float over scrolling rows. Dialogs dim the window with a 32% scrim.
 
 On iPhone, SwiftUI supplies the tab accessory background. Use system bar material for the fallback player and error notice.
 
@@ -261,7 +261,7 @@ Whatever moves on desktop uses a Material spatial spring and may pass its target
 
 **The switch** is a 52 × 32px track. Its handle grows from 16 to 24px and gains a check when on. **Radio rows** are 48px high with a 20px ring, and the chosen row takes secondary container. Arrow keys move the choice. **Keycaps** in the shortcut list are 28px high on surface container highest.
 
-**iPhone Settings** uses menu pickers for light or dark and streaming quality, and a toggle for counting plays. Put the consequence of both playback settings in the section footer. Navidrome and Saved Covers each push their own page. Sign out stays last. Section headers use the supporting text color, and destructive rows the higher-contrast red. At accessibility text sizes drop the row icons so each name has the full width.
+**iPhone Settings** uses menu pickers for light or dark and streaming quality, and toggles for counting plays and asking before the queue is replaced. Put the consequence of the playback settings in the section footer. Navidrome and Saved Covers each push their own page. Sign out stays last. Section headers use the supporting text color, and destructive rows the higher-contrast red. At accessibility text sizes drop the row icons so each name has the full width.
 
 **The desktop rail** lists Library, Playlists, Queue, Discover, Requests, Settings and Diagnostics. It never hides. The menu button expands it. The selected item has a filled symbol, a pill and a bold label. Queue carries its length in a badge, capped at 999+. Below 736px of window height each item gives up 8px so all seven still fit.
 
@@ -293,7 +293,7 @@ Use arrow keys to browse album covers, songs, playlists, Discover results and Re
 
 ### Playback
 
-**The desktop player** is a docked toolbar with three columns. The cover, title and artist stand at the left and the title may take two lines. Transport sits above seek in the center. The speed button and app volume share one line at the right. With no song, disable transport and seek and keep speed and volume available. Hover over the current song for its full title and artist.
+**The desktop player** is a docked toolbar with three columns. The cover, title and artist stand at the left and the title may take two lines. Transport sits above seek in the center. The speed button, the sleep timer and app volume share one line at the right. With no song, disable transport and seek and keep the other three available. Hover over the current song for its full title and artist.
 
 **Transport** disables Next when the queue has no following song. Keep Previous available to restart the current song. Preserve the artist through short waits and show Buffering… only after 500ms on the same timeline. Clear it as soon as audio resumes.
 
@@ -301,13 +301,17 @@ Use arrow keys to browse album covers, songs, playlists, Discover results and Re
 
 **Desktop speed** sits behind one 32px button that names the current speed as briefly as it can (1×, 1.5×, 1.23×). At 1× it has no container. At any other speed it fills like Shuffle and Repeat, so a changed speed never goes unnoticed. The popup shows two decimals between Slower and Faster, which step to the next multiple of 0.05×. The slider sits below, then presets at 0.75×, 1×, 1.25× and 1.5×.
 
+**Desktop sleep timer** is a 32px moon beside the speed. It is outlined while off. Once set it is solid on the same container as a changed speed, and its tooltip says when playback pauses. The popup names that under its title, with Turn off beside it so the choices below never move. It offers 15, 30, 45 and 60 min, then End of song and End of album. A time never stays selected, as the countdown already shows it. Keep the popup open after a choice.
+
+**Replacing the queue** asks in a basic dialog on desktop and an alert on iPhone, with Cancel and Replace. Close it when the question no longer applies.
+
 The **iPhone mini-player** uses the system tab accessory on iOS 26.1 and later. Center a 30pt cover in the 48pt accessory with a 16pt leading inset. Leave 8pt on either side of the text and 8pt after the two 44pt transport targets. Give the bold caption title the entire first line. Pair the artist at 88% of the primary foreground with a monospaced nonstandard speed on the second line. Let a long artist truncate first. Keep a single title at XXX Large and accessibility sizes. Inline, use 12pt and 6pt outer insets, a 28pt cover, title and transport. On older systems use a bar above the tabs with 16pt and 12pt outer insets.
 
 Swipe left for the next track or right for the previous track, even midway through a song. Only the text follows the finger. Clip it between the fixed cover and transport. Follow the initial horizontal direction with gentle resistance. Use the shorter line to limit travel toward the cover, excluding the speed. Allow up to 64pt of travel for longer captions. Keep single letters visible. Recheck the angle on release. Settle back over 200ms on cancellation or at a queue boundary. Keep a single caption visible throughout the swipe and release. Limit dimming to 20% across both phases. Bring a different song’s text in from the opposite direction over 220ms. Keep the same caption on restart. Change the cover in place over 160ms. Change at most one track on release. Give Play or Pause and Next separate tap targets. Offer VoiceOver actions for the available track changes.
 
 Tap the artwork or song text to open Now Playing. On iOS 18 and later use the system zoom transition from the tapped bar. Keep that origin through track changes and interactive dismissal. Share the decoded cover throughout the transition. Use the standard sheet on iOS 17 and with Reduce Motion. With Reduce Motion, hold the text and artwork still during swipes and change songs on release.
 
-**iPhone player sheet** shows artwork up to 360pt wide, a leading title and artist, elapsed and remaining time and centered transport. At standard text sizes reserve two lines each for the title and artist. Center them vertically as one group without an empty line between them. Keep the seek bar and controls in place when either wraps. In landscape at 520pt wide or more, position the artwork beside the controls. Stack them at accessibility text sizes and in portrait. Give transport buttons at least 44 × 44pt and tint active modes. Open speed in an adjustable sheet. Push the queue as a list positioned at the current occurrence, then let the listener scroll freely. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release. Discard the preview if the track changes.
+**iPhone player sheet** shows artwork up to 360pt wide, a leading title and artist, elapsed and remaining time and centered transport. At standard text sizes reserve two lines each for the title and artist. Center them vertically as one group without an empty line between them. Keep the seek bar and controls in place when either wraps. In landscape at 520pt wide or more, position the artwork beside the controls. Stack them at accessibility text sizes and in portrait. Give transport buttons at least 44 × 44pt and tint active modes. Open speed in an adjustable sheet. Put the sleep timer in a menu at the top right, a moon that fills and tints once set. Name the clock time it pauses at. Push the queue as a list positioned at the current occurrence, then let the listener scroll freely. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release. Discard the preview if the track changes.
 
 **Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. On iPhone, select HT at 0.75×, 1× at 1.00× and DT at 1.50× and show two decimals in the full player. The mini-player shows speed only away from 1.00×.
 

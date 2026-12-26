@@ -402,6 +402,50 @@ final class NativeMusicChecks: XCTestCase {
         ready(app.navigationBars["Queue"])
         shot("queue")
     }
+    func testSleepTimer() {
+        launch()
+        tap(button("Signal"))
+        let timer = button("Sleep Timer")
+        ready(timer)
+        XCTAssertEqual(timer.value as? String, "Off")
+        tap(timer)
+        ready(app.buttons["15 Minutes"])
+        shot("sleep-off")
+        tap(app.buttons["15 Minutes"])
+        XCTAssertTrue((timer.value as? String)?.hasPrefix("Pauses at") == true)
+        tap(timer)
+        ready(app.buttons["Turn Off"])
+        shot("sleep-on")
+        tap(app.buttons["End of Album"])
+        XCTAssertEqual(timer.value as? String, "Pauses after this album")
+        tap(timer)
+        tap(app.buttons["Turn Off"])
+        XCTAssertEqual(timer.value as? String, "Off")
+        shot("sleep-player")
+    }
+
+    func testReplacingAnEditedQueue() {
+        launch("-EditedQueue")
+        ready(button("Signal"))
+        tap(button("Glass Hours"))
+        let question = app.alerts["Replace Your Queue?"]
+        for answer in ["Cancel", "Replace"] {
+            tap(button("Play album"))
+            ready(question)
+            shot("replace-queue")
+            question.buttons[answer].tap()
+            XCTAssertTrue(question.waitForNonExistence(timeout: 7))
+        }
+        tab("Settings")
+        let ask = app.switches["Ask Before Replacing Queue"]
+        XCTAssertEqual(ask.value as? String, "1")
+        ask.switches.firstMatch.tap()
+        XCTAssertEqual(ask.value as? String, "0")
+        tab("Library")
+        tap(button("Play album"))
+        XCTAssertFalse(question.waitForExistence(timeout: 1))
+    }
+
     func testTitleSwipes() {
         launch()
         let title = button("Signal")

@@ -8,9 +8,11 @@ mod formats;
 mod interruptions;
 mod library;
 mod playlists;
+mod replacing;
 mod requests;
 mod seeking;
 mod settings;
+mod sleep;
 mod transitions;
 mod volume;
 

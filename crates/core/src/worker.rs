@@ -3,7 +3,8 @@ use crate::{
     artwork::{Cover, Covers, SavedCover},
     library::{Recent, SearchPages},
     playback::{
-        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Plays, Upcoming,
+        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Plays, Selection,
+        Upcoming,
     },
     requests::RequestTasks,
     session::{Login, LoginSource, Vault},
@@ -67,6 +68,9 @@ pub(super) struct Worker {
     pub store: Storage,
     pub catalog: Option<Catalog>,
     pub queue: Queue,
+    /// What to play if the listener agrees to replace the queue.
+    pub replacement: Option<Selection>,
+    pub questions: u64,
     pub engine: Engine,
     pub journal: Journal,
     pub snapshot: Snapshot,
@@ -148,6 +152,8 @@ impl Worker {
             store: Storage::default(),
             catalog: None,
             queue: Queue::default(),
+            replacement: None,
+            questions: 0,
             snapshot: Snapshot {
                 speed: NORMAL,
                 ..Default::default()
@@ -328,6 +334,7 @@ impl Worker {
             .min(self.covers.publish_in())
             .min(self.covers.settle_in())
             .min(self.request_delay())
+            .min(self.sleep_in())
     }
 
     pub fn run(mut self, rx: mpsc::Receiver<Event>) {
@@ -349,6 +356,11 @@ impl Worker {
                 Ok(Event::Command(command)) => {
                     // A pause or a seek ends the stretch heard so far.
                     self.count_play();
+                    // The device may have slept past the timer. It must not
+                    // stop what the listener starts now.
+                    if self.sleep_in().is_zero() {
+                        self.sleep_now();
+                    }
                     self.handle(command);
                 }
                 Ok(Event::Artwork(cover)) => self.queue_cover(cover),
@@ -433,6 +445,10 @@ impl Worker {
                 || self.buffering_notice.due(now)
                 || self.covers.publish_in().is_zero()
             {
+                self.publish();
+            }
+            if self.sleep_in().is_zero() {
+                self.sleep_now();
                 self.publish();
             }
             self.load_covers();
@@ -587,6 +603,9 @@ impl Worker {
             Command::Quality(quality) => self.set_quality(quality),
             Command::ReportPlays(on) => self.set_report_plays(on),
             Command::CoverLimit(mib) => self.set_cover_limit(mib),
+            Command::AskReplace(on) => self.set_ask_replace(on),
+            Command::ReplaceQueue { question, replace } => self.answer_replace(question, replace),
+            Command::Sleep(sleep) => self.set_sleep(sleep),
             Command::MeasureCovers => self.sweep_covers(),
             Command::ClearCovers => self.clear_covers(),
             _ => {}
@@ -647,6 +666,7 @@ impl Worker {
         self.import_refresh_pending = false;
         self.request_tasks = RequestTasks::default();
         self.queue = Queue::default();
+        self.replacement = None;
         self.snapshot = Snapshot {
             revision: self.snapshot.revision,
             track_revision: self.snapshot.track_revision + 1,

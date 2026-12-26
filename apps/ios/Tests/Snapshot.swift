@@ -22,6 +22,7 @@ extension AppSnapshot {
             trackRevision: 0, timelineRevision: 0,
             buffering: false, showBuffering: false, outputStops: 0, shuffled: false, repeatMode: .off, speed: 100,
             account: nil, quality: .original, reportPlays: false, coverLimit: 128,
+            askReplace: true, replacing: nil, sleep: nil,
             coverBytes: nil, clearingCovers: false)
     }
 }

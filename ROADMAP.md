@@ -10,8 +10,6 @@ The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) 
 - Volume leveling with ReplayGain ([#5](https://github.com/emmsixx/unnamed-music-app/issues/5))
 - Keep the computer awake while playing ([#6](https://github.com/emmsixx/unnamed-music-app/issues/6))
 - Playback keyboard shortcuts ([#7](https://github.com/emmsixx/unnamed-music-app/issues/7))
-- Sleep timer ([#8](https://github.com/emmsixx/unnamed-music-app/issues/8))
-- Ask before replacing a queue you built ([#9](https://github.com/emmsixx/unnamed-music-app/issues/9))
 
 ## Later
 
