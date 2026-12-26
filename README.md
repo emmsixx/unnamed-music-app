@@ -244,4 +244,4 @@ To exercise a disposable loopback Navidrome server, set `MUSIC_TEST_URL` to its 
 
 Before shipping, check each native desktop with real audio hardware. On an iPhone, install the re-signed archive, try both sign-in methods, play at both rate limits, seek, lock the screen, use Bluetooth play, pause and skip, disconnect the headset, interrupt playback, relaunch and export a log. Check that foregrounding refreshes pending requests. CI can verify the build and archive structure. These device checks require hardware.
 
-See [AGENTS.md](AGENTS.md) for project boundaries and ownership.
+See [ROADMAP.md](ROADMAP.md) for what is planned and [AGENTS.md](AGENTS.md) for project boundaries and ownership.
