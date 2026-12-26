@@ -44,7 +44,7 @@ impl Worker {
             Some(Sleep::EndOfAlbum) => {
                 let album = |index: usize| {
                     let song = self.snapshot.queue.get(index)?;
-                    song.album_id.as_deref()
+                    song.album_id.as_deref().filter(|id| !id.is_empty())
                 };
                 // Repeat starts the song or the queue over, which also
                 // ends the album.
@@ -83,6 +83,8 @@ impl Worker {
 
     /// Returns whether it stopped anything.
     pub fn sleep_now(&mut self) -> bool {
+        // Pausing ends the stretch that was heard.
+        self.count_play();
         let playing = self.snapshot.playing;
         if playing && self.engine.finished() {
             self.sleep_after_song();
