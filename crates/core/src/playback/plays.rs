@@ -17,6 +17,19 @@ pub(crate) struct Plays {
 }
 
 impl Plays {
+    /// A song picked up where it was left, maybe after it had counted.
+    pub fn resume(track: u64, counted: bool) -> Self {
+        Self {
+            track,
+            counted,
+            ..Self::default()
+        }
+    }
+
+    pub fn counted(&self, track: u64) -> bool {
+        self.counted && self.track == track
+    }
+
     /// Follow the rendered clock. True once, when the song has counted.
     fn observe(&mut self, track: u64, generation: u64, clock: Option<u32>, duration: u32) -> bool {
         if self.track != track {

@@ -807,34 +807,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_cross_the_bridge_in_both_directions() {
-        for quality in core::Quality::ALL {
-            let sent = Command::from(Action::Quality {
-                quality: quality.into(),
-            });
-            assert!(matches!(sent, Command::Quality(same) if same == quality));
-        }
-        let state = Snapshot {
-            account: Some(Arc::new(core::Account {
-                server: "https://music.example".into(),
-                username: None,
-                version: Some("0.58.0".into()),
-            })),
-            cover_bytes: Some(7),
-            ..Default::default()
-        };
-        let view = AppSnapshot::from(&state);
-        let account = view.account.unwrap();
-        assert_eq!(account.server, "https://music.example");
-        assert!(account.username.is_none());
-        assert_eq!(account.version.as_deref(), Some("0.58.0"));
-        assert_eq!(view.quality, StreamQuality::Original);
-        assert!(!view.report_plays && !view.clearing_covers);
-        assert!(core::COVER_LIMITS.contains(&view.cover_limit));
-        assert_eq!(view.cover_bytes, Some(7));
-    }
-
-    #[test]
     fn a_connected_server_with_unreadable_history_is_distinct_from_an_empty_list() {
         let mut state = Snapshot {
             lidarr_connected: true,

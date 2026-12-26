@@ -125,7 +125,12 @@ pub fn radio_rows<F: Fn(usize, &mut Window, &mut App) + 'static>(
                             .rounded_full()
                             .border_2()
                             .border_color(mix(s.on_surface_variant, s.primary, lit))
-                            .child(div().size(px(10. * lit)).rounded_full().bg(s.primary)),
+                            .child(
+                                div()
+                                    .size(px(10.))
+                                    .rounded_full()
+                                    .bg(s.primary.opacity(lit)),
+                            ),
                     ),
                 )
                 .child(

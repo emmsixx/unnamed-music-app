@@ -72,7 +72,7 @@ pub(super) enum PlaybackEvent {
     Seekable(SeekableTrack),
     IndexHit(u32),
     LocalSeek,
-    Transcoding,
+    Transcoding(Format),
 }
 
 #[derive(Clone)]
@@ -216,6 +216,7 @@ impl Worker {
 
     pub fn restore_timeline(&mut self, saved: Timeline) {
         self.engine.begin(saved.position, false);
+        self.plays = Plays::resume(self.snapshot.track_revision, saved.counted);
         if self.queue.current().is_some() {
             self.snapshot.duration_hint = saved.duration_hint;
             self.pending_seek = saved
@@ -243,6 +244,7 @@ impl Worker {
             position,
             seek_from,
             duration_hint: self.snapshot.duration_hint,
+            counted: !self.engine.finished() && self.plays.counted(self.snapshot.track_revision),
         };
         self.persist(timeline);
     }
@@ -289,8 +291,10 @@ impl Worker {
         // A restart of the same occurrence (including Repeat One) can
         // reuse the original. An equal ID elsewhere in the queue cannot.
         if queue_replaced || self.snapshot.current != Some(self.queue.cursor) {
-            self.source = PlaybackSource::Original;
+            self.reset_source();
             self.snapshot.duration_hint = None;
+        } else {
+            self.renew_quality();
         }
         if queue_replaced {
             self.sync_queue();
@@ -339,25 +343,64 @@ impl Worker {
         });
     }
 
-    /// Every fresh opening of a song passes through here, so a restored
-    /// session and a retry respect the setting as well.
+    /// A listen keeps the quality it began with. Seeks and output changes
+    /// also load, and must not switch in the middle of a song.
     fn choose_quality(&mut self) {
         let Some(track) = self.queue.current() else {
             return;
         };
-        let format = self.snapshot.preferences.quality.format_for(track);
-        if let (PlaybackSource::Original, Format::Mp3UpTo(kbps)) = (&self.source, format) {
+        if self.source_quality.is_some() {
+            return;
+        }
+        let quality = self.snapshot.preferences.quality;
+        self.source_quality = Some(quality);
+        let format = quality.format_for(track);
+        if let Format::Mp3UpTo(kbps) = format {
             self.journal
                 .record("navidrome.stream", "limited_to_kbps", kbps.into());
             self.source = PlaybackSource::Transcode(format);
+            self.forget_estimate();
         }
     }
 
-    pub(super) fn quality_changed(&mut self) {
-        self.upcoming = None;
-        if !self.ready {
-            self.source = PlaybackSource::Original;
+    pub(super) fn reset_source(&mut self) {
+        self.source = PlaybackSource::Original;
+        self.source_quality = None;
+    }
+
+    /// The same song from the top. Its source is worth keeping only if it
+    /// was opened in the quality chosen now.
+    fn renew_quality(&mut self) {
+        if self.source_quality != Some(self.snapshot.preferences.quality) {
+            self.reset_source();
+            self.forget_estimate();
         }
+    }
+
+    // A transcode never reports a length that could correct it.
+    fn forget_estimate(&mut self) {
+        if matches!(
+            self.snapshot.duration_hint,
+            Some(DurationHint::EstimatedSeconds(_))
+        ) {
+            self.snapshot.duration_hint = None;
+        }
+    }
+
+    /// Nothing of a finished song is left to move to another output. A new
+    /// sample rate would otherwise reload it past its last sample.
+    pub(super) fn settle_finished_song(&mut self) {
+        if !self.snapshot.playing || !self.engine.finished() {
+            return;
+        }
+        self.count_play();
+        if self.output_until.is_none() {
+            self.advance(true);
+        }
+        if self.output_until.is_some() {
+            self.pause();
+        }
+        self.publish();
     }
 
     pub(super) fn resume_after_output_change(&mut self) {
@@ -429,7 +472,7 @@ impl Worker {
                 competing_covers: self.covers.network_requests() > 1,
             }),
             source: self.source.clone(),
-            fallback: self.snapshot.preferences.quality.fallback(),
+            fallback: self.source_quality.unwrap_or_default().fallback(),
             upcoming,
         };
         self.play_task = Some(self.start(
@@ -523,6 +566,9 @@ impl Worker {
             self.supersede_seek();
             self.engine.stop();
             self.ready = false;
+            // Play starts the song over, which is another listen.
+            self.plays = Plays::default();
+            self.renew_quality();
         } else {
             self.engine.set_playing(false);
         }

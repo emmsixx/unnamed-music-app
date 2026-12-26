@@ -265,32 +265,41 @@ fn run(
                 if health.state.load(Relaxed) == LOST {
                     stream = None;
                 }
-                if stream.is_none() {
-                    health = Arc::new(Health::default());
-                    stream = available
-                        .recv_timeout(Duration::from_millis(500))
-                        .ok()
-                        .and_then(|output| {
-                            open_stream(
-                                &client,
-                                chosen.as_ref(),
-                                Lease {
-                                    output: Some(output),
-                                    returned: returned.clone(),
-                                },
-                                health.clone(),
-                            )
-                        });
+                // A chosen output can be present and still refuse to open or
+                // start, as when another app holds it. Then use the default.
+                let fallback = chosen.is_some().then_some(None);
+                for target in [Some(chosen.as_ref()), fallback].into_iter().flatten() {
+                    if stream.is_none() {
+                        health = Arc::new(Health::default());
+                        stream = available
+                            .recv_timeout(Duration::from_millis(500))
+                            .ok()
+                            .and_then(|output| {
+                                open_stream(
+                                    &client,
+                                    target,
+                                    Lease {
+                                        output: Some(output),
+                                        returned: returned.clone(),
+                                    },
+                                    health.clone(),
+                                )
+                            });
+                    }
+                    active = requested() && stream.as_ref().is_some_and(|s| s.play().is_ok());
+                    if active || !requested() {
+                        break;
+                    }
+                    // Returns the samples for the next attempt.
+                    stream = None;
+                }
+                if active {
+                    client.send(Command::Device(DeviceEvent::OutputReady));
+                    continue;
                 }
                 if !requested() {
                     stream = None;
-                    active = false;
                     recovering = None;
-                    continue;
-                }
-                if stream.as_ref().is_some_and(|s| s.play().is_ok()) {
-                    active = true;
-                    client.send(Command::Device(DeviceEvent::OutputReady));
                     continue;
                 }
             }

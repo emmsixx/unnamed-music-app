@@ -109,7 +109,7 @@ async fn a_quality_limit_converts_only_larger_songs_and_survives_a_restart() {
 }
 
 #[tokio::test]
-async fn a_new_quality_waits_for_the_next_song_or_a_stopped_player() {
+async fn a_new_quality_waits_for_the_next_listen() {
     let root = tempfile::tempdir().unwrap();
     let server = mixed_library(4).await;
     let (client, mut out) = Client::start(root.path().into(), 48000, false);
@@ -122,7 +122,18 @@ async fn a_new_quality_waits_for_the_next_song_or_a_stopped_player() {
     client.checkpoint().await;
     // Nothing reopens, and the audio carries on where it was.
     listen(&client, &mut out, 9_600).await;
-    assert_eq!(requests(&server, "stream").await, ["1-raw"]);
+    // A seek opens the song again, but it is still the same listen.
+    client.send(client.snapshot().seek(2_000));
+    listen(&client, &mut out, 4_800).await;
+    let sent = requests(&server, "stream").await;
+    assert!(sent.iter().all(|request| request == "1-raw"), "{sent:?}");
+    // From the top is another one.
+    client.send(Command::PlayQueue(TrackRow::new(
+        &client.snapshot().queue,
+        0,
+    )));
+    client.checkpoint().await;
+    listen(&client, &mut out, 4_800).await;
     client.send(Command::PlayQueue(TrackRow::new(
         &client.snapshot().queue,
         2,
@@ -137,8 +148,8 @@ async fn a_new_quality_waits_for_the_next_song_or_a_stopped_player() {
     wait(&client, |s| s.current == Some(0)).await;
     listen(&client, &mut out, 4_800).await;
     assert_eq!(
-        requests(&server, "stream").await,
-        ["1-raw", "3-mp3128", "1-raw"]
+        requests(&server, "stream").await[sent.len()..],
+        ["1-mp3128", "3-mp3128", "1-raw"]
     );
 }
 
@@ -178,6 +189,52 @@ async fn plays_are_reported_only_when_asked_and_once_for_each_listen() {
 }
 
 #[tokio::test]
+async fn one_listen_counts_once_across_a_restart_and_a_replay_counts_again() {
+    let root = tempfile::tempdir().unwrap();
+    let server = mixed_library(2).await;
+    Mock::given(path("/rest/scrobble"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"subsonic-response":{"status":"ok"}})),
+        )
+        .mount(&server)
+        .await;
+    let (client, mut out) = Client::start(root.path().into(), 48000, false);
+    sign_in(&client, &server).await;
+    client.send(Command::ReportPlays(true));
+    play_album(&client, 2).await;
+    listen(&client, &mut out, 57_600).await;
+    // The same listen, heard again from the start.
+    client.send(Command::ReportPlays(false));
+    client.send(Command::ReportPlays(true));
+    client.send(client.snapshot().seek(0));
+    listen(&client, &mut out, 57_600).await;
+    client.checkpoint().await;
+    client.send(Command::SignOut);
+    wait(&client, |s| !s.connected).await;
+    drop(client);
+
+    let (client, mut out) = Client::start(root.path().into(), 48000, false);
+    sign_in(&client, &server).await;
+    client.send(client.snapshot().seek(0));
+    client.send(Command::Transport(Transport::Play));
+    listen(&client, &mut out, 96_000).await;
+    assert_eq!(requests(&server, "scrobble").await, ["3"]);
+
+    // Another output can take over just as the last song ends.
+    out.render(480, |_, _, _| {});
+    let mut out = client.configure_output(out, 44_100).unwrap();
+    let ended = wait(&client, |s| !s.playing).await;
+    assert!(ended.error.is_none(), "{:?}", ended.error);
+    client.send(Command::Transport(Transport::Play));
+    listen(&client, &mut out, 52_920).await;
+    let until = Instant::now() + Duration::from_secs(5);
+    while requests(&server, "scrobble").await.len() < 2 {
+        assert!(Instant::now() < until, "{}", client.diagnostics());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
 async fn clearing_covers_keeps_the_playing_one_and_lets_rows_ask_again() {
     let root = tempfile::tempdir().unwrap();
     let server = mixed_library(4).await;
@@ -209,6 +266,8 @@ async fn clearing_covers_keeps_the_playing_one_and_lets_rows_ask_again() {
     wait(&client, |s| s.cover_bytes == Some(2 * size)).await;
 
     client.send(Command::ClearCovers);
+    // Opening Settings again must not stop it halfway.
+    client.send(Command::MeasureCovers);
     let after = wait(&client, |s| {
         !s.clearing_covers && s.cover_bytes == Some(size)
     })

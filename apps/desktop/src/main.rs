@@ -213,7 +213,7 @@ impl Shell {
             copied: false,
             rail_expanded: None,
             appearance,
-            outputs: settings::Outputs::default(),
+            outputs: settings::Outputs::new(cx),
             route: Route::SignIn,
             travel: Travel::Across,
             visits: 0,

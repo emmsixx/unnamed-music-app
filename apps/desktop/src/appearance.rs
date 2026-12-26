@@ -207,6 +207,15 @@ impl Animations {
     }
 }
 
+// Closing the window right after a choice must not cancel its write.
+impl Drop for Appearance {
+    fn drop(&mut self) {
+        if let Some(save) = self.save.take() {
+            save.detach();
+        }
+    }
+}
+
 impl Appearance {
     pub fn new(root: PathBuf) -> Self {
         Self { root, save: None }

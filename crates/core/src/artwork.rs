@@ -242,6 +242,12 @@ impl Covers {
     }
 }
 
+pub(super) struct SavedCover {
+    path: String,
+    /// Zero for one that was already on disk.
+    written: u64,
+}
+
 // An unrestricted lookup can fetch a missing image in the same task. When
 // audio needs the bandwidth, return the miss to the worker for scheduling.
 async fn load(
@@ -249,7 +255,7 @@ async fn load(
     id: String,
     lookup: bool,
     network: Option<Navidrome>,
-) -> Option<String> {
+) -> Option<SavedCover> {
     use tokio::task::spawn_blocking;
     let (cache, id) = if lookup {
         let (cache, id, hit) = spawn_blocking(move || {
@@ -259,18 +265,25 @@ async fn load(
         .await
         .ok()?;
         if let Some(path) = hit {
-            return Some(path.to_string_lossy().into_owned());
+            return Some(SavedCover {
+                path: path.to_string_lossy().into_owned(),
+                written: 0,
+            });
         }
         (cache, id)
     } else {
         (cache, id)
     };
     let bytes = network?.cover(&id).await.ok()?;
+    let written = bytes.len() as u64;
     let path = spawn_blocking(move || cache.save(&id, &bytes))
         .await
         .ok()?
         .ok()?;
-    Some(path.to_string_lossy().into_owned())
+    Some(SavedCover {
+        path: path.to_string_lossy().into_owned(),
+        written,
+    })
 }
 
 impl Worker {
@@ -309,6 +322,10 @@ impl Worker {
     }
 
     pub fn artwork(&mut self, id: impl AsRef<str>) {
+        // A song can start with a known cover while a sweep is running.
+        if let Some(cache) = self.store.covers() {
+            cache.keep(id.as_ref());
+        }
         self.covers.enqueue(id.as_ref(), None, &self.snapshot);
     }
 
@@ -381,7 +398,7 @@ impl Worker {
         }
     }
 
-    pub fn cover_finished(&mut self, task: tokio::task::Id, id: String, path: Option<String>) {
+    pub fn cover_finished(&mut self, task: tokio::task::Id, id: String, saved: Option<SavedCover>) {
         // Cancellation can race with a reply already queued for the same
         // cover. It must never remove a replacement or poison its retry.
         if self
@@ -397,9 +414,10 @@ impl Worker {
             network,
             ..
         } = self.covers.active.remove(&id).unwrap();
-        if let Some(path) = path {
+        if let Some(cover) = saved {
             self.covers.failed.remove(&id);
-            self.snapshot.art.insert(id, path);
+            self.snapshot.art.insert(id, cover.path);
+            self.cover_saved(cover.written);
             self.covers.dirty.get_or_insert_with(Instant::now);
         } else if !network {
             if demand.needed(&id, &self.snapshot) {

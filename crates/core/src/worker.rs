@@ -1,12 +1,13 @@
 use crate::{
     Command, DeviceEvent, Journal, Queue, SharedView, Snapshot,
-    artwork::{Cover, Covers},
+    artwork::{Cover, Covers, SavedCover},
     library::{Recent, SearchPages},
     playback::{
         PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Plays, Upcoming,
     },
     requests::RequestTasks,
     session::{Login, LoginSource, Vault},
+    settings::Quality,
 };
 use music_audio::{Engine, NORMAL, Output, OutputChange};
 use music_discovery::Catalog;
@@ -47,7 +48,7 @@ pub(super) enum Notice {
 pub(super) enum Event {
     Command(Command),
     Artwork(std::sync::Weak<Cover>),
-    CoverReady(u64, tokio::task::Id, String, Option<String>),
+    CoverReady(u64, tokio::task::Id, String, Option<SavedCover>),
     Apply(u64, Box<dyn FnOnce(&mut Worker) + Send>),
     Playback(u64, PlaybackEvent, Option<PlaybackTiming>),
     ConfigureOutput(Box<Output>, u32, mpsc::Sender<Output>),
@@ -87,6 +88,8 @@ pub(super) struct Worker {
     output_watch: OutputWatch,
     buffering_notice: BufferingNotice,
     pub source: PlaybackSource,
+    /// The setting this listen began with, once it has been opened.
+    pub source_quality: Option<Quality>,
     pub pending_seek: Option<PendingSeek>,
     pub pending_start: Option<PendingStart>,
     pub playlist_read: Option<JoinHandle<()>>,
@@ -163,6 +166,7 @@ impl Worker {
             output_watch: OutputWatch::default(),
             buffering_notice: BufferingNotice::default(),
             source: PlaybackSource::Original,
+            source_quality: None,
             pending_seek: None,
             pending_start: None,
             playlist_read: None,
@@ -215,7 +219,7 @@ impl Worker {
     pub fn start_cover(
         &self,
         id: String,
-        load: impl Future<Output = Option<String>> + Send + 'static,
+        load: impl Future<Output = Option<SavedCover>> + Send + 'static,
     ) -> JoinHandle<()> {
         let (tx, epoch) = (self.tx.clone(), self.epoch);
         self.rt.spawn(async move {
@@ -336,10 +340,15 @@ impl Worker {
                 rx.recv_timeout(delay)
             };
             match event {
-                Ok(Event::Command(command)) => self.handle(command),
+                Ok(Event::Command(command)) => {
+                    // A pause or a seek ends the stretch heard so far.
+                    self.count_play();
+                    self.handle(command);
+                }
                 Ok(Event::Artwork(cover)) => self.queue_cover(cover),
                 Ok(Event::ConfigureOutput(mut output, rate, reply)) => {
                     self.observe_playback();
+                    self.settle_finished_song();
                     let change = self.engine.configure_output(&mut output, rate);
                     if change != OutputChange::Unchanged {
                         self.journal.record("audio", "output_rate_hz", rate.into());
@@ -614,7 +623,7 @@ impl Worker {
         self.upcoming = None;
         self.draining_since = None;
         self.output_until = None;
-        self.source = PlaybackSource::Original;
+        self.reset_source();
         self.notice = Notice::General;
         self.nav = None;
         self.lid = None;

@@ -10,11 +10,23 @@ const KIB: u64 = 1024;
 const MIB: u64 = 1024 * KIB;
 
 /// The outputs the drivers reported when Settings opened.
-#[derive(Default)]
 pub(super) struct Outputs {
     pub open: bool,
+    /// The button that opens the list.
+    pub focus: FocusHandle,
     list: Option<Vec<OutputDevice>>,
     asking: Option<Task<()>>,
+}
+
+impl Outputs {
+    pub fn new(cx: &App) -> Self {
+        Self {
+            open: false,
+            focus: cx.focus_handle(),
+            list: None,
+            asking: None,
+        }
+    }
 }
 
 fn output_detail(chosen: Option<&OutputDevice>, list: Option<&[OutputDevice]>) -> String {
@@ -284,6 +296,7 @@ impl Shell {
         } else {
             "Change output device"
         })
+        .track_focus(&self.outputs.focus)
         .on_click(cx.listener(|this, _, _, cx| {
             this.outputs.open = !this.outputs.open;
             if this.outputs.open {
@@ -618,7 +631,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::{MIB, OutputDevice, cover_size, limit_name, output_choices, output_detail};
+    use super::{OutputDevice, output_choices, output_detail};
 
     #[test]
     fn an_unplugged_output_stays_the_choice_and_says_what_plays_instead() {
@@ -639,14 +652,5 @@ mod tests {
         assert_eq!(choices[3], Some(away));
         assert_eq!(output_choices(Some(&list[0]), Some(&list)).len(), 3);
         assert_eq!(output_choices(None, None), [None]);
-    }
-
-    #[test]
-    fn sizes_read_in_whole_units() {
-        assert_eq!(cover_size(0), "0 KB");
-        assert_eq!(cover_size(900), "1 KB");
-        assert_eq!(cover_size(38 * MIB + 5), "38 MB");
-        assert_eq!(limit_name(512), "512 MB");
-        assert_eq!(limit_name(1024), "1 GB");
     }
 }

@@ -278,7 +278,7 @@ async fn all_speed_steps_change_pitch_and_source_time_on_one_stream() {
         // in a short block that starts and ends partway through a cycle.
         let mut crossings = samples.windows(2).enumerate().filter_map(|(i, pair)| {
             let (a, b) = (f64::from(pair[0]), f64::from(pair[1]));
-            (a < 0.0 && b >= 0.0).then(|| i as f64 - a / (b - a))
+            (a < 0.0 && b >= 0.0).then_some(i as f64 - a / (b - a))
         });
         let first = crossings.next().expect("audible tone");
         let (i, last) = crossings.enumerate().last().expect("at least one cycle");

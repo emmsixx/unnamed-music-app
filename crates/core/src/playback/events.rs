@@ -101,13 +101,12 @@ impl Worker {
                 self.journal
                     .record("audio.seek", "indexed_from_ms", ms.into())
             }
-            PlaybackEvent::Transcoding => {
+            PlaybackEvent::Transcoding(format) => {
                 self.covers.downloads.opening(false);
                 if let Some(start) = &mut self.pending_start {
                     start.opened = false;
                 }
-                self.source =
-                    PlaybackSource::Transcode(self.snapshot.preferences.quality.fallback());
+                self.source = PlaybackSource::Transcode(format);
                 self.journal.record("navidrome.stream", "mp3_fallback", 0);
                 self.snapshot.duration_hint = None;
             }
@@ -192,7 +191,7 @@ impl Worker {
         }
         self.pause();
         self.ready = false;
-        self.source = PlaybackSource::Original;
+        self.reset_source();
         self.journal.record(
             "audio",
             "stream_failed_at_ms",

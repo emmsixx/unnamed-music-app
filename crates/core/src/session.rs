@@ -57,6 +57,9 @@ pub(crate) struct Timeline {
     pub seek_from: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_hint: Option<DurationHint>,
+    /// This listen was already reported to Navidrome.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub counted: bool,
 }
 
 /// The full record remains compatible with pre-0.3.1 sessions. It is a
@@ -454,6 +457,7 @@ mod tests {
             position: 90_000,
             seek_from: Some(50),
             duration_hint: Some(DurationHint::MeasuredMs(123_400)),
+            counted: true,
         };
         cache.queue_changed();
         cache.save(&db, &queue, pending, 109, volume).unwrap();

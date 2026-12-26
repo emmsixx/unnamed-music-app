@@ -1,6 +1,6 @@
 //! What the listener chose for this account, apart from the listening
 //! session. Colors, motion and the output device belong to each native app.
-use crate::worker::Worker;
+use crate::{playback::Plays, worker::Worker};
 use music_navidrome::Format;
 use music_storage::Store;
 use serde::{Deserialize, Serialize};
@@ -104,11 +104,10 @@ impl Worker {
         true
     }
 
-    /// The song that is playing keeps the stream it has. A stopped one has
-    /// no reader yet, so it can start over in the new quality.
+    /// The current song keeps the quality it began with.
     pub fn set_quality(&mut self, quality: Quality) {
         if self.change_preferences(|p| p.quality = quality) {
-            self.quality_changed();
+            self.upcoming = None;
             let kbps = quality.kbps().unwrap_or(0);
             self.journal.record("audio", "quality_kbps", kbps.into());
         }
@@ -116,8 +115,10 @@ impl Worker {
 
     pub fn set_report_plays(&mut self, on: bool) {
         if self.change_preferences(|p| p.report_plays = on) {
-            // Only what is heard from here on can count.
-            self.plays = Default::default();
+            // Only what is heard from here on can count, and a song that
+            // already has does not count again.
+            let track = self.snapshot.track_revision;
+            self.plays = Plays::resume(track, self.plays.counted(track));
         }
     }
 
@@ -129,7 +130,26 @@ impl Worker {
 
     /// Measure the covers on disk and bring them back under the limit.
     pub fn sweep_covers(&mut self) {
-        self.sweep(self.snapshot.preferences.cover_bytes(), false);
+        // Clearing goes below any limit and ends with a count. A second
+        // sweep would replace it halfway.
+        if !self.snapshot.clearing_covers {
+            self.sweep(self.snapshot.preferences.cover_bytes(), false);
+        }
+    }
+
+    /// A download reached the disk. Go a little below the limit, so a full
+    /// cache isn't scanned again for every cover.
+    pub fn cover_saved(&mut self, bytes: u64) {
+        let Some(used) = &mut self.snapshot.cover_bytes else {
+            return;
+        };
+        *used += bytes;
+        let limit = self.snapshot.preferences.cover_bytes();
+        if *used > limit && !self.snapshot.clearing_covers {
+            // Unknown until this sweep ends, which also keeps it the only one.
+            self.snapshot.cover_bytes = None;
+            self.sweep(limit - limit / 16, false);
+        }
     }
 
     pub fn clear_covers(&mut self) {

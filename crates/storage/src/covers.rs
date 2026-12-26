@@ -85,6 +85,11 @@ impl CoverCache {
         path
     }
 
+    /// Protect a cover from the running sweep, if there is one.
+    pub fn keep(&self, id: &str) {
+        self.claim(id);
+    }
+
     pub fn lookup(&self, id: &str) -> Option<PathBuf> {
         let path = self.claim(id);
         let file = std::fs::File::open(&path).ok()?;

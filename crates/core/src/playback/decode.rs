@@ -185,7 +185,7 @@ impl PlaybackInput {
                 Ok(()) | Err(Error::Cancelled) => return Ok(()),
                 Err(Error::Unsupported) if !self.transcoding() => {
                     voice = handle;
-                    report(PlaybackEvent::Transcoding);
+                    report(PlaybackEvent::Transcoding(self.fallback));
                     self.source = PlaybackSource::Transcode(self.fallback);
                 }
                 Err(err) => return Err(PlaybackFailure::Audio(err)),
