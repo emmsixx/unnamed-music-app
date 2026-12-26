@@ -157,7 +157,7 @@ async fn a_new_quality_waits_for_the_next_listen() {
 async fn plays_are_reported_only_when_asked_and_once_for_each_listen() {
     let root = tempfile::tempdir().unwrap();
     let server = mixed_library(2).await;
-    // The reply never arrives in full. Sending it again could count twice.
+    // Navidrome may have counted it before the error. Never send it again.
     Mock::given(path("/rest/scrobble"))
         .respond_with(ResponseTemplate::new(502))
         .mount(&server)

@@ -424,6 +424,8 @@ impl Worker {
                 && self.engine.finished()
                 && self.output_until.is_none_or(|until| now >= until)
             {
+                // The song may have ended since the count above.
+                self.count_play();
                 self.advance(true);
                 self.publish();
             } else if interrupted
