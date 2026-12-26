@@ -29,6 +29,52 @@ private struct ConnectButton: View {
     }
 }
 
+private struct FormHeader: View {
+    let title: LocalizedStringKey
+    init(_ title: LocalizedStringKey) { self.title = title }
+    var body: some View { Text(title).foregroundStyle(Color.supportingText) }
+}
+
+private extension Section where Parent == FormHeader, Content: View, Footer == EmptyView {
+    init(form title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(content: content) { FormHeader(title) }
+    }
+}
+
+// The system's destructive red is too light for text on a white row.
+private struct DestructiveText: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(enabled ? AnyShapeStyle(Color.music) : AnyShapeStyle(.secondary))
+    }
+}
+
+private extension View {
+    func destructiveText() -> some View { modifier(DestructiveText()) }
+}
+
+/// Gives the title the whole row at accessibility sizes. Beside or above it
+/// an icon breaks long names and leaves later lines out of line.
+private struct RowLabel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let title: LocalizedStringKey
+    let systemImage: String
+
+    init(_ title: LocalizedStringKey, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Text(title)
+        } else {
+            Label(title, systemImage: systemImage)
+        }
+    }
+}
+
 struct LoginView: View {
     private enum Field { case server, user, secret }
 
@@ -88,7 +134,7 @@ struct LoginView: View {
             if saved {
                 // Make room for the error and both recovery actions. Keep
                 // fresh sign-in in the same form, with the title in the bar.
-                Section("Saved Account") {
+                Section(form: "Saved Account") {
                     Button {
                         focused = nil
                         model.send(.retryLogin)
@@ -117,7 +163,7 @@ struct LoginView: View {
                     .focused($focused, equals: .server)
                     .submitLabel(.next).onSubmit { focused = useKey ? .secret : .user }
             } header: {
-                Text("Server Address")
+                FormHeader("Server Address")
             } footer: {
                 Text("Use HTTPS and include the path if your server has one.")
                     .foregroundStyle(Color.supportingText)
@@ -204,6 +250,7 @@ private struct SignOutButton: View {
 
     var body: some View {
         Button("Sign Out of Navidrome", role: .destructive) { signingOut = true }
+            .destructiveText()
             .confirmationDialog("Sign out of Navidrome?", isPresented: $signingOut, titleVisibility: .visible) {
                 Button("Sign Out", role: .destructive) { model.send(.signOut) }
             } message: {
@@ -214,8 +261,36 @@ private struct SignOutButton: View {
     }
 }
 
+/// Belongs to this iPhone, so sign-in follows it before there is an account.
+enum AppAppearance: String, CaseIterable {
+    static let key = "appearance"
+    case system = "System", light = "Light", dark = "Dark"
+
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+private extension QualityOption {
+    var title: String { kbps.map { "\($0) kbps" } ?? "Original" }
+}
+
+private extension AppSnapshot {
+    /// Counted like the limits, so a full cache reads the same as its limit.
+    var savedCovers: String {
+        if clearingCovers { return "Clearing…" }
+        guard let coverBytes else { return "Measuring…" }
+        return coverBytes == 0 ? "None" : Int64(coverBytes).formatted(.byteCount(style: .memory))
+    }
+}
+
 struct SettingsView: View {
     @Environment(MusicModel.self) private var model
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
 
     private var lidarrStatus: String {
         if model.state.lidarrConnecting { return "Connecting…" }
@@ -226,11 +301,37 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Servers") {
-                LabeledContent {
-                    Text("Connected").foregroundStyle(Color.supportingText)
+            Section(form: "Appearance") {
+                Picker(selection: $appearance) {
+                    ForEach(AppAppearance.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 } label: {
-                    Label("Navidrome", systemImage: "music.note.house")
+                    RowLabel("Light or Dark", systemImage: "circle.lefthalf.filled")
+                }
+            }
+            Section {
+                Picker(selection: model.setting(\.quality) { .quality(quality: $0) }) {
+                    ForEach(model.qualities, id: \.quality) { Text($0.title).tag($0.quality) }
+                } label: {
+                    RowLabel("Streaming Quality", systemImage: "waveform")
+                }
+                Toggle(isOn: model.setting(\.reportPlays) { .reportPlays(on: $0) }) {
+                    RowLabel("Count Plays on Navidrome", systemImage: "chart.bar")
+                }
+            } header: {
+                FormHeader("Playback")
+            } footer: {
+                Text("Navidrome converts larger files to MP3, from the next song. Plays count after half a song or four minutes. Navidrome passes them on to services you linked there, such as Last.fm.")
+                    .foregroundStyle(Color.supportingText)
+            }
+            Section(form: "Servers") {
+                NavigationLink {
+                    NavidromeSettings()
+                } label: {
+                    LabeledContent {
+                        Text("Connected").foregroundStyle(Color.supportingText)
+                    } label: {
+                        RowLabel("Navidrome", systemImage: "music.note.house")
+                    }
                 }
                 NavigationLink {
                     LidarrSettings()
@@ -238,26 +339,99 @@ struct SettingsView: View {
                     LabeledContent {
                         Text(lidarrStatus).foregroundStyle(Color.supportingText)
                     } label: {
-                        Label("Lidarr", systemImage: "arrow.down.circle")
+                        RowLabel("Lidarr", systemImage: "arrow.down.circle")
                     }
                 }
             }
-            Section("Unnamed Music") {
+            Section(form: "Storage") {
+                NavigationLink {
+                    CoverSettings()
+                } label: {
+                    LabeledContent {
+                        Text(model.state.savedCovers).foregroundStyle(Color.supportingText)
+                    } label: {
+                        RowLabel("Saved Covers", systemImage: "photo.stack")
+                    }
+                }
+            }
+            Section(form: "Unnamed Music") {
                 NavigationLink {
                     DiagnosticsView()
                 } label: {
-                    Label("Diagnostics", systemImage: "doc.text.magnifyingglass")
+                    RowLabel("Diagnostics", systemImage: "doc.text.magnifyingglass")
                 }
                 LabeledContent {
                     Text(model.version).monospacedDigit().foregroundStyle(Color.supportingText)
                         .textSelection(.enabled)
                 } label: {
-                    Label("Version", systemImage: "info.circle")
+                    RowLabel("Version", systemImage: "info.circle")
                 }
             }
             Section { SignOutButton() }
         }
         .navigationTitle("Settings")
+        .onAppear { model.send(.measureCovers) }
+    }
+}
+
+private struct NavidromeSettings: View {
+    @Environment(MusicModel.self) private var model
+
+    private func detail(_ title: LocalizedStringKey, _ value: String) -> some View {
+        LabeledContent(title) {
+            Text(value).foregroundStyle(Color.supportingText).textSelection(.enabled)
+        }
+    }
+
+    var body: some View {
+        Form {
+            if let account = model.state.account {
+                Section {
+                    detail("Address", account.server)
+                    if let username = account.username {
+                        detail("Username", username)
+                    } else {
+                        detail("Signed In With", "API Key")
+                    }
+                    if let version = account.version { detail("Version", version) }
+                }
+            }
+        }
+        .navigationTitle("Navidrome").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct CoverSettings: View {
+    @Environment(MusicModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("On This iPhone") {
+                    Text(model.state.savedCovers).foregroundStyle(Color.supportingText)
+                }
+                Button("Clear Saved Covers", role: .destructive) { model.send(.clearCovers) }
+                    .destructiveText()
+                    .disabled(model.state.clearingCovers || (model.state.coverBytes ?? 0) == 0)
+            } footer: {
+                Text("Covers load from Navidrome again when you need them.")
+                    .foregroundStyle(Color.supportingText)
+            }
+            Section {
+                Picker("Space for Covers", selection: model.setting(\.coverLimit) { .coverLimit(mib: $0) }) {
+                    ForEach(model.coverLimits, id: \.self) { mib in
+                        Text(mib < 1024 ? "\(mib) MB" : "\(mib / 1024) GB").tag(mib)
+                    }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            } header: {
+                FormHeader("Space for Covers")
+            } footer: {
+                Text("Covers you haven’t seen for longest go first when it is full.")
+                    .foregroundStyle(Color.supportingText)
+            }
+        }
+        .navigationTitle("Saved Covers").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -278,6 +452,7 @@ struct LidarrSettings: View {
         return Button(saved ? "Forget Saved Connection" : "Disconnect Lidarr", role: .destructive) {
             disconnecting = true
         }
+        .destructiveText()
         .confirmationDialog(saved ? "Forget saved Lidarr connection?" : "Disconnect Lidarr?",
                             isPresented: $disconnecting, titleVisibility: .visible) {
             Button(saved ? "Forget" : "Disconnect", role: .destructive) { model.send(.disconnectLidarr) }
@@ -299,7 +474,7 @@ struct LidarrSettings: View {
                 Section { disconnectButton }
             } else {
                 if model.state.canRetryLidarr {
-                    Section("Saved Connection") {
+                    Section(form: "Saved Connection") {
                         Button {
                             focused = nil
                             model.send(.retryLidarr)
@@ -320,7 +495,7 @@ struct LidarrSettings: View {
                         .focused($focused, equals: .key)
                         .submitLabel(.go).onSubmit(connect)
                 } header: {
-                    Text("Server Address and API Key")
+                    FormHeader("Server Address and API Key")
                 } footer: {
                     Text("Connect Lidarr to request albums from Discover.")
                         .foregroundStyle(Color.supportingText)
@@ -332,7 +507,7 @@ struct LidarrSettings: View {
                         .focused($focused, equals: .root)
                         .submitLabel(.go).onSubmit(connect)
                 } header: {
-                    Text("Root Folder")
+                    FormHeader("Root Folder")
                 } footer: {
                     Text("If Lidarr has more than one root folder, enter the full path. New artists use that folder’s default profiles.")
                         .foregroundStyle(Color.supportingText)

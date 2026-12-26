@@ -11,6 +11,7 @@ pub(super) enum Unit {
     Seconds,
     Hertz,
     Bytes,
+    Kilobits,
 }
 
 impl Unit {
@@ -30,6 +31,8 @@ impl Unit {
             Seconds => format!("{raw} s"),
             Hertz => format!("{raw} Hz"),
             Bytes => format!("{raw} B"),
+            Kilobits if raw == "0" => "Original".into(),
+            Kilobits => format!("{raw} kbps"),
         }
     }
 }
@@ -49,6 +52,7 @@ pub(super) fn service(area: &str) -> Option<&'static str> {
         "navidrome.stream" => "Stream",
         "navidrome.stream.retry" => "Stream retry",
         "navidrome.playlists" => "Playlists",
+        "navidrome.plays" => "Play counts",
         "navidrome.library" | "library" => "Library",
         "lidarr" => "Lidarr",
         "musicbrainz" => "MusicBrainz",
@@ -73,9 +77,12 @@ pub(super) fn field(area: &str, key: &str) -> Option<(&'static str, Unit)> {
         ("storage", "request_save_failed") => ("Couldn’t save request", Hidden),
         ("storage", "session_unreadable") => ("Saved session unreadable", Hidden),
         ("storage", "recent_unreadable") => ("Album cache unreadable", Hidden),
+        ("storage", "preferences_unreadable") => ("Settings unreadable", Hidden),
+        ("storage", "covers_cleared") => ("Saved covers cleared", Hidden),
         ("storage", "requests_unreadable") => ("Request history unreadable", Hidden),
         ("storage", "requests_partial") => ("Some saved requests couldn’t be read", Hidden),
         ("audio", "load_position_ms") => ("Loading at position", Position),
+        ("audio", "quality_kbps") => ("Streaming quality", Kilobits),
         ("audio", "speed_percent") => ("Playback speed", Speed),
         ("audio", "estimated_seconds") => ("Estimated duration", Seconds),
         ("audio", "measured_ms") => ("Measured duration", Position),
@@ -138,6 +145,8 @@ pub(super) fn field(area: &str, key: &str) -> Option<(&'static str, Unit)> {
         ("navidrome" | "lidarr", "retry_login") => ("Retrying login", Hidden),
         ("navidrome", "authenticated_after_ms") => ("Login verified", Milliseconds),
         ("navidrome.album", "reindexed") => ("Album reindexed", Hidden),
+        ("navidrome.plays", "reported") => ("Play counted", Hidden),
+        ("navidrome.stream", "limited_to_kbps") => ("Converted to MP3 at", Kilobits),
         ("navidrome.stream", "mp3_fallback") => ("Switched to MP3", Hidden),
         ("navidrome.stream", "resumed_at_ms") => ("Stream resumed at", Position),
         ("navidrome.stream", "retries_restored_at_ms") => ("Retries restored at", Position),
@@ -168,6 +177,7 @@ pub(super) fn field(area: &str, key: &str) -> Option<(&'static str, Unit)> {
             | "navidrome.library"
             | "navidrome.search"
             | "navidrome.playlists"
+            | "navidrome.plays"
             | "navidrome.stream"
             | "navidrome.stream.retry"
             | "lidarr"

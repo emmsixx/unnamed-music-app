@@ -3,7 +3,7 @@
 //! change or the start of the next song.
 use super::{Recent, Worker};
 use crate::{
-    Queue, Repeat, Volume,
+    Preferences, Queue, Repeat, Volume,
     session::{PlaybackCache, SavedSession, Timeline},
 };
 use futures_util::{FutureExt, future::Shared};
@@ -30,15 +30,17 @@ struct Access {
 
 pub(super) struct Restored {
     access: Access,
-    cleanup: Box<dyn FnOnce() -> Result<(), Error> + Send>,
     pub saved: Result<Option<SavedSession>, Error>,
     pub recent: Result<Recent, Error>,
+    pub preferences: Result<Preferences, Error>,
 }
 
 struct Writer {
     db: Store,
     playback: PlaybackCache,
     queue: Queue,
+    /// The last playback save reached the disk.
+    saved: bool,
 }
 
 struct Open {
@@ -65,12 +67,13 @@ enum Job {
     Close(Option<oneshot::Sender<()>>),
     Run(Box<dyn FnOnce(&mut Store) + Send>),
     Save(PlaybackSlot, Failed),
+    Saved(oneshot::Sender<bool>),
     Checkpoint(oneshot::Sender<()>),
 }
 
 impl Writer {
     fn open(root: PathBuf, server: String, account: String) -> Result<(Self, Restored), Error> {
-        let mut db = Store::open(&root, server.trim_end_matches('/'), &account)?;
+        let db = Store::open(&root, server.trim_end_matches('/'), &account)?;
         let mut playback = PlaybackCache::default();
         let saved = playback.restore(&db);
         let queue = match &saved {
@@ -78,7 +81,7 @@ impl Writer {
             _ => Queue::default(),
         };
         let recent = Recent::restore(&db);
-        let cleanup = Box::new(db.cover_cleanup(128 * 1024 * 1024));
+        let preferences = Preferences::restore(&db);
         let access = Access {
             albums: db.album_reader(),
             covers: db.covers().clone(),
@@ -88,12 +91,13 @@ impl Writer {
                 db,
                 playback,
                 queue,
+                saved: true,
             },
             Restored {
                 access,
-                cleanup,
                 saved,
                 recent,
+                preferences,
             },
         ))
     }
@@ -149,11 +153,16 @@ impl Writer {
                 Job::Save(pending, failed) => {
                     // Return the slot before serialization or disk access.
                     let next = pending.lock().unwrap().take();
-                    if let (Some(w), Some(update)) = (&mut writer, next)
-                        && let Err(err) = w.save(update)
-                    {
-                        failed(err);
+                    if let (Some(w), Some(update)) = (&mut writer, next) {
+                        let result = w.save(update);
+                        w.saved = result.is_ok();
+                        if let Err(err) = result {
+                            failed(err);
+                        }
                     }
+                }
+                Job::Saved(reply) => {
+                    let _ = reply.send(writer.as_ref().is_none_or(|w| w.saved));
                 }
             }
         }
@@ -251,6 +260,18 @@ impl Storage {
         }
     }
 
+    /// Whether the playback saved just before this is on disk. True if the
+    /// store never opened, as a later start then finds nothing of this
+    /// listen. A lost writer may have left an older one behind.
+    pub fn saved(&mut self) -> impl Future<Output = bool> + Send + use<> {
+        let (tx, rx) = oneshot::channel();
+        let never_opened = self.access.is_none() && self.jobs.is_some();
+        if self.access.is_some() {
+            self.send(Job::Saved(tx));
+        }
+        async move { never_opened || rx.await.unwrap_or(false) }
+    }
+
     fn run(&mut self, work: impl FnOnce(&mut Store) + Send + 'static) {
         if self.access.is_some() {
             self.send(Job::Run(Box::new(work)));
@@ -264,9 +285,12 @@ impl Storage {
 
 impl Worker {
     pub(super) fn install_storage(&mut self, restored: Restored) {
-        self.rt.spawn_blocking(restored.cleanup);
         self.store.closing = None;
         self.store.access = Some(restored.access);
+        match restored.preferences {
+            Ok(saved) => self.snapshot.preferences = saved,
+            Err(_) => self.journal.record("storage", "preferences_unreadable", 0),
+        }
         match restored.recent {
             Ok(recent) => self.recent = recent,
             Err(_) => self.journal.record("storage", "recent_unreadable", 0),
@@ -284,6 +308,8 @@ impl Worker {
             Ok(None) => {}
             Err(_) => self.journal.record("storage", "session_unreadable", 0),
         }
+        // Knows the restored song's cover by now.
+        self.sweep_covers();
     }
 
     pub fn update_cache(

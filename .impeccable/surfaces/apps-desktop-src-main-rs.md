@@ -27,4 +27,4 @@ Mode is Operate. A desktop listener browses a Navidrome collection, switches spe
 
 Theme roles, type, shape, motion and components live in `apps/desktop/src/material`. Pages use roles, never raw colors. Keep the responsive measurements in `apps/desktop/src/layout.rs` and the shared song rows in `apps/desktop/src/tracks.rs`.
 
-Follow the system's light or dark appearance. Album art comes from the listener's server. Missing art shows a Material shape. Keep the player visible when a listener opens a playlist or changes the queue, and use at most two color schemes on a screen.
+Follow the system's light or dark appearance and reduced motion unless Settings overrides them. Settings lists each choice with one line about what it does now, and applies it at once. Album art comes from the listener's server. Missing art shows a Material shape. Keep the player visible when a listener opens a playlist or changes the queue, and use at most two color schemes on a screen.

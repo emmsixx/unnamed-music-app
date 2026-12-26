@@ -82,7 +82,13 @@ async fn stalled_range_headers_use_the_short_deadline_only_with_a_retry_left() {
     });
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let stream = nav
-        .stream_with_events("a", false, 0, || 0, move |event| tx.send(event).unwrap())
+        .stream_with_events(
+            "a",
+            Format::Original,
+            0,
+            || 0,
+            move |event| tx.send(event).unwrap(),
+        )
         .await
         .unwrap();
     let (body, result) = tokio::time::timeout(Duration::from_secs(16), drain(stream))
@@ -121,7 +127,13 @@ async fn stalled_connection_resumes_without_waiting_for_the_socket_to_close() {
     });
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
     let stream = nav
-        .stream_with_events("a", false, 0, || 0, move |event| tx.send(event).unwrap())
+        .stream_with_events(
+            "a",
+            Format::Original,
+            0,
+            || 0,
+            move |event| tx.send(event).unwrap(),
+        )
         .await
         .unwrap();
     let guard = stream.guard();
@@ -180,7 +192,7 @@ async fn priming_is_bounded_and_never_consumes_the_opening_bytes() {
         ready.await.unwrap();
         socket.write_all(b"efgh").await.unwrap();
     });
-    let mut stream = nav.stream("a", false, 0).await.unwrap();
+    let mut stream = nav.stream("a", Format::Original, 0).await.unwrap();
     let buffer = stream.buffer();
     assert_eq!(stream.transfer_size(), Some(8));
     assert!(!stream.supports_ranges());
@@ -329,7 +341,7 @@ async fn broken_body_resumes_at_the_first_missing_byte() {
         b"789",
     );
     let (nav, task) = server(vec![truncated(), rest]).await;
-    let (body, result) = drain(nav.stream("a", false, 0).await.unwrap()).await;
+    let (body, result) = drain(nav.stream("a", Format::Original, 0).await.unwrap()).await;
     assert_eq!(result.unwrap(), 10);
     assert_eq!(body, b"0123456789");
     let requests = task.await.unwrap();
@@ -362,7 +374,7 @@ async fn retry_runs_ahead_of_the_decoder_even_when_nothing_is_read() {
     let stream = nav
         .stream_with_events(
             "a",
-            false,
+            Format::Original,
             0,
             || 0,
             move |event| {
@@ -408,7 +420,7 @@ async fn ranges_require_one_consistent_response() {
             "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Type: {mime}\r\nContent-Length: 3\r\nContent-Range: bytes 7-9/10\r\n{extra}\r\nabc"
         );
         let (nav, task) = server(vec![truncated(), resp.into_bytes()]).await;
-        let stream = nav.stream("a", false, 0).await.unwrap();
+        let stream = nav.stream("a", Format::Original, 0).await.unwrap();
         let guard = stream.guard();
         let (body, result) = drain(stream).await;
         assert!(result.is_err(), "accepted {mime}, {extra:?}");
@@ -447,7 +459,7 @@ async fn conditional_ranges_require_a_strong_validator() {
             ),
         ])
         .await;
-        let (body, result) = drain(nav.stream("a", false, 0).await.unwrap()).await;
+        let (body, result) = drain(nav.stream("a", Format::Original, 0).await.unwrap()).await;
         assert_eq!(result.unwrap(), 10);
         assert_eq!(body, b"0123456789");
         let requests = task.await.unwrap();
@@ -498,7 +510,7 @@ async fn never_splices_an_ignored_or_inconsistent_range() {
         ),
     ] {
         let (nav, task) = server(vec![truncated(), response]).await;
-        let stream = nav.stream("a", false, 0).await.unwrap();
+        let stream = nav.stream("a", Format::Original, 0).await.unwrap();
         let guard = stream.guard();
         let (body, result) = drain(stream).await;
         assert!(result.is_err());
@@ -515,13 +527,13 @@ async fn opening_retries_a_transient_error_but_never_bad_credentials() {
         reply("200 OK", 3, "", b"abc"),
     ])
     .await;
-    let (body, result) = drain(nav.stream("a", false, 0).await.unwrap()).await;
+    let (body, result) = drain(nav.stream("a", Format::Original, 0).await.unwrap()).await;
     assert_eq!(result.unwrap(), 3);
     assert_eq!(body, b"abc");
     assert_eq!(task.await.unwrap().len(), 2);
     let (nav, task) = server(vec![reply("401 Unauthorized", 0, "", b"")]).await;
     assert_eq!(
-        nav.stream("a", false, 0).await.err(),
+        nav.stream("a", Format::Original, 0).await.err(),
         Some(Error::Unauthorized)
     );
     assert_eq!(task.await.unwrap().len(), 1);
@@ -548,7 +560,7 @@ async fn empty_bodies_share_the_single_opening_retry_with_header_failures() {
         let (nav, task) = server(replies).await;
         let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
         let stream = nav
-            .stream_with_events("a", false, 0, || 0, move |e| tx.send(e).unwrap())
+            .stream_with_events("a", Format::Original, 0, || 0, move |e| tx.send(e).unwrap())
             .await
             .unwrap();
         let guard = stream.guard();
@@ -565,7 +577,7 @@ async fn empty_bodies_share_the_single_opening_retry_with_header_failures() {
 #[tokio::test]
 async fn broken_non_seekable_response_does_not_restart_from_zero() {
     let (nav, task) = server(vec![reply("200 OK", 10, "", b"0123456")]).await;
-    let stream = nav.stream("a", true, 0).await.unwrap();
+    let stream = nav.stream("a", Format::Mp3, 0).await.unwrap();
     assert_eq!(stream.byte_len(), None);
     let guard = stream.guard();
     let (body, result) = drain(stream).await;
@@ -573,6 +585,31 @@ async fn broken_non_seekable_response_does_not_restart_from_zero() {
     assert_eq!(body, b"0123456");
     assert_eq!(guard.failure(), Some(Error::Interrupted));
     assert_eq!(task.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_capped_stream_repeats_its_limit_when_it_resumes() {
+    let (nav, task) = server(vec![
+        truncated(),
+        reply(
+            "206 Partial Content",
+            3,
+            "Content-Range: bytes 7-9/10\r\nETag: \"one\"\r\n",
+            b"789",
+        ),
+    ])
+    .await;
+    let stream = nav.stream("a", Format::Mp3UpTo(192), 0).await.unwrap();
+    let (body, result) = drain(stream).await;
+    result.unwrap();
+    assert_eq!(body, b"0123456789");
+    let requests = task.await.unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        let line = &request[0];
+        // The fixture reads requests in lower case.
+        assert!(line.contains("format=mp3&maxbitrate=192"), "{line}");
+    }
 }
 
 #[tokio::test]
@@ -593,7 +630,7 @@ async fn consecutive_interruptions_stop_after_two_retries() {
         ),
     ])
     .await;
-    let stream = nav.stream("a", false, 0).await.unwrap();
+    let stream = nav.stream("a", Format::Original, 0).await.unwrap();
     let guard = stream.guard();
     let (body, result) = drain(stream).await;
     assert!(result.is_err());
@@ -675,7 +712,7 @@ async fn restoring_both_retries_requires_fresh_bytes_and_rendered_audio() {
             let stream = nav
                 .stream_with_events(
                     "a",
-                    false,
+                    Format::Original,
                     0,
                     move || clock.load(Relaxed),
                     move |event| tx.send(event).unwrap(),
@@ -718,7 +755,7 @@ async fn final_connection_can_recover_from_a_slow_read_without_another_request()
         tokio::time::sleep(Duration::from_secs(6)).await;
         last.write_all(b"9").await.unwrap();
     });
-    let stream = nav.stream("a", false, 0).await.unwrap();
+    let stream = nav.stream("a", Format::Original, 0).await.unwrap();
     let guard = stream.guard();
     let (body, result) = tokio::time::timeout(Duration::from_secs(10), drain(stream))
         .await
@@ -741,7 +778,7 @@ async fn cancelling_playback_wakes_a_blocked_decoder() {
         let mut buf = [0];
         assert_eq!(socket.read(&mut buf).await.unwrap(), 0);
     });
-    let stream = nav.stream("a", false, 0).await.unwrap();
+    let stream = nav.stream("a", Format::Original, 0).await.unwrap();
     let guard = stream.guard();
     let buffer = stream.buffer();
     assert_eq!(buffer.available(), Some(0));

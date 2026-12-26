@@ -1,12 +1,13 @@
 use crate::{
     Command, DeviceEvent, Journal, Queue, SharedView, Snapshot,
-    artwork::{Cover, Covers},
+    artwork::{Cover, Covers, SavedCover},
     library::{Recent, SearchPages},
     playback::{
-        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Upcoming,
+        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Plays, Upcoming,
     },
     requests::RequestTasks,
     session::{Login, LoginSource, Vault},
+    settings::Quality,
 };
 use music_audio::{Engine, NORMAL, Output, OutputChange};
 use music_discovery::Catalog;
@@ -47,7 +48,7 @@ pub(super) enum Notice {
 pub(super) enum Event {
     Command(Command),
     Artwork(std::sync::Weak<Cover>),
-    CoverReady(u64, tokio::task::Id, String, Option<String>),
+    CoverReady(u64, tokio::task::Id, String, Option<SavedCover>),
     Apply(u64, Box<dyn FnOnce(&mut Worker) + Send>),
     Playback(u64, PlaybackEvent, Option<PlaybackTiming>),
     ConfigureOutput(Box<Output>, u32, mpsc::Sender<Output>),
@@ -70,6 +71,10 @@ pub(super) struct Worker {
     pub journal: Journal,
     pub snapshot: Snapshot,
     pub covers: Covers,
+    pub cover_sweeps: u64,
+    /// Bytes downloaded since the last sweep began.
+    pub covers_saved: u64,
+    pub plays: Plays,
     pub recent: Recent,
     pub search_pages: SearchPages,
     pub import_refresh_pending: bool,
@@ -85,6 +90,10 @@ pub(super) struct Worker {
     output_watch: OutputWatch,
     buffering_notice: BufferingNotice,
     pub source: PlaybackSource,
+    /// The setting the source was opened with.
+    pub source_quality: Option<Quality>,
+    /// The current song has been opened since it was selected.
+    pub listening: bool,
     pub pending_seek: Option<PendingSeek>,
     pub pending_start: Option<PendingStart>,
     pub playlist_read: Option<JoinHandle<()>>,
@@ -144,6 +153,9 @@ impl Worker {
                 ..Default::default()
             },
             covers: Covers::default(),
+            cover_sweeps: 0,
+            covers_saved: 0,
+            plays: Plays::default(),
             recent: Recent::default(),
             search_pages: SearchPages::default(),
             import_refresh_pending: false,
@@ -159,6 +171,8 @@ impl Worker {
             output_watch: OutputWatch::default(),
             buffering_notice: BufferingNotice::default(),
             source: PlaybackSource::Original,
+            source_quality: None,
+            listening: false,
             pending_seek: None,
             pending_start: None,
             playlist_read: None,
@@ -211,7 +225,7 @@ impl Worker {
     pub fn start_cover(
         &self,
         id: String,
-        load: impl Future<Output = Option<String>> + Send + 'static,
+        load: impl Future<Output = Option<SavedCover>> + Send + 'static,
     ) -> JoinHandle<()> {
         let (tx, epoch) = (self.tx.clone(), self.epoch);
         self.rt.spawn(async move {
@@ -332,10 +346,16 @@ impl Worker {
                 rx.recv_timeout(delay)
             };
             match event {
-                Ok(Event::Command(command)) => self.handle(command),
+                Ok(Event::Command(command)) => {
+                    // A pause or a seek ends the stretch heard so far.
+                    self.count_play();
+                    self.handle(command);
+                }
                 Ok(Event::Artwork(cover)) => self.queue_cover(cover),
                 Ok(Event::ConfigureOutput(mut output, rate, reply)) => {
                     self.observe_playback();
+                    self.count_play();
+                    self.settle_finished_song();
                     let change = self.engine.configure_output(&mut output, rate);
                     if change != OutputChange::Unchanged {
                         self.journal.record("audio", "output_rate_hz", rate.into());
@@ -364,6 +384,7 @@ impl Worker {
                 }
                 Ok(Event::Checkpoint(ack)) => {
                     self.observe_playback();
+                    self.count_play();
                     self.save_playback();
                     let ack = self.after_credentials(ack);
                     self.store.checkpoint(&self.rt, ack);
@@ -372,6 +393,7 @@ impl Worker {
                 _ => {}
             }
             self.observe_playback();
+            self.count_play();
             if self.covers.settle_in().is_zero() {
                 self.settle_covers();
             }
@@ -402,6 +424,8 @@ impl Worker {
                 && self.engine.finished()
                 && self.output_until.is_none_or(|until| now >= until)
             {
+                // The song may have ended since the count above.
+                self.count_play();
                 self.advance(true);
                 self.publish();
             } else if interrupted
@@ -560,6 +584,11 @@ impl Worker {
                 self.speed_changed = true;
                 self.controls_changed = Some(Instant::now());
             }
+            Command::Quality(quality) => self.set_quality(quality),
+            Command::ReportPlays(on) => self.set_report_plays(on),
+            Command::CoverLimit(mib) => self.set_cover_limit(mib),
+            Command::MeasureCovers => self.sweep_covers(),
+            Command::ClearCovers => self.clear_covers(),
             _ => {}
         }
         self.publish();
@@ -604,7 +633,7 @@ impl Worker {
         self.upcoming = None;
         self.draining_since = None;
         self.output_until = None;
-        self.source = PlaybackSource::Original;
+        self.reset_source();
         self.notice = Notice::General;
         self.nav = None;
         self.lid = None;
@@ -612,6 +641,7 @@ impl Worker {
         self.login = None;
         self.catalog = None;
         self.covers.reset();
+        self.plays = Plays::default();
         self.recent = Recent::default();
         self.search_pages = SearchPages::default();
         self.import_refresh_pending = false;

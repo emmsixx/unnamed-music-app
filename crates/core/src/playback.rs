@@ -1,6 +1,8 @@
 //! Queue selection and transport commands run on the control worker.
 mod decode;
 mod events;
+mod plays;
+pub(crate) use plays::{Listen, Plays};
 
 use crate::{
     DurationHint, Transport,
@@ -8,7 +10,7 @@ use crate::{
     worker::{Notice, Worker},
 };
 use music_audio::{Error, Mp3Index};
-use music_navidrome::{BufferedAudio, Navidrome, SeekSource, StreamEvent, StreamOpening};
+use music_navidrome::{BufferedAudio, Format, Navidrome, SeekSource, StreamEvent, StreamOpening};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -70,7 +72,7 @@ pub(super) enum PlaybackEvent {
     Seekable(SeekableTrack),
     IndexHit(u32),
     LocalSeek,
-    Transcoding,
+    Transcoding(Format),
 }
 
 #[derive(Clone)]
@@ -80,14 +82,24 @@ pub(super) struct SeekableTrack {
 }
 
 /// Exactly one way to reopen the current queue occurrence. Fallback
-/// remembers the requested format, never the bytes of a transcode.
+/// remembers the requested format, never the bytes of a transcode. The
+/// original becomes a transcode on opening if the listener capped quality.
 #[derive(Clone, Default)]
 pub(super) enum PlaybackSource {
     #[default]
     Original,
     Buffered(BufferedAudio),
     Seekable(SeekableTrack),
-    Transcode,
+    Transcode(Format),
+}
+
+impl PlaybackSource {
+    fn format(&self) -> Format {
+        match self {
+            Self::Transcode(format) => *format,
+            _ => Format::Original,
+        }
+    }
 }
 
 /// A single opening tied to a particular occurrence, never an album cache.
@@ -95,6 +107,7 @@ pub(super) enum PlaybackSource {
 pub(super) struct Upcoming {
     index: usize,
     track: crate::Track,
+    format: Format,
     task: tokio::task::JoinHandle<StreamOpening>,
 }
 
@@ -110,6 +123,8 @@ struct PlaybackInput {
     duration: u32,
     opening: Option<OpeningBuffer>,
     source: PlaybackSource,
+    /// In case the original cannot be decoded.
+    fallback: Format,
     upcoming: Option<Upcoming>,
 }
 
@@ -201,6 +216,7 @@ impl Worker {
 
     pub fn restore_timeline(&mut self, saved: Timeline) {
         self.engine.begin(saved.position, false);
+        self.plays = Plays::resume(self.snapshot.track_revision, saved.listen);
         if self.queue.current().is_some() {
             self.snapshot.duration_hint = saved.duration_hint;
             self.pending_seek = saved
@@ -219,15 +235,17 @@ impl Worker {
         // A checkpoint or sign-out may be the very first event after
         // the callback consumed the end marker. The worker hasn't
         // necessarily observed it or scheduled the output deadline yet.
-        let (position, seek_from) = if self.engine.finished() {
-            (0, None)
+        let (position, seek_from, listen) = if self.engine.finished() {
+            (0, None, Listen::default())
         } else {
-            (position, seek_from)
+            let listen = self.plays.listen(self.snapshot.track_revision);
+            (position, seek_from, listen)
         };
         let timeline = Timeline {
             position,
             seek_from,
             duration_hint: self.snapshot.duration_hint,
+            listen,
         };
         self.persist(timeline);
     }
@@ -274,9 +292,10 @@ impl Worker {
         // A restart of the same occurrence (including Repeat One) can
         // reuse the original. An equal ID elsewhere in the queue cannot.
         if queue_replaced || self.snapshot.current != Some(self.queue.cursor) {
-            self.source = PlaybackSource::Original;
+            self.reset_source();
             self.snapshot.duration_hint = None;
         }
+        self.listening = false;
         if queue_replaced {
             self.sync_queue();
         }
@@ -315,11 +334,67 @@ impl Worker {
         let (Some(track), Some(nav)) = (self.snapshot.queue.get(index), self.nav.clone()) else {
             return;
         };
+        let format = self.snapshot.preferences.quality.format_for(track);
         self.upcoming = Some(Upcoming {
             index,
             track: track.clone(),
-            task: self.rt.spawn(nav.open_original(track.id.clone())),
+            format,
+            task: self.rt.spawn(nav.open_next(track.id.clone(), format)),
         });
+    }
+
+    /// A listen keeps the quality it began with. Seeks and output changes
+    /// also load, and must not switch in the middle of a song.
+    fn choose_quality(&mut self) {
+        let Some(track) = self.queue.current() else {
+            return;
+        };
+        let quality = self.snapshot.preferences.quality;
+        let format = quality.format_for(track);
+        // The same song again can use the source it already has, unless
+        // that was opened in another quality.
+        if std::mem::replace(&mut self.listening, true) || self.source_quality == Some(quality) {
+            return;
+        }
+        self.source = PlaybackSource::Original;
+        self.source_quality = Some(quality);
+        self.forget_estimate();
+        if let Format::Mp3UpTo(kbps) = format {
+            self.journal
+                .record("navidrome.stream", "limited_to_kbps", kbps.into());
+            self.source = PlaybackSource::Transcode(format);
+        }
+    }
+
+    pub(super) fn reset_source(&mut self) {
+        self.source = PlaybackSource::Original;
+        self.source_quality = None;
+        self.listening = false;
+    }
+
+    // A transcode never reports a length that could correct it.
+    fn forget_estimate(&mut self) {
+        if matches!(
+            self.snapshot.duration_hint,
+            Some(DurationHint::EstimatedSeconds(_))
+        ) {
+            self.snapshot.duration_hint = None;
+        }
+    }
+
+    /// Nothing of a finished song is left to move to another output. A new
+    /// sample rate would otherwise reload it past its last sample.
+    pub(super) fn settle_finished_song(&mut self) {
+        if !self.snapshot.playing || !self.engine.finished() {
+            return;
+        }
+        if self.output_until.is_none() {
+            self.advance(true);
+        }
+        if self.output_until.is_some() {
+            self.pause();
+        }
+        self.publish();
     }
 
     pub(super) fn resume_after_output_change(&mut self) {
@@ -334,6 +409,9 @@ impl Worker {
     }
 
     fn load(&mut self, position: u32, playing: bool) {
+        if playing {
+            self.choose_quality();
+        }
         let Some(track) = self.queue.current() else {
             return;
         };
@@ -344,6 +422,7 @@ impl Worker {
             playing
                 && position == 0
                 && opening.index == self.queue.cursor
+                && opening.format == self.source.format()
                 && Arc::ptr_eq(&opening.track, track)
         });
         let track = track.clone();
@@ -387,6 +466,7 @@ impl Worker {
                 competing_covers: self.covers.network_requests() > 1,
             }),
             source: self.source.clone(),
+            fallback: self.source_quality.unwrap_or_default().fallback(),
             upcoming,
         };
         self.play_task = Some(self.start(
@@ -426,6 +506,7 @@ impl Worker {
         // the exact end of the slider still targets the last millisecond.
         let beyond_mp3_estimate = ms > duration
             && track.suffix.eq_ignore_ascii_case("mp3")
+            && self.source.format().is_original()
             && !matches!(
                 self.snapshot.duration_hint,
                 Some(DurationHint::MeasuredMs(_))
@@ -479,6 +560,9 @@ impl Worker {
             self.supersede_seek();
             self.engine.stop();
             self.ready = false;
+            // Play starts the song over, which is another listen.
+            self.plays = Plays::default();
+            self.listening = false;
         } else {
             self.engine.set_playing(false);
         }

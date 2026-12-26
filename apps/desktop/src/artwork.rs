@@ -100,6 +100,7 @@ struct Entry {
     cost: usize,
     last_used: u64,
     appeared: Option<Moment>,
+    failed: bool,
 }
 
 /// Lets every view that draws a cover ask how far it has faded in.
@@ -162,9 +163,18 @@ impl Covers {
                     .images
                     .iter()
                     .map(|(key, entry)| (key, entry.last_used, entry.cost));
-                for key in evictions(entries, before, BUDGET) {
-                    this.images.remove(&key);
-                    release(&key, Some(window), cx);
+                let mut gone = evictions(entries, before, BUDGET);
+                // The file may have been cleared and downloaded again since.
+                let failed = this.images.iter();
+                gone.extend(
+                    failed
+                        .filter(|(_, entry)| entry.failed && entry.last_used <= before)
+                        .map(|(key, _)| key.clone()),
+                );
+                for key in gone {
+                    if this.images.remove(&key).is_some() {
+                        release(&key, Some(window), cx);
+                    }
                 }
             });
         });
@@ -197,6 +207,7 @@ impl ImageCache for Covers {
                 window.request_animation_frame();
             }
         }
+        entry.failed = matches!(image, Some(Err(_)));
         entry.cost = match &image {
             Some(Ok(image)) => image
                 .as_bytes(0)

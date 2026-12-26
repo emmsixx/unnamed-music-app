@@ -36,6 +36,8 @@ async fn delayed_buffering_notice_leaves_the_clock_and_transport_immediate() {
         .mount(&server)
         .await;
     let (_root, server, client, mut out) = start_track(server).await;
+    // The first song was drained faster than a device would.
+    let before = client.engine.underruns();
     client.send(Command::Transport(Transport::Next));
     let opened = wait(&client, |s| s.current == Some(1) && s.buffering).await;
     assert!(!opened.show_buffering && !opened.can_skip_next && opened.can_skip_back);
@@ -50,7 +52,12 @@ async fn delayed_buffering_notice_leaves_the_clock_and_transport_immediate() {
     assert_tone(&samples, 66);
     let audible = wait(&client, |s| !s.buffering).await;
     assert!(!audible.show_buffering);
-    assert_eq!(client.engine.underruns(), 0, "{}", client.diagnostics());
+    assert_eq!(
+        client.engine.underruns(),
+        before,
+        "{}",
+        client.diagnostics()
+    );
     // Resuming the raw clock is the only timeline change during the wait.
     assert_eq!(audible.timeline_revision, opened.timeline_revision + 1);
     assert_eq!(client.position_ms(), 100);

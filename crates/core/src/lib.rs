@@ -9,6 +9,7 @@ mod playlists;
 mod queue;
 mod requests;
 mod session;
+mod settings;
 mod worker;
 
 use artwork::Cover;
@@ -34,6 +35,7 @@ pub use music_navidrome::{
 pub use playlists::{PlaylistAction, Playlists};
 pub use queue::Repeat;
 pub use session::Volume;
+pub use settings::{Account, COVER_LIMITS, Preferences, Quality};
 
 /// The release comes from the workspace. Distribution jobs also supply the
 /// build that is stamped into the native package.
@@ -158,6 +160,11 @@ pub struct Snapshot {
     pub repeat: Repeat,
     pub speed: u16,
     pub volume: Volume,
+    pub preferences: Preferences,
+    pub account: Option<Arc<Account>>,
+    /// Covers on this device, once they have been counted.
+    pub cover_bytes: Option<u64>,
+    pub clearing_covers: bool,
 }
 
 impl Snapshot {
@@ -264,6 +271,11 @@ pub enum Command {
     Volume(u8),
     ToggleMute,
     Speed(u16),
+    Quality(Quality),
+    ReportPlays(bool),
+    CoverLimit(u32),
+    MeasureCovers,
+    ClearCovers,
     Device(DeviceEvent),
     DismissError,
 }

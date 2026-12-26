@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct MusicApp: App {
     @State private var model = MusicModel()
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -11,6 +12,7 @@ struct MusicApp: App {
             MusicRoot()
                 .environment(model)
                 .tint(.music)
+                .preferredColorScheme(appearance.scheme)
                 .task { await model.observe() }
                 // A notice can appear in both a sheet and its parent. Announce
                 // each new failure once without moving VoiceOver focus.
@@ -73,6 +75,13 @@ extension MusicModel {
         self.init(session: session) { audio?.apply($0) }
         // AudioHost reports readiness only after AVAudioEngine starts.
         if audio == nil { session.send(action: .outputError) }
+    }
+
+    /// Shows what the core confirmed and sends what the listener picks.
+    func setting<Value>(
+        _ current: KeyPath<AppSnapshot, Value>, _ change: @escaping (Value) -> Action
+    ) -> Binding<Value> {
+        Binding(get: { self.state[keyPath: current] }, set: { self.send(change($0)) })
     }
 
     func detailBinding(for origin: MusicTab) -> Binding<Bool> {

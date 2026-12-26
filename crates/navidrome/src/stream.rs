@@ -39,6 +39,34 @@ pub enum StreamEvent {
     Buffered(BufferedAudio),
 }
 
+/// What to ask the server for. Only the original has a stable length and
+/// validator, so every cached or conditional read is limited to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Format {
+    #[default]
+    Original,
+    /// At the bitrate the server chooses.
+    Mp3,
+    Mp3UpTo(u16),
+}
+
+impl Format {
+    pub fn is_original(self) -> bool {
+        self == Self::Original
+    }
+
+    fn name(self) -> &'static str {
+        if self.is_original() { "raw" } else { "mp3" }
+    }
+
+    fn max_bit_rate(self) -> Option<String> {
+        match self {
+            Self::Mp3UpTo(kbps) => Some(kbps.to_string()),
+            Self::Original | Self::Mp3 => None,
+        }
+    }
+}
+
 fn transient(error: Error) -> bool {
     matches!(
         error,
@@ -52,7 +80,7 @@ fn transient(error: Error) -> bool {
 struct Media {
     server: Navidrome,
     track: String,
-    format: &'static str,
+    format: Format,
     length: Option<u64>,
     ranges: bool,
     representation: headers::Representation,
@@ -137,7 +165,7 @@ pub struct Stream {
 pub struct StreamOpening {
     server: Navidrome,
     track: String,
-    format: &'static str,
+    format: Format,
     seconds: u64,
     first: Result<(Response, headers::Representation), Error>,
 }
@@ -153,11 +181,15 @@ impl Navidrome {
     async fn open_stream(
         &self,
         id: &str,
-        format: &str,
+        format: Format,
         seconds: u64,
     ) -> Result<(Response, headers::Representation), Error> {
         let seconds = seconds.to_string();
-        let mut params = vec![("id", id), ("format", format)];
+        let limit = format.max_bit_rate();
+        let mut params = vec![("id", id), ("format", format.name())];
+        if let Some(limit) = &limit {
+            params.push(("maxBitRate", limit));
+        }
         if seconds != "0" {
             params.push(("timeOffset", &seconds));
         }
@@ -174,16 +206,17 @@ impl Navidrome {
         Ok((response, representation))
     }
 
-    /// Request the original by default. The explicit transcode fallback is only
-    /// for formats the decoder cannot open. Offsets are in source time.
+    /// Request the original by default. An MP3 is either the listener's
+    /// chosen quality or the fallback for a format the decoder cannot open.
+    /// Offsets are in source time.
     pub async fn stream(
         &self,
         id: &str,
-        transcode: bool,
+        format: Format,
         position_ms: u64,
     ) -> Result<Stream, Error> {
         // Without a playback clock we cannot establish sustained progress.
-        self.stream_with_events(id, transcode, position_ms, || 0, |_| {})
+        self.stream_with_events(id, format, position_ms, || 0, |_| {})
             .await
     }
 
@@ -192,27 +225,26 @@ impl Navidrome {
     pub async fn stream_with_events(
         &self,
         id: &str,
-        transcode: bool,
+        format: Format,
         position_ms: u64,
         rendered_ms: impl Fn() -> u32 + Send + Sync + 'static,
         report: impl Fn(StreamEvent) + Send + Sync + 'static,
     ) -> Result<Stream, Error> {
         self.clone()
-            .begin_stream(id.to_owned(), transcode, position_ms)
+            .begin_stream(id.to_owned(), format, position_ms)
             .await
             .into_stream(rendered_ms, report)
             .await
     }
 
-    /// Start just the original GET while the previous track's final PCM
+    /// Start just the first GET while the previous track's final PCM
     /// plays. Dropping the future or the opening cancels the request.
-    pub async fn open_original(self, id: String) -> StreamOpening {
-        self.begin_stream(id, false, 0).await
+    pub async fn open_next(self, id: String, format: Format) -> StreamOpening {
+        self.begin_stream(id, format, 0).await
     }
 
-    async fn begin_stream(self, id: String, transcode: bool, position_ms: u64) -> StreamOpening {
-        let format = if transcode { "mp3" } else { "raw" };
-        let seconds = if transcode && self.capabilities.transcode_offset {
+    async fn begin_stream(self, id: String, format: Format, position_ms: u64) -> StreamOpening {
+        let seconds = if !format.is_original() && self.capabilities.transcode_offset {
             position_ms / 1000
         } else {
             0
@@ -265,7 +297,7 @@ impl StreamOpening {
         let length = response.content_length();
         let ranges = accepts_ranges(&response);
         let cache = length
-            .filter(|_| format == "raw" && ranges)
+            .filter(|_| format.is_original() && ranges)
             .and_then(|total| SeekCache::new(total, &representation));
         let media = Arc::new(Media {
             server,
@@ -324,7 +356,7 @@ impl Media {
 
     fn local_length(&self) -> Option<u64> {
         self.length.filter(|&n| {
-            !self.ranges && self.format == "raw" && (1..=BUFFER_BYTES as u64).contains(&n)
+            !self.ranges && self.format.is_original() && (1..=BUFFER_BYTES as u64).contains(&n)
         })
     }
 
@@ -333,13 +365,15 @@ impl Media {
             .range_length()
             .filter(|len| offset < *len)
             .ok_or(Error::Range)?;
+        // The same cap, or the server would answer with other bytes.
+        let limit = self.format.max_bit_rate();
+        let mut params = vec![("id", self.track.as_str()), ("format", self.format.name())];
+        if let Some(limit) = &limit {
+            params.push(("maxBitRate", limit));
+        }
         let mut request = self
             .server
-            .request(
-                "stream",
-                &[("id", &self.track), ("format", self.format)],
-                true,
-            )?
+            .request("stream", &params, true)?
             .header(header::ACCEPT_ENCODING, "identity")
             .header(header::RANGE, format!("bytes={offset}-"));
         if let Some(value) = self.representation.if_range() {
@@ -538,7 +572,7 @@ impl Resource {
                         continue;
                     }
                     Ok(None) if self.media.length.is_none_or(|len| offset == len) => {
-                        if self.media.format == "raw"
+                        if self.media.format.is_original()
                             && let Some(audio) = out.complete()
                         {
                             (self.report)(StreamEvent::Buffered(audio));
@@ -592,7 +626,7 @@ impl Stream {
     /// Must be requested before decoding. Read only on a blocking worker.
     pub fn timing_reader(&mut self) -> Option<(u64, impl Read + Send + Sync + 'static + use<>)> {
         let length = self.source.media.length?;
-        if self.source.media.format != "raw" || length <= BUFFER_BYTES as u64 {
+        if !self.source.media.format.is_original() || length <= BUFFER_BYTES as u64 {
             return None;
         }
         if self.reader.is_none() {

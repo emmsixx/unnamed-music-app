@@ -1,5 +1,6 @@
 use crate::{
     Connection, DurationHint, LidarrConnection, Queue, Repeat,
+    playback::Listen,
     queue::edits::{Base, Edits},
 };
 use keyring::Entry;
@@ -57,6 +58,8 @@ pub(crate) struct Timeline {
     pub seek_from: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_hint: Option<DurationHint>,
+    #[serde(default)]
+    pub listen: Listen,
 }
 
 /// The full record remains compatible with pre-0.3.1 sessions. It is a
@@ -454,6 +457,7 @@ mod tests {
             position: 90_000,
             seek_from: Some(50),
             duration_hint: Some(DurationHint::MeasuredMs(123_400)),
+            listen: Listen::default(),
         };
         cache.queue_changed();
         cache.save(&db, &queue, pending, 109, volume).unwrap();

@@ -4234,6 +4234,7 @@ name = "music-desktop"
 version = "0.3.3"
 dependencies = [
  "anyhow",
+ "async-channel",
  "async-lock",
  "cpal",
  "directories",
@@ -4246,6 +4247,7 @@ dependencies = [
  "material-colors",
  "music-audio",
  "music-core",
+ "raw-window-handle",
  "tempfile",
  "windows-sys 0.61.2",
 ]

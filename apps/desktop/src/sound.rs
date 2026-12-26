@@ -1,10 +1,11 @@
 use cpal::{
-    ErrorKind, FromSample, SampleFormat, SizedSample,
+    DeviceId, ErrorKind, FromSample, SampleFormat, SizedSample,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use music_audio::Output;
 use music_core::{Client, Command, DeviceEvent, Snapshot};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{
         Arc, Weak,
@@ -24,24 +25,37 @@ pub struct Sound {
     output_stops: u64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// An output the listener can choose. The driver's own ID survives restarts,
+/// and the name still identifies one that is unplugged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputDevice {
+    pub id: String,
+    pub name: String,
+}
+
+pub type OutputList = async_channel::Sender<Vec<OutputDevice>>;
+
+#[derive(Debug)]
 enum Control {
     Play(u64),
     Pause,
     Release,
+    Choose(Option<DeviceId>),
+    List(OutputList),
 }
 
 impl Sound {
-    pub fn open(root: PathBuf) -> (Arc<Client>, Self) {
+    pub fn open(root: PathBuf, output: Option<String>) -> (Arc<Client>, Self) {
         // Even asking for the default output format can block on a hung
         // audio service. Let the window open with a provisional rate.
+        let chosen = output.and_then(|id| id.parse().ok());
         let (client, output) = Client::open(root, 48_000);
         let client = Arc::new(client);
         let (control, rx) = mpsc::channel();
         let worker = client.clone();
         std::thread::Builder::new()
             .name("audio-device".into())
-            .spawn(move || run(worker, rx, output))
+            .spawn(move || run(worker, rx, output, chosen))
             .expect("start audio device worker");
         (
             client.clone(),
@@ -53,6 +67,21 @@ impl Sound {
                 output_stops: 0,
             },
         )
+    }
+
+    /// Playback moves to the new output where it is. None follows the
+    /// system's default.
+    pub fn choose(&self, output: Option<String>) {
+        let output = output.and_then(|id| id.parse().ok());
+        let _ = self.control.send(Control::Choose(output));
+    }
+
+    /// Asking the drivers can take a while. The list arrives when they
+    /// have answered.
+    pub fn list_outputs(&self) -> async_channel::Receiver<Vec<OutputDevice>> {
+        let (reply, list) = async_channel::bounded(1);
+        let _ = self.control.send(Control::List(reply));
+        list
     }
 
     pub fn update(&mut self, view: &Snapshot) {
@@ -154,10 +183,15 @@ impl Drop for Lease {
     }
 }
 
-fn run(client: Arc<Client>, rx: Receiver<Control>, mut output: Output) {
+fn run(
+    client: Arc<Client>,
+    rx: Receiver<Control>,
+    mut output: Output,
+    mut chosen: Option<DeviceId>,
+) {
     // Resolve the rate before the first Play whenever possible, without
     // opening or retaining an idle stream. Recheck on every actual open.
-    if let Some((_, config)) = default_output() {
+    if let Some((_, config)) = find_output(chosen.as_ref()) {
         let Some(configured) = client.configure_output(output, config.sample_rate()) else {
             return;
         };
@@ -183,12 +217,33 @@ fn run(client: Arc<Client>, rx: Receiver<Control>, mut output: Output) {
             }
             last_check = Instant::now();
         }
+        let message = match message {
+            Ok(Control::List(reply)) => {
+                let _ = reply.try_send(outputs());
+                continue;
+            }
+            Ok(Control::Choose(next)) if next == chosen => continue,
+            Ok(Control::Choose(next)) => {
+                chosen = next;
+                stream = None;
+                if !active {
+                    continue;
+                }
+                // The ring keeps what the old device has not taken yet.
+                active = false;
+                recovering = None;
+                client.send(Command::Device(DeviceEvent::OutputOpening));
+                Ok(Control::Play(client.snapshot().output_stops))
+            }
+            message => message,
+        };
         match message {
             Err(RecvTimeoutError::Disconnected) => break,
+            Ok(Control::Choose(_) | Control::List(_)) => unreachable!("handled above"),
             Ok(command @ (Control::Pause | Control::Release)) => {
                 // Some output drivers cannot pause and would otherwise
                 // keep scheduling silence indefinitely while idle.
-                if command == Control::Release
+                if matches!(command, Control::Release)
                     || stream.as_ref().is_some_and(|s| s.pause().is_err())
                 {
                     stream = None;
@@ -210,31 +265,41 @@ fn run(client: Arc<Client>, rx: Receiver<Control>, mut output: Output) {
                 if health.state.load(Relaxed) == LOST {
                     stream = None;
                 }
-                if stream.is_none() {
-                    health = Arc::new(Health::default());
-                    stream = available
-                        .recv_timeout(Duration::from_millis(500))
-                        .ok()
-                        .and_then(|output| {
-                            open_stream(
-                                &client,
-                                Lease {
-                                    output: Some(output),
-                                    returned: returned.clone(),
-                                },
-                                health.clone(),
-                            )
-                        });
+                // A chosen output can be present and still refuse to open or
+                // start, as when another app holds it. Then use the default.
+                let fallback = chosen.is_some().then_some(None);
+                for target in [Some(chosen.as_ref()), fallback].into_iter().flatten() {
+                    if stream.is_none() {
+                        health = Arc::new(Health::default());
+                        stream = available
+                            .recv_timeout(Duration::from_millis(500))
+                            .ok()
+                            .and_then(|output| {
+                                open_stream(
+                                    &client,
+                                    target,
+                                    Lease {
+                                        output: Some(output),
+                                        returned: returned.clone(),
+                                    },
+                                    health.clone(),
+                                )
+                            });
+                    }
+                    active = requested() && stream.as_ref().is_some_and(|s| s.play().is_ok());
+                    if active || !requested() {
+                        break;
+                    }
+                    // Returns the samples for the next attempt.
+                    stream = None;
+                }
+                if active {
+                    client.send(Command::Device(DeviceEvent::OutputReady));
+                    continue;
                 }
                 if !requested() {
                     stream = None;
-                    active = false;
                     recovering = None;
-                    continue;
-                }
-                if stream.as_ref().is_some_and(|s| s.play().is_ok()) {
-                    active = true;
-                    client.send(Command::Device(DeviceEvent::OutputReady));
                     continue;
                 }
             }
@@ -259,15 +324,88 @@ fn run(client: Arc<Client>, rx: Receiver<Control>, mut output: Output) {
     }
 }
 
-fn default_output() -> Option<(cpal::Device, cpal::SupportedStreamConfig)> {
-    let device = cpal::default_host().default_output_device()?;
+type Usable = (cpal::Device, cpal::SupportedStreamConfig);
+
+fn usable(device: cpal::Device) -> Option<Usable> {
     let config = device.default_output_config().ok()?;
     (config.channels() > 0 && (8_000..=384_000).contains(&config.sample_rate()))
         .then_some((device, config))
 }
 
-fn open_stream(client: &Client, mut output: Lease, health: Arc<Health>) -> Option<cpal::Stream> {
-    let (device, config) = default_output()?;
+/// The chosen output, or the system's default while that one is away.
+fn find_output(chosen: Option<&DeviceId>) -> Option<Usable> {
+    let host = cpal::default_host();
+    chosen
+        .and_then(|id| host.device_by_id(id))
+        .and_then(usable)
+        .or_else(|| usable(host.default_output_device()?))
+}
+
+/// ALSA lists every plugin and channel layout as a device of its own. Leave
+/// out what duplicates another entry or isn't a place to listen.
+fn worth_listing(id: &str) -> bool {
+    let Some(pcm) = id.strip_prefix("alsa:") else {
+        return true;
+    };
+    let kind = pcm.split(':').next().unwrap_or(pcm);
+    !matches!(
+        kind,
+        "default"
+            | "sysdefault"
+            | "null"
+            | "hw"
+            | "front"
+            | "rear"
+            | "center_lfe"
+            | "side"
+            | "dmix"
+            | "dsnoop"
+            | "iec958"
+            | "spdif"
+            | "lavrate"
+            | "samplerate"
+            | "speexrate"
+            | "speex"
+            | "jack"
+            | "oss"
+            | "upmix"
+            | "vdownmix"
+            | "usbstream"
+    ) && !kind.starts_with("surround")
+}
+
+fn outputs() -> Vec<OutputDevice> {
+    let Ok(devices) = cpal::default_host().output_devices() else {
+        return Vec::new();
+    };
+    let devices = devices.filter_map(|device| {
+        let id = device.id().ok()?.to_string();
+        let name = device.description().ok()?.name().trim().to_owned();
+        (worth_listing(&id) && !name.is_empty()).then_some(OutputDevice { id, name })
+    });
+    tell_apart(devices.collect())
+}
+
+/// Two of the same model share a name.
+fn tell_apart(mut devices: Vec<OutputDevice>) -> Vec<OutputDevice> {
+    let mut seen = HashMap::new();
+    for device in &mut devices {
+        let count = seen.entry(device.name.clone()).or_insert(0);
+        *count += 1;
+        if *count > 1 {
+            device.name = format!("{} ({count})", device.name);
+        }
+    }
+    devices
+}
+
+fn open_stream(
+    client: &Client,
+    chosen: Option<&DeviceId>,
+    mut output: Lease,
+    health: Arc<Health>,
+) -> Option<cpal::Stream> {
+    let (device, config) = find_output(chosen)?;
     let rate = config.sample_rate();
     output.output = client.configure_output(output.output.take()?, rate);
     if output.output.as_ref()?.sample_rate() != rate {
@@ -325,6 +463,44 @@ fn build<T: SizedSample + FromSample<f32>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A reply channel has no equality of its own.
+    impl PartialEq for Control {
+        fn eq(&self, other: &Self) -> bool {
+            format!("{self:?}") == format!("{other:?}")
+        }
+    }
+
+    #[test]
+    fn a_device_list_names_each_output_once() {
+        let device = |id: &str, name: &str| OutputDevice {
+            id: id.into(),
+            name: name.into(),
+        };
+        let list = tell_apart(vec![
+            device("wasapi:1", "USB DAC"),
+            device("wasapi:2", "Speakers"),
+            device("wasapi:3", "USB DAC"),
+        ]);
+        let names: Vec<_> = list.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["USB DAC", "Speakers", "USB DAC (2)"]);
+        for id in [
+            "alsa:plughw:CARD=PCH,DEV=0",
+            "alsa:pipewire",
+            "alsa:hdmi:CARD=0",
+            "wasapi:null",
+        ] {
+            assert!(worth_listing(id), "{id}");
+        }
+        for id in [
+            "alsa:null",
+            "alsa:hw:0,0",
+            "alsa:surround51:CARD=PCH",
+            "alsa:default",
+        ] {
+            assert!(!worth_listing(id), "{id}");
+        }
+    }
 
     #[test]
     fn resume_preserves_the_device_only_for_an_unchanged_timeline() {

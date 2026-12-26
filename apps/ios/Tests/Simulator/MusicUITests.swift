@@ -167,6 +167,8 @@ final class NativeMusicChecks: XCTestCase {
         ready(app.navigationBars["Library"])
         tab("Settings")
         shot("settings-dark", dark: true)
+        // The form only creates its last rows near the viewport.
+        app.swipeUp()
         tap(button("Sign Out of Navidrome"))
         tap(app.buttons["Sign Out"])
         ready(app.segmentedControls.buttons["Password"])
@@ -195,6 +197,44 @@ final class NativeMusicChecks: XCTestCase {
         ready(button("Disconnect Lidarr"))
         shot("lidarr-connected")
     }
+
+    func testSettingsChoices() {
+        launch("-Stopped")
+        tab("Settings")
+        // The menu buttons carry both their label and their current value.
+        func menu(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        }
+        tap(menu("Streaming Quality"))
+        tap(app.buttons["192 kbps"])
+        ready(menu("Streaming Quality, 192 kbps"))
+        let plays = app.switches["Count Plays on Navidrome"]
+        XCTAssertEqual(plays.value as? String, "0")
+        plays.switches.firstMatch.tap()
+        XCTAssertEqual(plays.value as? String, "1")
+        tap(menu("Light or Dark"))
+        tap(app.buttons["Dark"])
+        ready(menu("Light or Dark, Dark"))
+        shot("settings-choices-dark", dark: true)
+        tap(menu("Light or Dark"))
+        tap(app.buttons["System"])
+        ready(menu("Light or Dark, System"))
+        shot("settings-choices-system", dark: false)
+        tap(menu("Navidrome"))
+        ready(app.navigationBars["Navidrome"])
+        XCTAssertTrue(app.staticTexts["Address, https://music.example.com"].exists)
+        XCTAssertTrue(app.staticTexts["Username, Sam"].exists)
+        shot("navidrome")
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(menu("Saved Covers"))
+        ready(button("Clear Saved Covers"))
+        tap(button("512 MB"))
+        XCTAssertTrue(button("512 MB").isSelected)
+        shot("covers")
+        tap(button("Clear Saved Covers"))
+        XCTAssertFalse(button("Clear Saved Covers").isEnabled)
+    }
+
     func testArtistAndRequest() {
         launch()
         tab("Discover")

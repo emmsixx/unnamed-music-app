@@ -53,7 +53,7 @@ impl Worker {
     pub fn playback_event(&mut self, event: PlaybackEvent, timing: Option<PlaybackTiming>) {
         // The rejected original's timing reader and read-ahead task may
         // complete after fallback has already selected a different source.
-        if matches!(self.source, PlaybackSource::Transcode)
+        if matches!(self.source, PlaybackSource::Transcode(_))
             && matches!(
                 event,
                 PlaybackEvent::Stream(StreamEvent::Buffered(_))
@@ -101,12 +101,12 @@ impl Worker {
                 self.journal
                     .record("audio.seek", "indexed_from_ms", ms.into())
             }
-            PlaybackEvent::Transcoding => {
+            PlaybackEvent::Transcoding(format) => {
                 self.covers.downloads.opening(false);
                 if let Some(start) = &mut self.pending_start {
                     start.opened = false;
                 }
-                self.source = PlaybackSource::Transcode;
+                self.source = PlaybackSource::Transcode(format);
                 self.journal.record("navidrome.stream", "mp3_fallback", 0);
                 self.snapshot.duration_hint = None;
             }
@@ -180,6 +180,7 @@ impl Worker {
         // Timing and read-ahead jobs can outlive the decoder. Retire
         // their generation before publishing a position for retry.
         self.observe_playback();
+        self.count_play();
         self.retire_reader();
         if let Some(seek) = self.pending_seek.take() {
             self.journal
@@ -191,7 +192,7 @@ impl Worker {
         }
         self.pause();
         self.ready = false;
-        self.source = PlaybackSource::Original;
+        self.reset_source();
         self.journal.record(
             "audio",
             "stream_failed_at_ms",

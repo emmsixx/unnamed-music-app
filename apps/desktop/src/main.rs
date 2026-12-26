@@ -12,6 +12,7 @@ mod library;
 mod material;
 mod player;
 mod playlists;
+mod settings;
 mod sound;
 mod speed;
 mod tracks;
@@ -122,6 +123,7 @@ struct Shell {
     /// The listener's choice for this session.
     rail_expanded: Option<bool>,
     appearance: appearance::Appearance,
+    outputs: settings::Outputs,
     route: Route,
     travel: Travel,
     visits: usize,
@@ -211,6 +213,7 @@ impl Shell {
             copied: false,
             rail_expanded: None,
             appearance,
+            outputs: settings::Outputs::new(cx),
             route: Route::SignIn,
             travel: Travel::Across,
             visits: 0,
@@ -403,6 +406,11 @@ impl Shell {
         }
         if page == Page::Requests {
             self.client.send(Command::RefreshRequests);
+        }
+        if page == Page::Settings {
+            self.client.send(Command::MeasureCovers);
+            self.outputs.open = false;
+            self.list_outputs(cx);
         }
         self.page = page;
         self.copied = false;
@@ -831,17 +839,23 @@ fn main() -> anyhow::Result<()> {
     let dirs = ProjectDirs::from("app", "UnnamedMusic", "UnnamedMusic")
         .ok_or_else(|| anyhow::anyhow!("Could not find your application data directory."))?;
     let root: PathBuf = dirs.data_local_dir().into();
-    let accent = appearance::load(&root);
-    let (client, sound) = sound::Sound::open(root.clone());
+    let choices = appearance::load(&root);
+    let output = choices.output.as_ref().map(|output| output.id.clone());
+    let (client, sound) = sound::Sound::open(root.clone(), output);
     gpui_platform::application()
         .with_assets(DesktopAssets)
         .run(move |cx| {
             gpui_component::init(cx);
-            material::install(accent, cx);
+            appearance::install(choices, cx);
             let session = client.clone();
-            cx.on_app_quit(move |_| {
+            let home = root.clone();
+            cx.on_app_quit(move |cx| {
+                // GPUI soon stops waiting for quit handlers. Start the save,
+                // then write the small file here, where nothing cuts it off.
                 let session = session.clone();
-                async move { session.checkpoint().await }
+                let saved = cx.background_spawn(async move { session.checkpoint().await });
+                appearance::finish(&home, cx.global::<appearance::Choices>());
+                saved
             })
             .detach();
             cx.on_window_closed(|cx, _| {
@@ -865,12 +879,13 @@ fn main() -> anyhow::Result<()> {
                     ..Default::default()
                 },
                 move |window, cx| {
+                    appearance::follow(window, cx);
                     let view = cx.new(|cx| {
                         Shell::new(window, cx, client, sound, appearance::Appearance::new(root))
                     });
                     let app = cx.new(|cx| {
                         cx.observe_window_appearance(window, |_, window, cx| {
-                            follow_appearance(window.appearance(), cx);
+                            appearance::follow(window, cx);
                         })
                         .detach();
                         // Windows only says so when asked, and this is the

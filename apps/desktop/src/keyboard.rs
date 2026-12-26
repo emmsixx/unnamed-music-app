@@ -390,6 +390,10 @@ impl Shell {
             if !self.state.playlists.saving {
                 self.close_chooser(window, cx);
             }
+        } else if self.page == Page::Settings && self.outputs.open {
+            self.outputs.open = false;
+            self.outputs.focus.focus(window, cx);
+            cx.notify();
         } else if self.state.detail.is_some() {
             self.client.send(Command::CloseAlbum);
         } else if self.page == Page::Playlists && self.state.playlists.selected.is_some() {

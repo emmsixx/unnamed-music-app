@@ -292,7 +292,11 @@ impl Engine {
     }
     pub fn position_ms(&self) -> u32 {
         self.rendered_position_ms()
-            .unwrap_or_else(|| self.clock.start_ms.load(Relaxed))
+            .unwrap_or_else(|| self.start_ms())
+    }
+    /// Where the current generation begins, heard or not.
+    pub fn start_ms(&self) -> u32 {
+        self.clock.start_ms.load(Relaxed)
     }
 
     /// The requested position is visible immediately. Only the device's

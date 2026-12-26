@@ -31,7 +31,7 @@ fn observe_mp3(
 
 impl PlaybackInput {
     fn transcoding(&self) -> bool {
-        matches!(self.source, PlaybackSource::Transcode)
+        matches!(self.source, PlaybackSource::Transcode(_))
     }
 
     async fn open(
@@ -62,7 +62,7 @@ impl PlaybackInput {
                 .map_err(PlaybackFailure::Network)?;
             (stream, file.mp3.clone(), point)
         } else {
-            let stream = if let Some(mut opening) = self.upcoming.take().filter(|_| !transcode) {
+            let stream = if let Some(mut opening) = self.upcoming.take() {
                 let response = (&mut opening.task)
                     .await
                     .map_err(|_| PlaybackFailure::Decoder)?;
@@ -71,7 +71,7 @@ impl PlaybackInput {
                 self.nav
                     .stream_with_events(
                         &self.track.id,
-                        transcode,
+                        self.source.format(),
                         u64::from(position),
                         rendered_ms,
                         forward,
@@ -185,8 +185,8 @@ impl PlaybackInput {
                 Ok(()) | Err(Error::Cancelled) => return Ok(()),
                 Err(Error::Unsupported) if !self.transcoding() => {
                     voice = handle;
-                    report(PlaybackEvent::Transcoding);
-                    self.source = PlaybackSource::Transcode;
+                    report(PlaybackEvent::Transcoding(self.fallback));
+                    self.source = PlaybackSource::Transcode(self.fallback);
                 }
                 Err(err) => return Err(PlaybackFailure::Audio(err)),
             }

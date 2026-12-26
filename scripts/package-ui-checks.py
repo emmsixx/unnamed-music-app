@@ -17,7 +17,8 @@ def simulator_models(bindings):
     # session and lists. No handles, converters or native binary are linked.
     names = (
         "AppSnapshot DiscoveryView LogEvent PlaylistView PlaylistsView "
-        "RateLimits ReleaseView TrackView Action RepeatMode RequestStage"
+        "RateLimits ReleaseView TrackView Action RepeatMode RequestStage "
+        "AccountView QualityOption StreamQuality"
     )
     parts = ["// Generated for the offline UI checks.\nimport Foundation"]
     for name in names.split():
