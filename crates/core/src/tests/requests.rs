@@ -40,7 +40,8 @@ impl Servers {
                 if current == OFFLINE {
                     return ResponseTemplate::new(503).set_delay(Duration::from_millis(20));
                 }
-                let delay = if current == SLOW { 350 } else { 20 };
+                // Long enough to outlast a Navidrome lookup on a busy machine.
+                let delay = if current == SLOW { 2_000 } else { 20 };
                 ResponseTemplate::new(200)
                     .set_delay(Duration::from_millis(delay))
                     .set_body_json(json!([{
