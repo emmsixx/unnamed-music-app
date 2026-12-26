@@ -270,8 +270,6 @@ impl Worker {
             Ok(saved) => self.snapshot.preferences = saved,
             Err(_) => self.journal.record("storage", "preferences_unreadable", 0),
         }
-        // Before the first cover is looked up.
-        self.sweep_covers();
         match restored.recent {
             Ok(recent) => self.recent = recent,
             Err(_) => self.journal.record("storage", "recent_unreadable", 0),
@@ -289,6 +287,8 @@ impl Worker {
             Ok(None) => {}
             Err(_) => self.journal.record("storage", "session_unreadable", 0),
         }
+        // Knows the restored song's cover by now.
+        self.sweep_covers();
     }
 
     pub fn update_cache(

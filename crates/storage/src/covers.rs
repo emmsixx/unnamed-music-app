@@ -92,7 +92,14 @@ impl CoverCache {
 
     pub fn lookup(&self, id: &str) -> Option<PathBuf> {
         let path = self.claim(id);
-        let file = std::fs::File::open(&path).ok()?;
+        let file = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .or_else(|_| std::fs::File::open(&path))
+            .ok()?;
+        // A sweep starts with the covers nobody has looked at for longest.
+        let _ = file.set_modified(std::time::SystemTime::now());
         let info = file.metadata().ok()?;
         (info.is_file() && music_navidrome::valid_cover(std::io::BufReader::new(file), info.len()))
             .then_some(path)

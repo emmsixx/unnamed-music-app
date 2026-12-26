@@ -33,7 +33,7 @@ fn output_detail(chosen: Option<&OutputDevice>, list: Option<&[OutputDevice]>) -
     match (chosen, list) {
         (None, _) => "System default".into(),
         (Some(chosen), Some(list)) if !list.iter().any(|d| d.id == chosen.id) => {
-            format!("{} isn’t connected. Using the system default.", chosen.name)
+            format!("Using the system default. {} isn’t connected.", chosen.name)
         }
         (Some(chosen), _) => chosen.name.clone(),
     }
@@ -98,6 +98,16 @@ fn setting(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    setting_with(icon, title, supporting(detail, cx), control, cx)
+}
+
+fn setting_with(
+    icon: Symbol,
+    title: &'static str,
+    detail: Div,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
     row()
         .w_full()
         .min_h(px(48.))
@@ -117,7 +127,7 @@ fn setting(
                         .flex_basis(px(260.))
                         .min_w_0()
                         .child(div().type_style(Type::TitleMedium).child(title))
-                        .child(supporting(detail, cx)),
+                        .child(detail),
                 )
                 .child(div().flex_shrink_0().child(control)),
         )
@@ -357,10 +367,11 @@ impl Shell {
             cx,
         );
         section("Playback")
-            .child(segment(true, false, cx).child(setting(
+            .child(segment(true, false, cx).child(setting_with(
                 Symbol::Speaker,
                 "Output device",
-                output_detail(chosen.as_ref(), list),
+                // A long name must not move the list below it.
+                supporting(output_detail(chosen.as_ref(), list), cx).truncate(),
                 change,
                 cx,
             )))

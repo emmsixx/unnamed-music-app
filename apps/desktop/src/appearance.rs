@@ -141,6 +141,13 @@ fn store(root: &Path, choices: &Choices) -> io::Result<()> {
     fs::rename(draft, root.join(FILE))
 }
 
+/// Closing the window drops a write that has not begun. Call it on quit.
+pub(super) fn finish(root: &Path, choices: &Choices) {
+    if load(root) != *choices {
+        let _ = store(root, choices);
+    }
+}
+
 /// Before the window exists.
 pub(super) fn install(choices: Choices, cx: &mut App) {
     choices.force_chrome(cx);
@@ -204,15 +211,6 @@ impl Animations {
             Self::Reduced => ReduceMotionPreference::Reduce,
         };
         gpui_base::set_reduce_motion_preference(preference, cx);
-    }
-}
-
-// Closing the window right after a choice must not cancel its write.
-impl Drop for Appearance {
-    fn drop(&mut self) {
-        if let Some(save) = self.save.take() {
-            save.detach();
-        }
     }
 }
 

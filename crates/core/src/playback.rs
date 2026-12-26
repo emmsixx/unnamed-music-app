@@ -2,7 +2,7 @@
 mod decode;
 mod events;
 mod plays;
-pub(crate) use plays::Plays;
+pub(crate) use plays::{Listen, Plays};
 
 use crate::{
     DurationHint, Transport,
@@ -216,7 +216,7 @@ impl Worker {
 
     pub fn restore_timeline(&mut self, saved: Timeline) {
         self.engine.begin(saved.position, false);
-        self.plays = Plays::resume(self.snapshot.track_revision, saved.counted);
+        self.plays = Plays::resume(self.snapshot.track_revision, saved.listen);
         if self.queue.current().is_some() {
             self.snapshot.duration_hint = saved.duration_hint;
             self.pending_seek = saved
@@ -235,16 +235,17 @@ impl Worker {
         // A checkpoint or sign-out may be the very first event after
         // the callback consumed the end marker. The worker hasn't
         // necessarily observed it or scheduled the output deadline yet.
-        let (position, seek_from) = if self.engine.finished() {
-            (0, None)
+        let (position, seek_from, listen) = if self.engine.finished() {
+            (0, None, Listen::default())
         } else {
-            (position, seek_from)
+            let listen = self.plays.listen(self.snapshot.track_revision);
+            (position, seek_from, listen)
         };
         let timeline = Timeline {
             position,
             seek_from,
             duration_hint: self.snapshot.duration_hint,
-            counted: !self.engine.finished() && self.plays.counted(self.snapshot.track_revision),
+            listen,
         };
         self.persist(timeline);
     }
@@ -293,9 +294,8 @@ impl Worker {
         if queue_replaced || self.snapshot.current != Some(self.queue.cursor) {
             self.reset_source();
             self.snapshot.duration_hint = None;
-        } else {
-            self.renew_quality();
         }
+        self.listening = false;
         if queue_replaced {
             self.sync_queue();
         }
@@ -349,32 +349,27 @@ impl Worker {
         let Some(track) = self.queue.current() else {
             return;
         };
-        if self.source_quality.is_some() {
+        let quality = self.snapshot.preferences.quality;
+        let format = quality.format_for(track);
+        // The same song again can use the source it already has, unless
+        // that was opened in another quality.
+        if std::mem::replace(&mut self.listening, true) || self.source_quality == Some(quality) {
             return;
         }
-        let quality = self.snapshot.preferences.quality;
+        self.source = PlaybackSource::Original;
         self.source_quality = Some(quality);
-        let format = quality.format_for(track);
+        self.forget_estimate();
         if let Format::Mp3UpTo(kbps) = format {
             self.journal
                 .record("navidrome.stream", "limited_to_kbps", kbps.into());
             self.source = PlaybackSource::Transcode(format);
-            self.forget_estimate();
         }
     }
 
     pub(super) fn reset_source(&mut self) {
         self.source = PlaybackSource::Original;
         self.source_quality = None;
-    }
-
-    /// The same song from the top. Its source is worth keeping only if it
-    /// was opened in the quality chosen now.
-    fn renew_quality(&mut self) {
-        if self.source_quality != Some(self.snapshot.preferences.quality) {
-            self.reset_source();
-            self.forget_estimate();
-        }
+        self.listening = false;
     }
 
     // A transcode never reports a length that could correct it.
@@ -568,7 +563,7 @@ impl Worker {
             self.ready = false;
             // Play starts the song over, which is another listen.
             self.plays = Plays::default();
-            self.renew_quality();
+            self.listening = false;
         } else {
             self.engine.set_playing(false);
         }

@@ -848,9 +848,14 @@ fn main() -> anyhow::Result<()> {
             gpui_component::init(cx);
             appearance::install(choices, cx);
             let session = client.clone();
-            cx.on_app_quit(move |_| {
-                let session = session.clone();
-                async move { session.checkpoint().await }
+            let home = root.clone();
+            cx.on_app_quit(move |cx| {
+                let (session, home) = (session.clone(), home.clone());
+                let choices = cx.global::<appearance::Choices>().clone();
+                async move {
+                    session.checkpoint().await;
+                    appearance::finish(&home, &choices);
+                }
             })
             .detach();
             cx.on_window_closed(|cx, _| {

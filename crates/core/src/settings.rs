@@ -1,6 +1,6 @@
 //! What the listener chose for this account, apart from the listening
 //! session. Colors, motion and the output device belong to each native app.
-use crate::{playback::Plays, worker::Worker};
+use crate::worker::Worker;
 use music_navidrome::Format;
 use music_storage::Store;
 use serde::{Deserialize, Serialize};
@@ -115,10 +115,7 @@ impl Worker {
 
     pub fn set_report_plays(&mut self, on: bool) {
         if self.change_preferences(|p| p.report_plays = on) {
-            // Only what is heard from here on can count, and a song that
-            // already has does not count again.
-            let track = self.snapshot.track_revision;
-            self.plays = Plays::resume(track, self.plays.counted(track));
+            self.plays.restart(self.snapshot.track_revision);
         }
     }
 
@@ -140,6 +137,7 @@ impl Worker {
     /// A download reached the disk. Go a little below the limit, so a full
     /// cache isn't scanned again for every cover.
     pub fn cover_saved(&mut self, bytes: u64) {
+        self.covers_saved += bytes;
         let Some(used) = &mut self.snapshot.cover_bytes else {
             return;
         };
@@ -169,6 +167,7 @@ impl Worker {
             .map(|id| cache.path(&id))
             .collect();
         self.cover_sweeps += 1;
+        self.covers_saved = 0;
         let current = self.cover_sweeps;
         let work = cache.sweep(limit, keep);
         self.start(
@@ -179,7 +178,9 @@ impl Worker {
                     this.forget_covers(&swept.removed);
                     // A later sweep has taken over the count.
                     if latest && swept.complete {
-                        this.snapshot.cover_bytes = Some(swept.bytes);
+                        // The scan may have missed a download. Counting one
+                        // twice only brings the next sweep forward.
+                        this.snapshot.cover_bytes = Some(swept.bytes + this.covers_saved);
                     }
                 } else if clearing {
                     this.journal.record("storage", "write_failed", 0);

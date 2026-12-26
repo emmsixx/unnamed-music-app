@@ -1,6 +1,7 @@
 //! Decides when a song counts as played. Half of it, or four minutes for a
 //! long one, must have been heard. Seeking over a part doesn't count it.
-use crate::worker::Worker;
+use crate::{DurationHint, worker::Worker};
+use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LONG_ENOUGH_MS: u32 = 240_000;
@@ -11,23 +12,46 @@ pub(crate) struct Plays {
     track: u64,
     generation: u64,
     clock: Option<u32>,
+    listen: Listen,
+}
+
+/// Saved with the timeline, so a restart continues the same listen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Listen {
     heard: u32,
     began_ms: u64,
     counted: bool,
 }
 
 impl Plays {
-    /// A song picked up where it was left, maybe after it had counted.
-    pub fn resume(track: u64, counted: bool) -> Self {
+    /// A song picked up where it was left.
+    pub fn resume(track: u64, listen: Listen) -> Self {
         Self {
             track,
-            counted,
+            listen,
             ..Self::default()
         }
     }
 
-    pub fn counted(&self, track: u64) -> bool {
-        self.counted && self.track == track
+    pub fn listen(&self, track: u64) -> Listen {
+        if self.track == track {
+            self.listen
+        } else {
+            Listen::default()
+        }
+    }
+
+    /// Only what is heard from here on can count, and a song that already
+    /// has does not count again.
+    pub fn restart(&mut self, track: u64) {
+        let counted = self.listen(track).counted;
+        *self = Self::resume(
+            track,
+            Listen {
+                counted,
+                ..Listen::default()
+            },
+        );
     }
 
     /// Follow the rendered clock. True once, when the song has counted.
@@ -47,17 +71,18 @@ impl Plays {
         let Some(now) = clock else {
             return false;
         };
-        if self.began_ms == 0 {
-            self.began_ms = SystemTime::now()
+        let listen = &mut self.listen;
+        if listen.began_ms == 0 {
+            listen.began_ms = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |time| time.as_millis() as u64);
         }
         let before = self.clock.replace(now).unwrap_or(now);
-        self.heard = self.heard.saturating_add(now.saturating_sub(before));
-        if self.counted || duration == 0 || self.heard < (duration / 2).min(LONG_ENOUGH_MS) {
+        listen.heard = listen.heard.saturating_add(now.saturating_sub(before));
+        if listen.counted || duration == 0 || listen.heard < (duration / 2).min(LONG_ENOUGH_MS) {
             return false;
         }
-        self.counted = true;
+        listen.counted = true;
         true
     }
 }
@@ -67,19 +92,33 @@ impl Worker {
         if !self.snapshot.preferences.report_plays || !self.snapshot.playing {
             return;
         }
+        // Half of a first guess at an MP3's length may be far too early.
+        let duration = match self.snapshot.duration_hint {
+            Some(DurationHint::EstimatedSeconds(_)) => self
+                .queue
+                .current()
+                .map_or(0, |track| track.duration.saturating_mul(1_000)),
+            _ => self.snapshot.duration_ms(),
+        };
         let counted = self.plays.observe(
             self.snapshot.track_revision,
             self.playback_epoch,
             self.engine.rendered_position_ms(),
-            self.snapshot.duration_ms(),
+            duration,
         );
         let (true, Some(track), Some(nav)) = (counted, self.queue.current(), &self.nav) else {
             return;
         };
-        let (nav, id, began) = (nav.clone(), track.id.clone(), self.plays.began_ms);
+        let (nav, id, began) = (nav.clone(), track.id.clone(), self.plays.listen.began_ms);
+        // On disk first, or a crash could count this listen again.
+        self.save_playback();
+        let saved = self.store.call(|_| Ok(()));
         // One attempt. The server may have counted it before a reply was lost.
         self.start(
-            async move { nav.report_play(&id, began).await },
+            async move {
+                let _ = saved.await;
+                nav.report_play(&id, began).await
+            },
             |this, result| match result {
                 Ok(()) => this.journal.record("navidrome.plays", "reported", 0),
                 Err(error) => this.journal.network("navidrome.plays", error),
@@ -109,6 +148,15 @@ mod tests {
         // Repeat One selects the same song again.
         assert!(!plays.observe(2, 4, Some(0), 100_000));
         assert!(plays.observe(2, 4, Some(50_000), 100_000));
+        // Half a song adds up across a restart, and only once.
+        plays.observe(3, 5, Some(0), 100_000);
+        plays.observe(3, 5, Some(30_000), 100_000);
+        let mut plays = Plays::resume(7, plays.listen(3));
+        assert!(!plays.observe(7, 1, Some(30_000), 100_000));
+        assert!(plays.observe(7, 1, Some(50_000), 100_000));
+        plays.restart(7);
+        assert!(!plays.observe(7, 1, Some(0), 100_000));
+        assert!(!plays.observe(7, 1, Some(90_000), 100_000));
     }
 
     #[test]

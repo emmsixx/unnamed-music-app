@@ -46,7 +46,7 @@ private struct DestructiveText: ViewModifier {
     @Environment(\.isEnabled) private var enabled
 
     func body(content: Content) -> some View {
-        content.foregroundStyle(enabled ? AnyShapeStyle(Color.music) : AnyShapeStyle(.tertiary))
+        content.foregroundStyle(enabled ? AnyShapeStyle(Color.music) : AnyShapeStyle(.secondary))
     }
 }
 
@@ -56,14 +56,21 @@ private extension View {
 
 /// Gives the title the whole row at accessibility sizes. Beside or above it
 /// an icon breaks long names and leaves later lines out of line.
-private struct RowLabelStyle: LabelStyle {
+private struct RowLabel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    let title: LocalizedStringKey
+    let systemImage: String
 
-    func makeBody(configuration: Configuration) -> some View {
+    init(_ title: LocalizedStringKey, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
         if typeSize.isAccessibilitySize {
-            configuration.title
+            Text(title)
         } else {
-            Label(configuration)
+            Label(title, systemImage: systemImage)
         }
     }
 }
@@ -298,17 +305,17 @@ struct SettingsView: View {
                 Picker(selection: $appearance) {
                     ForEach(AppAppearance.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 } label: {
-                    Label("Light or Dark", systemImage: "circle.lefthalf.filled")
+                    RowLabel("Light or Dark", systemImage: "circle.lefthalf.filled")
                 }
             }
             Section {
                 Picker(selection: model.setting(\.quality) { .quality(quality: $0) }) {
                     ForEach(model.qualities, id: \.quality) { Text($0.title).tag($0.quality) }
                 } label: {
-                    Label("Streaming Quality", systemImage: "waveform")
+                    RowLabel("Streaming Quality", systemImage: "waveform")
                 }
                 Toggle(isOn: model.setting(\.reportPlays) { .reportPlays(on: $0) }) {
-                    Label("Count Plays on Navidrome", systemImage: "chart.bar")
+                    RowLabel("Count Plays on Navidrome", systemImage: "chart.bar")
                 }
             } header: {
                 FormHeader("Playback")
@@ -323,7 +330,7 @@ struct SettingsView: View {
                     LabeledContent {
                         Text("Connected").foregroundStyle(Color.supportingText)
                     } label: {
-                        Label("Navidrome", systemImage: "music.note.house")
+                        RowLabel("Navidrome", systemImage: "music.note.house")
                     }
                 }
                 NavigationLink {
@@ -332,7 +339,7 @@ struct SettingsView: View {
                     LabeledContent {
                         Text(lidarrStatus).foregroundStyle(Color.supportingText)
                     } label: {
-                        Label("Lidarr", systemImage: "arrow.down.circle")
+                        RowLabel("Lidarr", systemImage: "arrow.down.circle")
                     }
                 }
             }
@@ -343,7 +350,7 @@ struct SettingsView: View {
                     LabeledContent {
                         Text(model.state.savedCovers).foregroundStyle(Color.supportingText)
                     } label: {
-                        Label("Saved Covers", systemImage: "photo.stack")
+                        RowLabel("Saved Covers", systemImage: "photo.stack")
                     }
                 }
             }
@@ -351,18 +358,17 @@ struct SettingsView: View {
                 NavigationLink {
                     DiagnosticsView()
                 } label: {
-                    Label("Diagnostics", systemImage: "doc.text.magnifyingglass")
+                    RowLabel("Diagnostics", systemImage: "doc.text.magnifyingglass")
                 }
                 LabeledContent {
                     Text(model.version).monospacedDigit().foregroundStyle(Color.supportingText)
                         .textSelection(.enabled)
                 } label: {
-                    Label("Version", systemImage: "info.circle")
+                    RowLabel("Version", systemImage: "info.circle")
                 }
             }
             Section { SignOutButton() }
         }
-        .labelStyle(RowLabelStyle())
         .navigationTitle("Settings")
         .onAppear { model.send(.measureCovers) }
     }

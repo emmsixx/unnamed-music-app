@@ -225,6 +225,8 @@ async fn one_listen_counts_once_across_a_restart_and_a_replay_counts_again() {
     let mut out = client.configure_output(out, 44_100).unwrap();
     let ended = wait(&client, |s| !s.playing).await;
     assert!(ended.error.is_none(), "{:?}", ended.error);
+    // The replay is a new listen, in what is chosen by then.
+    client.send(Command::Quality(Quality::Low));
     client.send(Command::Transport(Transport::Play));
     listen(&client, &mut out, 52_920).await;
     let until = Instant::now() + Duration::from_secs(5);
@@ -232,6 +234,8 @@ async fn one_listen_counts_once_across_a_restart_and_a_replay_counts_again() {
         assert!(Instant::now() < until, "{}", client.diagnostics());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    let sent = requests(&server, "stream").await;
+    assert_eq!(sent.last().unwrap(), "3-mp3128");
 }
 
 #[tokio::test]

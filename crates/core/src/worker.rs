@@ -72,6 +72,8 @@ pub(super) struct Worker {
     pub snapshot: Snapshot,
     pub covers: Covers,
     pub cover_sweeps: u64,
+    /// Bytes downloaded since the last sweep began.
+    pub covers_saved: u64,
     pub plays: Plays,
     pub recent: Recent,
     pub search_pages: SearchPages,
@@ -88,8 +90,10 @@ pub(super) struct Worker {
     output_watch: OutputWatch,
     buffering_notice: BufferingNotice,
     pub source: PlaybackSource,
-    /// The setting this listen began with, once it has been opened.
+    /// The setting the source was opened with.
     pub source_quality: Option<Quality>,
+    /// The current song has been opened since it was selected.
+    pub listening: bool,
     pub pending_seek: Option<PendingSeek>,
     pub pending_start: Option<PendingStart>,
     pub playlist_read: Option<JoinHandle<()>>,
@@ -150,6 +154,7 @@ impl Worker {
             },
             covers: Covers::default(),
             cover_sweeps: 0,
+            covers_saved: 0,
             plays: Plays::default(),
             recent: Recent::default(),
             search_pages: SearchPages::default(),
@@ -167,6 +172,7 @@ impl Worker {
             buffering_notice: BufferingNotice::default(),
             source: PlaybackSource::Original,
             source_quality: None,
+            listening: false,
             pending_seek: None,
             pending_start: None,
             playlist_read: None,
@@ -377,6 +383,7 @@ impl Worker {
                 }
                 Ok(Event::Checkpoint(ack)) => {
                     self.observe_playback();
+                    self.count_play();
                     self.save_playback();
                     let ack = self.after_credentials(ack);
                     self.store.checkpoint(&self.rt, ack);

@@ -293,6 +293,7 @@ impl Worker {
         shown
             .filter(|id| self.snapshot.selected_cover(id))
             .chain(self.covers.active.keys())
+            .chain(self.covers.pending.iter().map(|(id, _)| id))
             .cloned()
             .collect()
     }
