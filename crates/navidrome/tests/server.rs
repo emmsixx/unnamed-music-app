@@ -368,7 +368,7 @@ async fn an_odd_server_version_does_not_block_sign_in() {
 }
 
 #[tokio::test]
-async fn a_play_is_reported_once_even_if_the_reply_is_lost() {
+async fn a_failed_play_report_is_not_sent_again() {
     let server = MockServer::start().await;
     Mock::given(path("/rest/ping"))
         .respond_with(response(json!({"status":"ok"})))

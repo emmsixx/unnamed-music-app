@@ -388,7 +388,6 @@ impl Worker {
         if !self.snapshot.playing || !self.engine.finished() {
             return;
         }
-        self.count_play();
         if self.output_until.is_none() {
             self.advance(true);
         }

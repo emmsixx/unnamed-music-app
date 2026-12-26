@@ -89,7 +89,11 @@ impl Plays {
         }
         let before = std::mem::replace(&mut self.clock, now);
         listen.heard = listen.heard.saturating_add(now.saturating_sub(before));
-        if listen.counted || duration == 0 || listen.heard < (duration / 2).min(LONG_ENOUGH_MS) {
+        let enough = match duration {
+            0 => LONG_ENOUGH_MS,
+            known => (known / 2).min(LONG_ENOUGH_MS),
+        };
+        if listen.counted || listen.heard < enough {
             return false;
         }
         listen.counted = true;
@@ -180,12 +184,13 @@ mod tests {
     }
 
     #[test]
-    fn a_long_song_counts_after_four_minutes_and_an_unknown_one_never() {
+    fn a_long_or_unknown_song_counts_after_four_minutes() {
         let mut plays = Plays::default();
         plays.observe(1, 1, 0, Some(0), 3_600_000);
         assert!(!plays.observe(1, 1, 0, Some(239_000), 3_600_000));
         assert!(plays.observe(1, 1, 0, Some(240_000), 3_600_000));
         plays.observe(2, 2, 0, Some(0), 0);
-        assert!(!plays.observe(2, 2, 0, Some(900_000), 0));
+        assert!(!plays.observe(2, 2, 0, Some(239_000), 0));
+        assert!(plays.observe(2, 2, 0, Some(240_000), 0));
     }
 }

@@ -850,11 +850,12 @@ fn main() -> anyhow::Result<()> {
             let session = client.clone();
             let home = root.clone();
             cx.on_app_quit(move |cx| {
-                // GPUI soon stops waiting for quit handlers, and a busy
-                // database could use up all of that time.
-                appearance::finish(&home, cx.global::<appearance::Choices>());
+                // GPUI soon stops waiting for quit handlers. Start the save,
+                // then write the small file here, where nothing cuts it off.
                 let session = session.clone();
-                async move { session.checkpoint().await }
+                let saved = cx.background_spawn(async move { session.checkpoint().await });
+                appearance::finish(&home, cx.global::<appearance::Choices>());
+                saved
             })
             .detach();
             cx.on_window_closed(|cx, _| {

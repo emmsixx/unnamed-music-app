@@ -180,6 +180,7 @@ impl Worker {
         // Timing and read-ahead jobs can outlive the decoder. Retire
         // their generation before publishing a position for retry.
         self.observe_playback();
+        self.count_play();
         self.retire_reader();
         if let Some(seek) = self.pending_seek.take() {
             self.journal

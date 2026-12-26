@@ -261,13 +261,14 @@ impl Storage {
     }
 
     /// Whether the playback saved just before this is on disk. True without
-    /// a store, as no later start could read an older one.
+    /// a store, as a later start then finds nothing of this listen.
     pub fn saved(&mut self) -> impl Future<Output = bool> + Send + use<> {
         let (tx, rx) = oneshot::channel();
-        if self.access.is_some() {
+        let stored = self.access.is_some();
+        if stored {
             self.send(Job::Saved(tx));
         }
-        async move { rx.await.unwrap_or(true) }
+        async move { !stored || rx.await.unwrap_or(false) }
     }
 
     fn run(&mut self, work: impl FnOnce(&mut Store) + Send + 'static) {

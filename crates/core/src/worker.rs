@@ -354,6 +354,7 @@ impl Worker {
                 Ok(Event::Artwork(cover)) => self.queue_cover(cover),
                 Ok(Event::ConfigureOutput(mut output, rate, reply)) => {
                     self.observe_playback();
+                    self.count_play();
                     self.settle_finished_song();
                     let change = self.engine.configure_output(&mut output, rate);
                     if change != OutputChange::Unchanged {
