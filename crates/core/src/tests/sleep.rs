@@ -111,7 +111,19 @@ async fn an_album_ends_at_another_album_the_queue_or_a_repeat() {
 
 #[tokio::test]
 async fn controls_still_work_while_the_last_buffer_plays() {
-    for action in [Transport::Play, Transport::Pause, Transport::Next] {
+    let press = Command::Transport;
+    // The command, whether it plays on and whether the timer stays.
+    for (command, playing, stays) in [
+        (press(Transport::Play), true, false),
+        (press(Transport::Pause), false, false),
+        // A skip is for the listener. The timer is for the next song.
+        (press(Transport::Next), true, true),
+        (
+            Command::Device(DeviceEvent::HeadphonesDisconnected),
+            false,
+            false,
+        ),
+    ] {
         let (_root, _server, client, mut out) = play_mix(0).await;
         client.send(Command::Device(DeviceEvent::OutputLatency(2_000)));
         client.send(Command::Sleep(Some(Sleep::EndOfSong)));
@@ -120,11 +132,9 @@ async fn controls_still_work_while_the_last_buffer_plays() {
         tokio::time::sleep(Duration::from_millis(150)).await;
         let tail = client.snapshot();
         assert!(tail.playing && tail.track_revision == before);
-        client.send(Command::Transport(action));
+        client.send(command);
         let next = wait(&client, |s| s.current == Some(1)).await;
         assert_eq!(client.position_ms(), 0);
-        assert_eq!(next.playing, !matches!(action, Transport::Pause));
-        // A skip is for the listener. The timer stays for the next song.
-        assert_eq!(next.sleep.is_some(), matches!(action, Transport::Next));
+        assert_eq!((next.playing, next.sleep.is_some()), (playing, stays));
     }
 }

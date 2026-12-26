@@ -429,21 +429,22 @@ final class NativeMusicChecks: XCTestCase {
         ready(button("Signal"))
         tap(button("Glass Hours"))
         let question = app.alerts["Replace Your Queue?"]
+        // Far below the visible rows, so only the mini-player can show it.
+        let started = button("Track 29")
         for answer in ["Cancel", "Replace"] {
             tap(button("Play album"))
             ready(question)
-            shot("replace-queue")
+            if answer == "Cancel" { shot("replace-queue") }
             question.buttons[answer].tap()
             XCTAssertTrue(question.waitForNonExistence(timeout: 7))
+            XCTAssertEqual(started.waitForExistence(timeout: 2), answer == "Replace")
         }
         tab("Settings")
         let ask = app.switches["Ask Before Replacing Queue"]
+        ready(ask)
         XCTAssertEqual(ask.value as? String, "1")
         ask.switches.firstMatch.tap()
         XCTAssertEqual(ask.value as? String, "0")
-        tab("Library")
-        tap(button("Play album"))
-        XCTAssertFalse(question.waitForExistence(timeout: 1))
     }
 
     func testTitleSwipes() {

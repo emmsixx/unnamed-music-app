@@ -360,6 +360,7 @@ impl Worker {
                     // stop what the listener starts now.
                     if self.sleep_in().is_zero() {
                         self.sleep_now();
+                        self.publish();
                     }
                     self.handle(command);
                 }
@@ -432,6 +433,11 @@ impl Worker {
                 // A brief stall can start and finish between worker checks.
                 self.snapshot.timeline_revision += 1;
             }
+            // Before a finished song can start the next one.
+            if self.sleep_in().is_zero() {
+                self.sleep_now();
+                self.publish();
+            }
             if self.snapshot.playing
                 && self.engine.finished()
                 && self.output_until.is_none_or(|until| now >= until)
@@ -445,10 +451,6 @@ impl Worker {
                 || self.buffering_notice.due(now)
                 || self.covers.publish_in().is_zero()
             {
-                self.publish();
-            }
-            if self.sleep_in().is_zero() {
-                self.sleep_now();
                 self.publish();
             }
             self.load_covers();
@@ -517,7 +519,7 @@ impl Worker {
                     | DeviceEvent::HeadphonesDisconnected => {
                         self.output_watch = OutputWatch::default();
                         self.snapshot.output_stops += 1;
-                        self.pause();
+                        self.halt();
                         if matches!(event, DeviceEvent::OutputError) {
                             self.report(Notice::Output, OUTPUT_ERROR);
                         }

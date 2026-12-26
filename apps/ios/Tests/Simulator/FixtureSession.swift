@@ -261,7 +261,7 @@ final class MusicSession: NSObject {
         case .askReplace(let on): view.askReplace = on
         case .replaceQueue(_, let replace):
             view.replacing = nil
-            if replace { select(3) }
+            if replace { select(28) }
         case .sleepAfter(let minutes):
             view.sleep = .at(ms: UInt64(Date.now.timeIntervalSince1970 * 1000) + UInt64(minutes) * 60_000)
         case .sleepAfterSong: view.sleep = .endOfSong

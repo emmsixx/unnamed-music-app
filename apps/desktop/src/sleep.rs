@@ -124,9 +124,10 @@ fn popup(
     ]
     .map(|(label, end)| {
         let client = client.clone();
+        let on = sleep == Some(end);
         choice(label.into(), label.into())
-            .toggled(sleep == Some(end))
-            .on_click(move |_, _, _| client.send(Command::Sleep(Some(end))))
+            .toggled(on)
+            .on_click(move |_, _, _| client.send(Command::Sleep((!on).then_some(end))))
     });
     let off = client.clone();
     col()
@@ -151,18 +152,19 @@ fn popup(
                                 .child(status(sleep)),
                         ),
                 )
-                .when(sleep.is_some(), |header| {
-                    header.child(
-                        Button::new("sleep-off", Emphasis::Plain, "Turn off")
-                            .scale(Scale::Xs)
-                            .colors(Colors {
-                                content: s.primary,
-                                container: s.surface_container_high.opacity(0.),
-                                ..tonal
-                            })
-                            .on_click(move |_, _, _| off.send(Command::Sleep(None))),
-                    )
-                }),
+                // It stays in place while off, as losing the focused control
+                // would send the next Escape to the page behind.
+                .child(
+                    Button::new("sleep-off", Emphasis::Plain, "Turn off")
+                        .scale(Scale::Xs)
+                        .colors(Colors {
+                            content: s.primary,
+                            container: s.surface_container_high.opacity(0.),
+                            ..tonal
+                        })
+                        .disabled(sleep.is_none())
+                        .on_click(move |_, _, _| off.send(Command::Sleep(None))),
+                ),
         )
         .child(row().gap_2().children(times))
         .child(row().gap_2().children(ends))

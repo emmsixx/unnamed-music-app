@@ -110,7 +110,7 @@ private struct MusicTabs: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var playerTransition
     @State private var artwork = PlayerArtwork()
-    @State private var replacing: UInt64?
+    @State private var asking = false
 
     var body: some View {
         @Bindable var model = model
@@ -136,19 +136,20 @@ private struct MusicTabs: View {
                 await artwork.load(model.state.nowPlaying?.cover)
             }
             .safeAreaInset(edge: .top, spacing: 0) { ErrorNotice() }
-            .onChange(of: model.state.replacing) { _, question in replacing = question }
-            .alert(
-                "Replace Your Queue?",
-                isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
-                presenting: replacing
-            ) { question in
-                Button("Replace") { model.send(.replaceQueue(question: question, replace: true)) }
-                Button("Cancel", role: .cancel) {
-                    model.send(.replaceQueue(question: question, replace: false))
-                }
-            } message: { _ in
+            .onChange(of: model.state.replacing) { _, question in asking = question != nil }
+            .alert("Replace Your Queue?", isPresented: $asking) {
+                Button("Replace") { answerReplace(true) }
+                Button("Cancel", role: .cancel) { answerReplace(false) }
+            } message: {
                 Text("The songs you added to it will be removed.")
             }
+    }
+
+    // A second tap can replace the question while the alert opens, and an
+    // open alert keeps its buttons. Answer whichever is current.
+    private func answerReplace(_ replace: Bool) {
+        guard let question = model.state.replacing else { return }
+        model.send(.replaceQueue(question: question, replace: replace))
     }
 
     @ViewBuilder private var playerTabs: some View {

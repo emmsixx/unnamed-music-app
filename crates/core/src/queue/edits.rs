@@ -18,8 +18,9 @@ pub(crate) struct Edits {
     shuffled: Option<Vec<usize>>,
     playlist_id: Option<String>,
     playlist_rows: Option<Rows>,
+    /// Missing in older sessions.
     #[serde(default)]
-    edited: bool,
+    edited: Option<bool>,
 }
 
 // The usual case after appending to a playlist queue is the entire
@@ -60,7 +61,7 @@ impl Base {
                     Rows::Indices(rows.clone())
                 }
             }),
-            edited: queue.edited,
+            edited: Some(queue.edited),
         })
     }
 
@@ -68,6 +69,7 @@ impl Base {
         if edits.appended.len() > MAX_APPEND {
             return None;
         }
+        let edited = edits.edited.unwrap_or(!edits.appended.is_empty());
         let tracks = if edits.appended.is_empty() {
             self.tracks.clone()
         } else {
@@ -89,7 +91,7 @@ impl Base {
             tracks,
             playlist_id: edits.playlist_id,
             playlist_rows,
-            edited: edits.edited,
+            edited,
         };
         queue.valid().then_some(queue)
     }
@@ -109,6 +111,10 @@ mod tests {
         let changes = || base.edits(&queue).unwrap();
         assert!(matches!(changes().playlist_rows, Some(Rows::Prefix(3))));
         assert!(base.apply(changes(), 4, Repeat::Off).is_none());
+        // Sessions from before the flag still protect what was added.
+        let mut old = changes();
+        old.edited = None;
+        assert!(base.apply(old, 0, Repeat::Off).unwrap().edited);
         let mut invalid = changes();
         invalid.playlist_rows = Some(Rows::Prefix(usize::MAX));
         assert!(base.apply(invalid, 0, Repeat::Off).is_none());

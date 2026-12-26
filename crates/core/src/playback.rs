@@ -497,11 +497,16 @@ impl Worker {
         self.snapshot.current = Some(self.queue.cursor);
         self.snapshot.playing = playing;
         self.ready = playing;
+        if let Some(art) = &track.cover_art {
+            self.artwork(art.clone());
+        }
         // A paused seek needs no reader. Opening it now can leave a blocked
         // decoder behind the previous song's full ring until the next Play.
         if !playing {
-            self.journal
-                .record("audio.seek", "paused_at_ms", position.into());
+            if self.pending_seek.is_some() {
+                self.journal
+                    .record("audio.seek", "paused_at_ms", position.into());
+            }
             self.save_playback();
             return;
         }
@@ -549,9 +554,6 @@ impl Worker {
                 this.playback_failed(failure);
             },
         ));
-        if let Some(art) = &track.cover_art {
-            self.artwork(art.clone());
-        }
         self.save_playback();
     }
 
@@ -602,7 +604,8 @@ impl Worker {
         } else if automatic {
             // Render hands a buffer to the OS before it is heard. Stop the
             // device only at the end of the queue, or where the sleep timer
-            // wants it, and after that buffer has played. A new selection or seek supersedes this deadline.
+            // wants it, and after that buffer has played. A new selection or
+            // seek supersedes this deadline.
             if self.output_until.is_none() {
                 self.output_until =
                     Some(Instant::now() + self.engine.output_tail() + self.route_delay);
@@ -637,23 +640,26 @@ impl Worker {
         self.save_playback();
     }
 
+    /// Stop for the listener or the device. A song that was about to end in
+    /// sleep must not start over.
+    pub fn halt(&mut self) {
+        if self.about_to_sleep() {
+            self.sleep_after_song();
+        } else {
+            self.pause();
+        }
+    }
+
     pub fn transport(&mut self, action: Transport) {
-        // The song has ended and only its last buffer is still playing.
-        if self.snapshot.playing && self.output_until.is_some() && self.sleeps_after_song() {
-            match action {
-                Transport::Pause | Transport::Toggle => return self.sleep_after_song(),
-                Transport::Play => {
-                    self.snapshot.sleep = None;
-                    if self.queue.advance(true) {
-                        return self.play_selection(false);
-                    }
-                }
-                _ => {}
+        if matches!(action, Transport::Play) && self.about_to_sleep() {
+            self.snapshot.sleep = None;
+            if self.queue.advance(true) {
+                return self.play_selection(false);
             }
         }
         match action {
-            Transport::Pause => self.pause(),
-            Transport::Toggle if self.snapshot.playing => self.pause(),
+            Transport::Pause => self.halt(),
+            Transport::Toggle if self.snapshot.playing => self.halt(),
             Transport::Play if self.output_until.is_some() => self.play_selection(false),
             Transport::Play | Transport::Toggle => {
                 if let Some(seek) = &mut self.pending_seek
