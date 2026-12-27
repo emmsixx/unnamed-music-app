@@ -26,17 +26,21 @@ impl Leveling {
             (Self::Song, Some(db), _) | (_, Some(db), None) => (db, false),
             (_, _, Some(db)) => (db, true),
         };
-        let scale = 10_f32.powf(f32::from(db) / 2000.);
+        // Limit the adjustment after choosing the tag. A large song gain
+        // must not accidentally select a quieter album gain.
+        let scale = 10_f32.powf(f32::from(db.clamp(-6000, 2400)) / 2000.);
         if scale <= 1. {
             return scale;
         }
-        let Some(mut peak) = tags.track_peak else {
-            return 1.;
-        };
         // Use the loudest song's ceiling throughout an album, even on its
         // quieter songs. A contradictory album peak can't override the song.
-        if album {
-            peak = peak.max(tags.album_peak.unwrap_or_default());
+        let peak = match (tags.track_peak, album, tags.album_peak) {
+            (Some(song), false, _) => song,
+            (Some(song), true, Some(loudest)) => song.max(loudest),
+            _ => return 1.,
+        };
+        if peak >= ReplayGain::FULL_SCALE {
+            return 1.;
         }
         // Leave room for the half unit lost when rounding a peak to millionths.
         scale.min(ReplayGain::FULL_SCALE as f32 / (peak as f32 + 0.5))
@@ -283,8 +287,14 @@ mod tests {
             (json!({"trackGain": -6.02}), 0.5, 0.5),
             (json!({"albumGain": -6.02, "trackGain": 0}), 1., 0.5),
             (json!({"albumGain": 12, "albumPeak": 0.5}), 1., 1.),
+            (json!({"albumGain": 12, "trackPeak": 0.5}), 1., 1.),
             (json!({"trackGain": 12, "trackPeak": 0}), 1., 1.),
-            (json!({"trackGain": 12, "trackPeak": -0.1}), 1., 1.),
+            (json!({"trackGain": 0.01, "trackPeak": 1.15}), 1., 1.),
+            (
+                json!({"trackGain": 25, "albumGain": -6.02, "trackPeak": 0.04}),
+                15.849,
+                0.5,
+            ),
             (
                 json!({"albumGain": 12, "albumPeak": 0.4, "trackPeak": 0.8}),
                 1.25,

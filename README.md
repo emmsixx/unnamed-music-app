@@ -67,7 +67,7 @@ Search the library by album, artist or song. When you find both **Albums** and *
 | Keep the computer awake | Off by default. Stops the system going to sleep while music plays. The screen can still turn off. Settings says so if the system refuses. | Desktop |
 | Saved covers | Shows the space used, clears it and sets the limit | Both |
 
-Volume leveling changes the current song without restarting it. It uses the ReplayGain tags Navidrome sends. If a song has only one gain, both modes use it. The player only turns a song up when its peak shows room to do so. Songs without tags play at their original level. To get tags for an older saved queue, play the album or playlist again.
+Volume leveling changes the current song without restarting it. It uses the ReplayGain tags Navidrome sends. If a song has only one gain, both modes use it. The player only turns a song up if its peak is below full scale. For an album boost, both the song and album peaks must be present and below full scale. Songs without tags play at their original level. To get tags for an older saved queue, play the album or playlist again.
 
 Streaming quality, volume leveling, the question about the queue, counting plays and the space for covers belong to your account on that device. The rest belongs to the device.
 

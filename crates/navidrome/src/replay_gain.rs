@@ -21,9 +21,13 @@ impl ReplayGain {
 #[serde(untagged, rename_all_fields = "camelCase")]
 enum Tags {
     Values {
+        #[serde(skip_serializing_if = "Option::is_none")]
         track_gain: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         album_gain: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         track_peak: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         album_peak: Option<f64>,
     },
     #[serde(skip_serializing)]
@@ -41,11 +45,11 @@ pub(super) fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Option<ReplayGain>
     else {
         return Ok(None);
     };
-    // Discard extreme tag values before converting dB to an amplitude.
     let gain = |db: f64| {
-        (-60.0..=24.0)
-            .contains(&db)
-            .then(|| (db * 100.).round() as i16)
+        let units = (db * 100.).round();
+        (f64::from(i16::MIN)..=f64::from(i16::MAX))
+            .contains(&units)
+            .then_some(units as i16)
     };
     let peak = |value: f64| {
         let units = (value * f64::from(ReplayGain::FULL_SCALE)).round();
