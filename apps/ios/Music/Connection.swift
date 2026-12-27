@@ -314,13 +314,16 @@ struct SettingsView: View {
                 } label: {
                     RowLabel("Streaming Quality", systemImage: "waveform")
                 }
+                Toggle(isOn: model.setting(\.askReplace) { .askReplace(on: $0) }) {
+                    RowLabel("Ask Before Replacing Queue", systemImage: "list.bullet")
+                }
                 Toggle(isOn: model.setting(\.reportPlays) { .reportPlays(on: $0) }) {
                     RowLabel("Count Plays on Navidrome", systemImage: "chart.bar")
                 }
             } header: {
                 FormHeader("Playback")
             } footer: {
-                Text("Navidrome converts larger files to MP3, from the next song. Plays count after half a song or four minutes. Navidrome passes them on to services you linked there, such as Last.fm.")
+                Text("Navidrome converts larger files to MP3, from the next song. You are only asked about a queue you added songs to. Plays count after half a song or four minutes. Navidrome passes them on to services you linked there, such as Last.fm.")
                     .foregroundStyle(Color.supportingText)
             }
             Section(form: "Servers") {

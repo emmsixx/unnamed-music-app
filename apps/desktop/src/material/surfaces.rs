@@ -9,7 +9,7 @@ use super::{
 use gpui::{prelude::*, *};
 use gpui_component::{
     WindowExt,
-    dialog::DialogEntrance,
+    dialog::{DialogEntrance, DialogId},
     input::{Input, InputState},
     tooltip::Tooltip,
 };
@@ -343,9 +343,20 @@ pub fn confirm(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let accept = Rc::new(accept);
+    ask(text, accept, |_, _| (), window, cx);
+}
+
+/// Like `confirm`, for a question that also needs to hear a no.
+pub fn ask(
+    text: Confirm,
+    accept: impl Fn(&mut Window, &mut App) + 'static,
+    decline: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> DialogId {
+    let (accept, decline) = (Rc::new(accept), Rc::new(decline));
     window.open_alert_dialog(cx, move |dialog, _, cx| {
-        let accept = accept.clone();
+        let (accept, decline) = (accept.clone(), decline.clone());
         let s = cx.scheme();
         // The host only names itself from a title in its own type style.
         let body = col()
@@ -389,12 +400,16 @@ pub fn confirm(
                 accept(window, cx);
                 true
             })
+            .on_cancel(move |_, window, cx| {
+                decline(window, cx);
+                true
+            })
             .bg(s.surface_container_high)
             .text_color(s.on_surface)
             .border_0()
             .rounded(px(28.))
             .p_6()
-    });
+    })
 }
 
 /// Which way the reader moves through the app.

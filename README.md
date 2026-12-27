@@ -38,6 +38,9 @@ Open [Build Windows desktop](https://github.com/emmsixx/unnamed-music-app/action
 4. Click the speed button in the player to open the slider, the − and + buttons and presets for 0.75×, 1×, 1.25× and 1.5×. On iPhone the presets are **HT** for 0.75×, **1×** and **DT** for 1.50×. The slider runs from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. The seek bar stays in the track's original time.
 5. Drag the seek bar and release to jump. On iPhone you can also tap the bar. While paused, only the last position you choose loads when you press **Play**. If the jump fails before audio starts, the player pauses at the last point you heard.
 6. On desktop, the volume slider below speed changes only this app's volume. Click the speaker to mute or restore the last nonzero level. The app remembers the setting for each account. Use the device's own volume controls on iPhone.
+7. Click the moon in the player to pause after 15, 30, 45 or 60 minutes, or at the end of the song or the album. On iPhone the moon is in **Now Playing**. After a song or an album, the next song waits for **Play**. The timer ends when you quit or sign out.
+
+Once you add songs to the queue, playing something else asks before it replaces them. **Settings** can turn the question off.
 
 If a saved connection fails when the app opens, choose **Retry saved sign-in** once Navidrome is reachable. For Lidarr, choose **Retry Lidarr** in Discover or Requests. You can keep listening while Lidarr is unavailable. **Settings** lets you retry or remove that connection separately. If the system credential store takes longer than five seconds to respond at startup, you can sign in again. You can pause or sign out while a credential save is pending. A late response cannot reopen a signed-out account.
 
@@ -58,11 +61,12 @@ Search the library by album, artist or song. When you find both **Albums** and *
 | Animations | **Full** keeps them on even if the system turns them off. **Reduced** keeps only the fades. | Desktop |
 | Output device | Plays through a chosen device, or the system default while it isn't connected | Desktop |
 | Streaming quality | **Original**, or a limit of 320, 192 or 128 kbps from the next song. Navidrome converts larger files to MP3. | Both |
+| Ask before replacing the queue | Asks when you play something else after adding songs. On by default. | Both |
 | Count plays on Navidrome | Off by default. Counts a play after half a song or four minutes. Navidrome may pass it on to services you linked there. | Both |
 | Keep the computer awake | Off by default. Stops the system going to sleep while music plays. The screen can still turn off. Settings says so if the system refuses. | Desktop |
 | Saved covers | Shows the space used, clears it and sets the limit | Both |
 
-Streaming quality, counting plays and the space for covers belong to your account on that device. The rest belongs to the device.
+Streaming quality, the question about the queue, counting plays and the space for covers belong to your account on that device. The rest belongs to the device.
 
 ### Desktop controls
 

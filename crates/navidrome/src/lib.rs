@@ -239,7 +239,7 @@ impl Navidrome {
         if album.id.is_some_and(|value| value != id) {
             return Err(Error::Response);
         }
-        let tracks = Rows::or_empty(album.song);
+        let mut tracks = Rows::or_empty(album.song);
         if tracks.iter().any(|track| {
             track.id.is_empty()
                 || track
@@ -248,6 +248,13 @@ impl Navidrome {
                     .is_some_and(|parent| !parent.is_empty() && parent != id)
         }) {
             return Err(Error::Response);
+        }
+        // The parent is known, even where a song leaves it out.
+        for track in tracks
+            .iter_mut()
+            .filter(|t| t.album_id.as_deref() != Some(id))
+        {
+            std::sync::Arc::make_mut(track).album_id = Some(id.to_owned());
         }
         Ok(AlbumContents {
             cover_art: album.cover_art.filter(|id| !id.is_empty()),

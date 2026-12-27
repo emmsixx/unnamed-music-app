@@ -20,8 +20,8 @@ pub use choices::{radio_rows, switch};
 pub use color::{Accent, Palette, Scheme, Tones, follow_appearance, layer, mix, set_accent};
 pub use glide::glide;
 pub use motion::{
-    DEFAULT, FADE, Moment, Reveal, SLOW, default_spatial, fade, fading, lerp, reveal, slow_effects,
-    stand,
+    DEFAULT, FADE, Moment, Reveal, SLOW, channel, default_spatial, fade, fading, lerp, reveal,
+    slow_effects, stand,
 };
 pub use rail::{COLLAPSED, EXPANDED, RailItem};
 pub use shapes::{Shape, loading};

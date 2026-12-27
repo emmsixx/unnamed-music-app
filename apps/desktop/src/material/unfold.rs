@@ -15,9 +15,8 @@ pub struct Origin {
 }
 
 /// How far open the popup is, and how opaque. It leaves faster than it came.
-pub fn unfolding(id: &'static str, open: bool, window: &mut Window, cx: &mut App) -> (f32, f32) {
-    let id = ElementId::from(id);
-    let key = |name| channel(&id, name);
+pub fn unfolding(id: &ElementId, open: bool, window: &mut Window, cx: &mut App) -> (f32, f32) {
+    let key = |name| channel(id, name);
     let (rise, over) = if open {
         let curve = gpui_base::motion::Transition::new(std::time::Duration::from_millis(480));
         (curve.ease(|t| DEFAULT.at(t * 0.48)), FADE)

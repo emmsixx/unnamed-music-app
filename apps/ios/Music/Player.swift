@@ -282,6 +282,7 @@ struct PlayerSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close Player", systemImage: "chevron.down") { dismiss() }
                 }
+                ToolbarItem(placement: .primaryAction) { SleepMenu() }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { ErrorNotice() }
@@ -395,6 +396,49 @@ struct PlayerSheet: View {
         }
         .font(.subheadline.weight(.semibold))
         .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
+    }
+}
+
+/// A clock time stays right however long the menu or the player is open.
+private struct SleepMenu: View {
+    @Environment(MusicModel.self) private var model
+
+    private var status: String? {
+        switch model.state.sleep {
+        case nil: nil
+        case .at(let ms):
+            "Pauses at \(Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .omitted, time: .shortened))"
+        case .endOfSong: "Pauses after this song"
+        case .endOfAlbum: "Pauses after this album"
+        }
+    }
+
+    private func ending(_ timer: SleepTimer, _ start: Action) -> Binding<Bool> {
+        Binding(get: { model.state.sleep == timer }, set: { model.send($0 ? start : .sleepOff) })
+    }
+
+    var body: some View {
+        Menu {
+            if let status {
+                Section(status) {
+                    Button("Turn Off", systemImage: "moon.zzz") { model.send(.sleepOff) }
+                }
+            }
+            Section {
+                ForEach(model.sleepMinutes, id: \.self) { minutes in
+                    Button("\(minutes) Minutes") { model.send(.sleepAfter(minutes: minutes)) }
+                }
+            }
+            Section {
+                Toggle("End of Song", isOn: ending(.endOfSong, .sleepAfterSong))
+                Toggle("End of Album", isOn: ending(.endOfAlbum, .sleepAfterAlbum))
+            }
+        } label: {
+            Label("Sleep Timer", systemImage: status == nil ? "moon" : "moon.fill")
+        }
+        .menuOrder(.fixed)
+        .tint(status == nil ? Color.primary : .music)
+        .accessibilityValue(status ?? "Off")
     }
 }
 

@@ -11,6 +11,7 @@ final class MusicModel {
     let version: String
     let qualities: [QualityOption]
     let coverLimits: [UInt32]
+    let sleepMinutes: [UInt16]
     private let applyOutput: (AppSnapshot) -> Void
     private(set) var state: AppSnapshot
     var tab = MusicTab.library
@@ -28,6 +29,7 @@ final class MusicModel {
         version = session.version()
         qualities = session.qualities()
         coverLimits = session.coverLimits()
+        sleepMinutes = session.sleepMinutes()
         state = session.snapshot(after: nil)!
     }
 

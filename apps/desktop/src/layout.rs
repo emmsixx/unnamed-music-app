@@ -118,7 +118,7 @@ impl PlayerLayout {
     pub fn new(width: f32) -> Self {
         let narrow = width < 1000.;
         let bar = width - 2. * EDGE;
-        let side = (bar * 0.23).clamp(196., 300.);
+        let side = (bar * 0.23).clamp(220., 300.);
         let (padding, gap) = if narrow { (16., 16.) } else { (24., 24.) };
         let center = (bar - 2. * (padding + side + gap)).min(680.);
         Self {

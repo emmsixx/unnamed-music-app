@@ -402,6 +402,56 @@ final class NativeMusicChecks: XCTestCase {
         ready(app.navigationBars["Queue"])
         shot("queue")
     }
+    func testSleepTimer() {
+        launch()
+        tap(button("Signal"))
+        let timer = button("Sleep Timer")
+        func says(_ value: String, line: UInt = #line) {
+            let match = NSPredicate(format: "value BEGINSWITH %@", value)
+            let wait = XCTNSPredicateExpectation(predicate: match, object: timer)
+            XCTAssertEqual(XCTWaiter.wait(for: [wait], timeout: 7), .completed, line: line)
+        }
+        ready(timer)
+        says("Off")
+        tap(timer)
+        ready(app.buttons["15 Minutes"])
+        shot("sleep-off")
+        tap(app.buttons["15 Minutes"])
+        says("Pauses at")
+        tap(timer)
+        ready(app.buttons["Turn Off"])
+        shot("sleep-on")
+        tap(app.buttons["End of Album"])
+        says("Pauses after this album")
+        tap(timer)
+        tap(app.buttons["Turn Off"])
+        says("Off")
+        shot("sleep-player")
+    }
+
+    func testReplacingAnEditedQueue() {
+        launch("-EditedQueue")
+        ready(button("Signal"))
+        tap(button("Glass Hours"))
+        let question = app.alerts["Replace Your Queue?"]
+        // Far below the visible rows, so only the mini-player can show it.
+        let started = button("Track 29")
+        for answer in ["Cancel", "Replace"] {
+            tap(button("Play album"))
+            ready(question)
+            if answer == "Cancel" { shot("replace-queue") }
+            question.buttons[answer].tap()
+            XCTAssertTrue(question.waitForNonExistence(timeout: 7))
+            XCTAssertEqual(started.waitForExistence(timeout: 2), answer == "Replace")
+        }
+        tab("Settings")
+        let ask = app.switches["Ask Before Replacing Queue"]
+        ready(ask)
+        XCTAssertEqual(ask.value as? String, "1")
+        ask.switches.firstMatch.tap()
+        XCTAssertEqual(ask.value as? String, "0")
+    }
+
     func testTitleSwipes() {
         launch()
         let title = button("Signal")

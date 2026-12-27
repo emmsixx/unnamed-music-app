@@ -773,7 +773,7 @@
       {
         "name": "speed-popup",
         "value": "0 4px 16px rgb(0 0 0 / 0.24)",
-        "purpose": "Lift the speed popup off the rows and covers it opens over."
+        "purpose": "Lift the player's popups off the rows and covers they open over."
       }
     ],
     "motion": [
@@ -785,7 +785,7 @@
       {
         "name": "spring-default-spatial",
         "value": "damping 0.8, stiffness 380",
-        "purpose": "Pages, rows and tiles, the speed popup, the rail's width, the snackbar and the words in the player. The seek wave settling flat on pause."
+        "purpose": "Pages, rows and tiles, the player's popups, the rail's width, the snackbar and the words in the player. The seek wave settling flat on pause."
       },
       {
         "name": "spring-slow-spatial",
@@ -850,7 +850,7 @@
       {
         "name": "speed-popup",
         "value": "spring-default-spatial in, 220ms out",
-        "purpose": "The speed popup grows out of its button and shrinks back into it."
+        "purpose": "The speed and sleep timer popups grow out of their buttons and shrink back into them."
       },
       {
         "name": "snackbar",
@@ -1036,7 +1036,7 @@
     "rules": [
       {
         "name": "The Two Schemes Rule.",
-        "body": "At most two schemes share the window, the theme's and the playing cover's. The cover's colors stay inside the player and the speed popup it opens.",
+        "body": "At most two schemes share the window, the theme's and the playing cover's. The cover's colors stay inside the player and the popups it opens.",
         "section": "colors"
       },
       {

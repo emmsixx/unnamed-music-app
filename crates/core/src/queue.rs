@@ -28,6 +28,9 @@ pub(crate) struct Queue {
     // match a later server edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     playlist_rows: Option<Vec<usize>>,
+    /// Songs were added by hand, which no album or playlist can bring back.
+    #[serde(default)]
+    pub edited: bool,
 }
 
 impl Queue {
@@ -117,6 +120,13 @@ impl Queue {
         changed
     }
 
+    pub fn changes_with(&self, tracks: &[Track], playlist: Option<&str>) -> bool {
+        self.shuffled
+            || self.playlist_id.as_deref() != playlist
+            || self.playlist_rows.is_some()
+            || self.tracks.as_ref() != tracks
+    }
+
     /// Returns whether the list changed. Tapping another song from an
     /// unchanged, ordered collection only moves the cursor.
     pub fn replace(&mut self, tracks: &[Track], index: usize, playlist: Option<&str>) -> bool {
@@ -124,13 +134,10 @@ impl Queue {
             return false;
         }
         self.cursor = index;
-        if !self.shuffled
-            && self.playlist_id.as_deref() == playlist
-            && self.playlist_rows.is_none()
-            && self.tracks.as_ref() == tracks
-        {
+        if !self.changes_with(tracks, playlist) {
             return false;
         }
+        self.edited = false;
         // Give the queue its own identity, independent of a playlist that
         // can change or close. The normal queue view shares this allocation.
         self.tracks = Arc::from(tracks);
@@ -147,6 +154,7 @@ impl Queue {
         if self.playlist_id.is_some() && self.playlist_rows.is_none() {
             self.playlist_rows = Some((0..self.len()).collect());
         }
+        self.edited = true;
         self.order.push(self.tracks.len());
         self.tracks = self
             .tracks

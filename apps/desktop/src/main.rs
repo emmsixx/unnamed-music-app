@@ -12,19 +12,23 @@ mod library;
 mod material;
 mod player;
 mod playlists;
+mod popup;
 mod settings;
 mod shortcuts;
+mod sleep;
 mod sound;
 mod speed;
 mod tracks;
 
 use layout::*;
 use material::*;
+use popup::*;
 
 use directories::ProjectDirs;
 use gpui::{prelude::*, *};
 use gpui_component::{
     Root, WindowExt,
+    dialog::DialogId,
     input::{InputEvent, InputState},
 };
 use music_core::{Client, Command, Connection, Credentials, LidarrConnection, Snapshot, TrackRow};
@@ -111,6 +115,8 @@ struct Shell {
     playlist_name: Entity<InputState>,
     show_saved: bool,
     adding: Option<playlists::AddSong>,
+    /// The open question about replacing the queue.
+    replacing: Option<DialogId>,
     navigation: keyboard::Navigation,
     scroll: tracks::ListPositions,
     library_pane: library::LibraryPane,
@@ -204,6 +210,7 @@ impl Shell {
             playlist_name,
             show_saved: false,
             adding: None,
+            replacing: None,
             navigation: keyboard::Navigation::new(cx),
             scroll: tracks::ListPositions::default(),
             library_pane: library::LibraryPane::default(),
@@ -304,6 +311,9 @@ impl Shell {
             .update(cx, |keys, _| keys.enabled = self.state.connected);
         self.keep_awake(cx);
         self.update_navigation(&previous, window, cx);
+        if self.state.replacing != previous.replacing {
+            self.ask_replace(window, cx);
+        }
         if self.state.playlists.saved > previous.playlists.saved {
             self.close_chooser(window, cx);
             self.playlist_name
@@ -325,6 +335,34 @@ impl Shell {
         self.player.update(cx, |player, cx| {
             player.update(self.state.clone(), window, cx)
         });
+    }
+
+    /// The core drops a question that no longer applies, and the dialog
+    /// goes with it.
+    fn ask_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(open) = self.replacing.take() {
+            window.close_dialog_by_id(open, cx);
+        }
+        let Some(question) = self.state.replacing else {
+            return;
+        };
+        let answer = |replace| {
+            let client = self.client.clone();
+            move |_: &mut Window, _: &mut App| {
+                client.send(Command::ReplaceQueue { question, replace })
+            }
+        };
+        self.replacing = Some(ask(
+            Confirm {
+                title: "Replace your queue?".into(),
+                detail: "The songs you added to it will be removed.".into(),
+                action: "Replace",
+            },
+            answer(true),
+            answer(false),
+            window,
+            cx,
+        ));
     }
 
     fn login(&mut self, window: &mut Window, cx: &mut Context<Self>) {

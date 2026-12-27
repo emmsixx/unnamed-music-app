@@ -57,6 +57,8 @@ pub struct Preferences {
     /// Off until the listener asks for it, as it changes the server.
     pub report_plays: bool,
     pub cover_limit: u32,
+    /// Ask before replacing a queue that has songs added by hand.
+    pub ask_replace: bool,
 }
 
 impl Default for Preferences {
@@ -65,6 +67,7 @@ impl Default for Preferences {
             quality: Quality::Original,
             report_plays: false,
             cover_limit: COVER_LIMITS[0],
+            ask_replace: true,
         }
     }
 }
@@ -121,6 +124,10 @@ impl Worker {
                 self.engine.position_ms(),
             );
         }
+    }
+
+    pub fn set_ask_replace(&mut self, on: bool) {
+        self.change_preferences(|p| p.ask_replace = on);
     }
 
     pub fn set_cover_limit(&mut self, mib: u32) {

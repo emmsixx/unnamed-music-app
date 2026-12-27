@@ -306,9 +306,39 @@ pub struct AppSnapshot {
     pub report_plays: bool,
     /// In MiB, one of `cover_limits`.
     pub cover_limit: u32,
+    pub ask_replace: bool,
+    /// The open question about replacing the queue. Answer with
+    /// `ReplaceQueue`.
+    pub replacing: Option<u64>,
+    pub sleep: Option<SleepTimer>,
     /// None until the covers on disk have been measured.
     pub cover_bytes: Option<u64>,
     pub clearing_covers: bool,
+}
+
+#[derive(uniffi::Enum)]
+pub enum SleepTimer {
+    /// In milliseconds since 1970.
+    At {
+        ms: u64,
+    },
+    EndOfSong,
+    EndOfAlbum,
+}
+
+impl From<core::Sleep> for SleepTimer {
+    fn from(sleep: core::Sleep) -> Self {
+        match sleep {
+            core::Sleep::At(until) => Self::At {
+                ms: until
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64,
+            },
+            core::Sleep::EndOfSong => Self::EndOfSong,
+            core::Sleep::EndOfAlbum => Self::EndOfAlbum,
+        }
+    }
 }
 
 /// Who is signed in. Never a password, a key or a token.
@@ -477,6 +507,19 @@ pub enum Action {
     },
     MeasureCovers,
     ClearCovers,
+    AskReplace {
+        on: bool,
+    },
+    ReplaceQueue {
+        question: u64,
+        replace: bool,
+    },
+    SleepAfter {
+        minutes: u16,
+    },
+    SleepAfterSong,
+    SleepAfterAlbum,
+    SleepOff,
 }
 
 impl From<Action> for Command {
@@ -501,6 +544,12 @@ impl From<Action> for Command {
             Action::CoverLimit { mib } => Self::CoverLimit(mib),
             Action::MeasureCovers => Self::MeasureCovers,
             Action::ClearCovers => Self::ClearCovers,
+            Action::AskReplace { on } => Self::AskReplace(on),
+            Action::ReplaceQueue { question, replace } => Self::ReplaceQueue { question, replace },
+            Action::SleepAfter { minutes } => Self::Sleep(Some(core::Sleep::after(minutes))),
+            Action::SleepAfterSong => Self::Sleep(Some(core::Sleep::EndOfSong)),
+            Action::SleepAfterAlbum => Self::Sleep(Some(core::Sleep::EndOfAlbum)),
+            Action::SleepOff => Self::Sleep(None),
             Action::Album { id } => Self::Album(id),
             Action::CloseAlbum => Self::CloseAlbum,
             Action::RefreshPlaylists => Self::RefreshPlaylists,
@@ -638,6 +687,9 @@ impl From<&Snapshot> for AppSnapshot {
             quality: s.preferences.quality.into(),
             report_plays: s.preferences.report_plays,
             cover_limit: s.preferences.cover_limit,
+            ask_replace: s.preferences.ask_replace,
+            replacing: s.replacing,
+            sleep: s.sleep.map(Into::into),
             cover_bytes: s.cover_bytes,
             clearing_covers: s.clearing_covers,
         }
@@ -785,6 +837,11 @@ impl MusicSession {
     /// Sizes offered for the saved covers, in MiB.
     pub fn cover_limits(&self) -> Vec<u32> {
         core::COVER_LIMITS.into()
+    }
+
+    /// Minutes offered for the sleep timer.
+    pub fn sleep_minutes(&self) -> Vec<u16> {
+        core::SLEEP_MINUTES.into()
     }
 
     pub fn log_snapshot(&self) -> Arc<LogSnapshot> {

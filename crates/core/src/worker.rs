@@ -3,7 +3,8 @@ use crate::{
     artwork::{Cover, Covers, SavedCover},
     library::{Recent, SearchPages},
     playback::{
-        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Plays, Upcoming,
+        PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Plays, Selection,
+        Upcoming,
     },
     requests::RequestTasks,
     session::{Login, LoginSource, Vault},
@@ -67,6 +68,9 @@ pub(super) struct Worker {
     pub store: Storage,
     pub catalog: Option<Catalog>,
     pub queue: Queue,
+    /// What to play if the listener agrees to replace the queue.
+    pub replacement: Option<Selection>,
+    pub questions: u64,
     pub engine: Engine,
     pub journal: Journal,
     pub snapshot: Snapshot,
@@ -148,6 +152,8 @@ impl Worker {
             store: Storage::default(),
             catalog: None,
             queue: Queue::default(),
+            replacement: None,
+            questions: 0,
             snapshot: Snapshot {
                 speed: NORMAL,
                 ..Default::default()
@@ -328,6 +334,7 @@ impl Worker {
             .min(self.covers.publish_in())
             .min(self.covers.settle_in())
             .min(self.request_delay())
+            .min(self.sleep_in())
     }
 
     pub fn run(mut self, rx: mpsc::Receiver<Event>) {
@@ -345,11 +352,17 @@ impl Worker {
             } else {
                 rx.recv_timeout(delay)
             };
+            // Before anything can start another song. The device may also have
+            // slept past the timer, which must not stop what comes next.
+            let slept = self.sleep_in().is_zero() && self.sleep_now();
             match event {
                 Ok(Event::Command(command)) => {
                     // A pause or a seek ends the stretch heard so far.
                     self.count_play();
-                    self.handle(command);
+                    // That tap was on a Pause button.
+                    if !(slept && matches!(command, Command::Transport(crate::Transport::Toggle))) {
+                        self.handle(command);
+                    }
                 }
                 Ok(Event::Artwork(cover)) => self.queue_cover(cover),
                 Ok(Event::ConfigureOutput(mut output, rate, reply)) => {
@@ -501,7 +514,7 @@ impl Worker {
                     | DeviceEvent::HeadphonesDisconnected => {
                         self.output_watch = OutputWatch::default();
                         self.snapshot.output_stops += 1;
-                        self.pause();
+                        self.halt();
                         if matches!(event, DeviceEvent::OutputError) {
                             self.report(Notice::Output, OUTPUT_ERROR);
                         }
@@ -587,6 +600,9 @@ impl Worker {
             Command::Quality(quality) => self.set_quality(quality),
             Command::ReportPlays(on) => self.set_report_plays(on),
             Command::CoverLimit(mib) => self.set_cover_limit(mib),
+            Command::AskReplace(on) => self.set_ask_replace(on),
+            Command::ReplaceQueue { question, replace } => self.answer_replace(question, replace),
+            Command::Sleep(sleep) => self.set_sleep(sleep),
             Command::MeasureCovers => self.sweep_covers(),
             Command::ClearCovers => self.clear_covers(),
             _ => {}
@@ -647,6 +663,7 @@ impl Worker {
         self.import_refresh_pending = false;
         self.request_tasks = RequestTasks::default();
         self.queue = Queue::default();
+        self.replacement = None;
         self.snapshot = Snapshot {
             revision: self.snapshot.revision,
             track_revision: self.snapshot.track_revision + 1,

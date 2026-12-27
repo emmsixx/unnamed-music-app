@@ -103,6 +103,8 @@ async fn playback_uses_the_tapped_list_when_search_and_album_are_both_open() {
     let (_server, _) = setup(&client).await;
     client.send(Command::Album("album-5".into()));
     let open = wait(&client, |s| s.tracks.len() == 2).await;
+    // The songs added below must not hold back the next choice.
+    client.send(Command::AskReplace(false));
     // Both lists have an index 1. The album belongs to a different tab.
     let search = TrackRow::new(&open.results, 1);
     let album = TrackRow::new(&open.tracks, 1);
@@ -157,7 +159,12 @@ async fn independent_pages_preserve_playback_retry_and_server_offsets() {
         .await;
     for (kind, offset, reply) in [
         ("album", "60", page(59..63, 0..0)),
-        ("song", "60", page(0..0, 59..119)),
+        // Slow enough that the second tap below still finds it loading.
+        (
+            "song",
+            "60",
+            page(0..0, 59..119).set_delay(Duration::from_millis(200)),
+        ),
         ("song", "120", page(0..0, 119..124)),
     ] {
         let (other, offset_name) = if kind == "album" {

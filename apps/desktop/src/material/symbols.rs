@@ -31,6 +31,8 @@ symbols! {
     Album = "album",
     Animation = "animation",
     Back = "arrow_back",
+    Bedtime = "bedtime",
+    BedtimeFill = "bedtime.fill",
     BookmarkAdd = "bookmark_add",
     Check = "check",
     ChevronRight = "chevron_right",
