@@ -125,7 +125,7 @@ impl Player {
         let target = (i64::from(view.position()) * 1000)
             .saturating_add(offset)
             .max(0);
-        if target >= i64::from(view.now.duration) * 1000 {
+        if target > i64::from(view.now.duration) * 1000 {
             remote.transport(Transport::Next);
         } else {
             remote.send(Command::RemoteSeek((target / 1000) as u32));
@@ -134,8 +134,9 @@ impl Player {
 
     fn set_position(&self, track_id: ObjectPath<'_>, position: i64) {
         let view = self.read();
-        if track_id == *path(&view.now)
-            && (0..i64::from(view.now.duration) * 1000).contains(&position)
+        if view.now.duration > 0
+            && track_id == *path(&view.now)
+            && (0..=i64::from(view.now.duration) * 1000).contains(&position)
             && let Some(remote) = view.remote.upgrade()
         {
             remote.send(Command::RemoteSeek((position / 1000) as u32));

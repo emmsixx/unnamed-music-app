@@ -660,12 +660,10 @@ impl Worker {
         }
         match action {
             Transport::Pause => self.halt(),
-            Transport::Stop => {
-                self.halt();
-                if self.engine.position_ms() != 0 {
-                    self.seek(0, true);
-                }
-            }
+            Transport::Stop if self.about_to_sleep() => self.sleep_after_song(),
+            // Commit a paused restart. A seek would keep the old position
+            // as a fallback if the next Play failed before its first frame.
+            Transport::Stop => self.select(false, false),
             Transport::Toggle if self.snapshot.playing => self.halt(),
             Transport::Play if self.output_until.is_some() => self.play_selection(false),
             Transport::Play | Transport::Toggle => {

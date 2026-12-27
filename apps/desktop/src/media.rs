@@ -153,12 +153,21 @@ impl Media {
             let started = std::thread::Builder::new()
                 .name("media-controls".into())
                 .spawn(move || {
+                    #[cfg(windows)]
+                    let Ok(_apartment) = windows::Apartment::enter() else {
+                        return;
+                    };
                     let mut controls: Option<Controls> = None;
                     while let Ok(message) = rx.recv_blocking() {
-                        let Some(update) = message.filter(|u| u.remote.strong_count() != 0) else {
+                        let Some(update) = message else {
                             controls = None;
                             continue;
                         };
+                        // The next song can supersede an update after recv.
+                        // Keep the panel until an explicit detach arrives.
+                        if update.remote.strong_count() == 0 {
+                            continue;
+                        }
                         if let Some(active) = &mut controls
                             && active.update(update.clone()).is_ok()
                         {
@@ -185,28 +194,20 @@ impl Media {
             self.controls = None;
             return;
         };
-        let changed = self
-            .controls
+        let reload = self
+            .last
             .as_ref()
-            .is_none_or(|c| !c.current.remote.ptr_eq(&update.remote));
-        let reload = changed
-            || self
-                .last
-                .as_ref()
-                .is_none_or(|old| old.cover != update.now.cover);
-        if changed {
-            // Remove the last handlers before installing new ones on the
-            // shared command center.
-            self.controls = None;
-        }
+            .is_none_or(|old| old.cover != update.now.cover);
         let controls = self
             .controls
             .get_or_insert_with(|| macos::Controls::new(update.clone()));
-        controls.current = update;
+        controls.update(update);
         if reload {
             controls.artwork(None);
             self.artwork = controls.current.now.cover.as_deref().map(|path| {
-                let target = controls.current.remote.clone();
+                // Consecutive songs can share the same cached cover, even
+                // when the first thumbnail is still being decoded.
+                let cover = path.to_owned();
                 let art = cx.background_spawn(crate::artwork::system_cover(
                     std::path::Path::new(path).into(),
                 ));
@@ -214,7 +215,7 @@ impl Media {
                     let Some(bytes) = art.await else { return };
                     let _ = shell.update(cx, |shell, _| {
                         if let Some(panel) = &mut shell.media.controls
-                            && panel.current.remote.ptr_eq(&target)
+                            && panel.current.now.cover.as_deref() == Some(cover.as_str())
                         {
                             panel.artwork(Some(&bytes));
                             panel.publish();

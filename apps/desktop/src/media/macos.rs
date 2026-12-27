@@ -23,7 +23,24 @@ pub(super) struct Controls {
 
 impl Controls {
     pub(super) fn new(current: Update) -> Self {
-        let mut handlers = Vec::new();
+        Self {
+            handlers: Vec::new(),
+            image: None,
+            current,
+        }
+    }
+
+    pub(super) fn update(&mut self, current: Update) {
+        if !self.current.remote.ptr_eq(&current.remote) {
+            // Keep Now Playing active between songs. Only the command
+            // targets are tied to an individual queue occurrence.
+            self.unregister(false);
+        }
+        self.current = current;
+    }
+
+    fn register(&mut self) {
+        let current = &self.current;
         // SAFETY: each block has MediaPlayer's command signature. It is
         // copied by the center and we retain its command and removal token.
         unsafe {
@@ -44,9 +61,9 @@ impl Controls {
                     remote.transport(action);
                     Status::Success
                 });
-                command.setEnabled(true);
+                command.setEnabled(!matches!(action, Transport::Next) || current.now.next);
                 let token = command.addTargetWithHandler(&block);
-                handlers.push((command, token));
+                self.handlers.push((command, token));
             }
             let target = current.remote.clone();
             let seek = center.changePlaybackPositionCommand();
@@ -70,12 +87,19 @@ impl Controls {
                 Status::Success
             });
             let token = seek.addTargetWithHandler(&block);
-            handlers.push((seek.into_super(), token));
+            self.handlers.push((seek.into_super(), token));
         }
-        Self {
-            handlers,
-            image: None,
-            current,
+    }
+
+    fn unregister(&mut self, disable: bool) {
+        // SAFETY: remove each token only from the command that issued it.
+        unsafe {
+            for (command, token) in self.handlers.drain(..) {
+                command.removeTarget(Some(&token));
+                if disable {
+                    command.setEnabled(false);
+                }
+            }
         }
     }
 
@@ -96,7 +120,7 @@ impl Controls {
         });
     }
 
-    pub(super) fn publish(&self) {
+    pub(super) fn publish(&mut self) {
         let now = &self.current.now;
         let running = now.playing && !now.buffering;
         let info = NSMutableDictionary::<NSString, AnyObject>::new();
@@ -147,17 +171,17 @@ impl Controls {
                 MPNowPlayingPlaybackState::Paused
             });
         }
+        if self.handlers.is_empty() {
+            self.register();
+        }
     }
 }
 
 impl Drop for Controls {
     fn drop(&mut self) {
-        // SAFETY: remove each token only from the command that issued it.
+        self.unregister(true);
+        // SAFETY: the main thread owns the panel until the window releases it.
         unsafe {
-            for (command, token) in self.handlers.drain(..) {
-                command.removeTarget(Some(&token));
-                command.setEnabled(false);
-            }
             let panel = MPNowPlayingInfoCenter::defaultCenter();
             panel.setPlaybackState(MPNowPlayingPlaybackState::Stopped);
             panel.setNowPlayingInfo(None);

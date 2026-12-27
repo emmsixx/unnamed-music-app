@@ -27,7 +27,18 @@ pub(super) fn handle(window: &gpui::Window) -> Option<isize> {
     }
 }
 
-struct Apartment;
+/// Keep WinRT initialized across panel detachments. The worker drops all
+/// controls and interop references before it leaves the apartment.
+pub(super) struct Apartment;
+
+impl Apartment {
+    pub(super) fn enter() -> Result<Self> {
+        // SAFETY: the dedicated worker initializes WinRT once, on entry.
+        unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
+        Ok(Self)
+    }
+}
+
 impl Drop for Apartment {
     fn drop(&mut self) {
         // SAFETY: created after a successful RoInitialize on this worker.
@@ -41,7 +52,6 @@ pub(super) struct Controls {
     seek: Option<i64>,
     remote: Weak<Remote>,
     cover: Option<String>,
-    _apartment: Apartment,
 }
 
 fn time(ms: u32) -> TimeSpan {
@@ -52,11 +62,9 @@ fn time(ms: u32) -> TimeSpan {
 
 impl Controls {
     pub(super) fn open(handle: isize, update: Update) -> Result<Self> {
-        // SAFETY: the media worker owns one WinRT apartment. The interop
-        // call checks the process and window handle before returning SMTC.
-        unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
-        let apartment = Apartment;
         let interop = factory::<Panel, ISystemMediaTransportControlsInterop>()?;
+        // SAFETY: the handle comes from the top-level GPUI window. WinRT
+        // validates the handle and process before returning the panel.
         let panel = unsafe { interop.GetForWindow::<Panel>(HWND(handle as _))? };
         let mut controls = Self {
             panel,
@@ -64,14 +72,12 @@ impl Controls {
             seek: None,
             remote: Weak::new(),
             cover: None,
-            _apartment: apartment,
         };
         controls.panel.SetIsPlayEnabled(true)?;
         controls.panel.SetIsPauseEnabled(true)?;
         controls.panel.SetIsStopEnabled(true)?;
         controls.panel.SetIsPreviousEnabled(true)?;
         controls.update(update)?;
-        controls.panel.SetIsEnabled(true)?;
         Ok(controls)
     }
 
@@ -85,7 +91,6 @@ impl Controls {
     }
 
     fn register(&mut self, target: Weak<Remote>) -> Result<()> {
-        self.unregister();
         self.remote = target.clone();
         let buttons = target.clone();
         let handler =
@@ -126,7 +131,9 @@ impl Controls {
         let now = &update.now;
         let changed = !self.remote.ptr_eq(&update.remote);
         if changed {
-            self.register(update.remote.clone())?;
+            // Do not accept presses for the new song while the old one is
+            // still visible, particularly during a slow cover lookup.
+            self.unregister();
         }
         if changed || self.cover != now.cover {
             let display = self.panel.DisplayUpdater()?;
@@ -142,6 +149,9 @@ impl Controls {
                 && let Ok(art) = RandomAccessStreamReference::CreateFromFile(&file)
             {
                 let _ = display.SetThumbnail(&art);
+            }
+            if update.remote.strong_count() == 0 {
+                return Ok(());
             }
             display.Update()?;
             self.cover.clone_from(&now.cover);
@@ -160,8 +170,14 @@ impl Controls {
         timeline.SetMinSeekTime(time(0))?;
         timeline.SetEndTime(time(now.duration))?;
         timeline.SetMaxSeekTime(time(now.duration))?;
-        timeline.SetPosition(time(update.position()))?;
-        self.panel.UpdateTimelineProperties(&timeline)
+        // An unknown length has a zero-width, non-seekable timeline.
+        timeline.SetPosition(time(update.position().min(now.duration)))?;
+        self.panel.UpdateTimelineProperties(&timeline)?;
+        if changed && update.remote.strong_count() != 0 {
+            self.register(update.remote)?;
+            self.panel.SetIsEnabled(true)?;
+        }
+        Ok(())
     }
 }
 
