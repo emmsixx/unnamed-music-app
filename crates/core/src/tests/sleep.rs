@@ -45,6 +45,23 @@ async fn opened(server: &MockServer) -> usize {
         .count()
 }
 
+async fn listen_to_end(client: &Client, out: &mut Output, frames: usize) {
+    listen(client, out, frames).await;
+    // The decoder can enqueue the end marker after the last sample fills a
+    // callback. Keep the device running until it sees the marker or the
+    // worker has already advanced to a new, unrendered song.
+    let until = Instant::now() + Duration::from_secs(5);
+    while !client.engine.finished() && client.engine.rendered_position_ms().is_some() {
+        assert!(
+            Instant::now() < until,
+            "Missing end marker\n{}",
+            client.diagnostics()
+        );
+        assert_eq!(out.render(480, |_, l, r| assert_eq!((l, r), (0., 0.))), 0);
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+}
+
 #[tokio::test]
 async fn the_deadline_pauses_once_and_leaves_the_position() {
     let (_root, _server, client, mut out) = start_track(fixture(3).await).await;
@@ -78,13 +95,13 @@ async fn the_end_of_a_song_waits_on_the_next_one_without_opening_it() {
     let (_root, server, client, mut out) = play_mix(0).await;
     client.send(Command::Sleep(Some(Sleep::EndOfSong)));
     // All of it is heard, including the last sample.
-    listen(&client, &mut out, 43_200).await;
+    listen_to_end(&client, &mut out, 43_200).await;
     let slept = wait(&client, |s| !s.playing).await;
     assert_eq!((slept.current, client.position_ms()), (Some(1), 0));
     assert!(slept.sleep.is_none());
     assert_eq!(opened(&server).await, 1);
     client.send(Command::Transport(Transport::Play));
-    listen(&client, &mut out, 48_000).await;
+    listen_to_end(&client, &mut out, 48_000).await;
     // It was only for one song.
     assert_eq!(wait(&client, |s| s.current == Some(2)).await.sleep, None);
     assert!(client.snapshot().playing);
@@ -100,7 +117,7 @@ async fn an_album_ends_at_another_album_the_queue_or_a_repeat() {
         }
         client.send(Command::Sleep(Some(Sleep::EndOfAlbum)));
         client.checkpoint().await;
-        listen(&client, &mut out, heard * 48_000 - 4_800).await;
+        listen_to_end(&client, &mut out, heard * 48_000 - 4_800).await;
         let slept = wait(&client, |s| !s.playing).await;
         assert_eq!(slept.current, Some(stopped), "from {first}");
         assert_eq!(client.position_ms(), 0);
@@ -123,13 +140,14 @@ async fn controls_still_work_while_the_last_buffer_plays() {
             false,
             false,
         ),
+        (press(Transport::Stop), false, false),
     ] {
         let (_root, _server, client, mut out) = play_mix(0).await;
         client.send(Command::Device(DeviceEvent::OutputLatency(2_000)));
         client.send(Command::Sleep(Some(Sleep::EndOfSong)));
         let before = client.snapshot().track_revision;
-        listen(&client, &mut out, 43_200).await;
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        listen_to_end(&client, &mut out, 43_200).await;
+        client.checkpoint().await;
         let tail = client.snapshot();
         assert!(tail.playing && tail.track_revision == before);
         client.send(command);
