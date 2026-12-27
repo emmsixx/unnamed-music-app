@@ -1,4 +1,5 @@
-//! What the listener picked for this device: colors, motion and the output.
+//! What the listener picked for this device: colors, motion, the output and
+//! whether it stays awake.
 //! Sign-in uses it before there is an account, so it stays out of the core.
 use super::*;
 use gpui_base::ReduceMotionPreference;
@@ -55,6 +56,8 @@ pub(super) struct Choices {
     pub player: PlayerColor,
     /// None follows the system's default output.
     pub output: Option<sound::OutputDevice>,
+    /// Hold off sleep while music plays.
+    pub awake: bool,
 }
 
 impl Global for Choices {}
@@ -73,6 +76,7 @@ impl Choices {
                     choices.animations = Animations::named(value).unwrap_or_default();
                 }
                 "player" => choices.player = PlayerColor::named(value).unwrap_or_default(),
+                "awake" => choices.awake = value == "on",
                 "output" => id = Some(value.to_owned()),
                 "output-name" => name = Some(value.to_owned()),
                 _ => {}
@@ -93,6 +97,9 @@ impl Choices {
             self.animations.name(),
             self.player.name(),
         );
+        if self.awake {
+            text += "awake=on\n";
+        }
         if let Some(output) = &self.output {
             // The names come from drivers. Keep each one on its own line.
             let line = |value: &str| value.replace(['\n', '\r'], " ");
@@ -277,6 +284,7 @@ impl Shell {
             self.player
                 .update(cx, |player, cx| player.follow_accent(cx));
         }
+        self.keep_awake(cx);
         self.appearance.save(cx);
         cx.notify();
     }
@@ -310,6 +318,7 @@ mod tests {
                         id: "wasapi:{0.0.0}=x".into(),
                         name: "Speakers = Desk".into(),
                     }),
+                    awake: true,
                 };
                 store(&root, &choices).unwrap();
                 assert_eq!(load(&root), choices);
@@ -320,13 +329,14 @@ mod tests {
     #[test]
     fn a_damaged_line_only_loses_its_own_choice() {
         let choices = Choices::parse(
-            "color=Chartreuse\nmode=Dark\nanimations\nplayer=Theme\noutput=alsa:x\nfuture=1",
+            "color=Chartreuse\nmode=Dark\nanimations\nplayer=Theme\nawake=maybe\noutput=alsa:x\nfuture=1",
         );
         assert_eq!(choices.accent, Accent::default());
         assert_eq!(choices.mode, Mode::Dark);
         assert_eq!(choices.animations, Animations::System);
         assert_eq!(choices.player, PlayerColor::Theme);
         assert_eq!(choices.output, None);
+        assert!(!choices.awake);
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(FILE), [0xff, 0x00, b'\n', 0xfe]).unwrap();
         assert_eq!(load(dir.path()), Choices::default());

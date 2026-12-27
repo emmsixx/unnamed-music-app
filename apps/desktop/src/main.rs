@@ -14,6 +14,7 @@ mod player;
 mod playlists;
 mod popup;
 mod settings;
+mod shortcuts;
 mod sleep;
 mod sound;
 mod speed;
@@ -130,6 +131,8 @@ struct Shell {
     rail_expanded: Option<bool>,
     appearance: appearance::Appearance,
     outputs: settings::Outputs,
+    shortcuts: Entity<shortcuts::Shortcuts>,
+    awake: settings::Awake,
     route: Route,
     travel: Travel,
     visits: usize,
@@ -221,6 +224,8 @@ impl Shell {
             rail_expanded: None,
             appearance,
             outputs: settings::Outputs::new(cx),
+            shortcuts: cx.new(|cx| shortcuts::Shortcuts::new(window, cx)),
+            awake: settings::Awake::default(),
             route: Route::SignIn,
             travel: Travel::Across,
             visits: 0,
@@ -302,6 +307,9 @@ impl Shell {
             }
         }
         let previous = std::mem::replace(&mut self.state, view);
+        self.shortcuts
+            .update(cx, |keys, _| keys.enabled = self.state.connected);
+        self.keep_awake(cx);
         self.update_navigation(&previous, window, cx);
         if self.state.replacing != previous.replacing {
             self.ask_replace(window, cx);
@@ -849,7 +857,7 @@ impl Render for MusicWindow {
         }
         // The player comes up from below the window after signing in.
         let below = 1. - shell.signed_in.travel(0.08, DEFAULT, cx);
-        col()
+        shortcuts::Shortcuts::listen(&shell.shortcuts, col(), cx)
             .image_cache(shell.images.clone())
             .size_full()
             .bg(s.surface_container)

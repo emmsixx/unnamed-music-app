@@ -63,6 +63,7 @@ Search the library by album, artist or song. When you find both **Albums** and *
 | Streaming quality | **Original**, or a limit of 320, 192 or 128 kbps from the next song. Navidrome converts larger files to MP3. | Both |
 | Ask before replacing the queue | Asks when you play something else after adding songs. On by default. | Both |
 | Count plays on Navidrome | Off by default. Counts a play after half a song or four minutes. Navidrome may pass it on to services you linked there. | Both |
+| Keep the computer awake | Off by default. Stops the system going to sleep while music plays. The screen can still turn off. Settings says so if the system refuses. | Desktop |
 | Saved covers | Shows the space used, clears it and sets the limit | Both |
 
 Streaming quality, the question about the queue, counting plays and the space for covers belong to your account on that device. The rest belongs to the device.
@@ -71,6 +72,11 @@ Streaming quality, the question about the queue, counting plays and the space fo
 
 | To | Use |
 | --- | --- |
+| Play or pause | **Space**. After moving with **Tab** or the arrow keys it presses the selected control instead, unless that is a slider or can’t be pressed. In a text field it types a space. |
+| Play the next song | **Ctrl+Right**, or **Cmd+Right** on Mac |
+| Restart the song, or play the previous one in its first three seconds | **Ctrl+Left**, or **Cmd+Left** on Mac |
+| Change the volume by 5 points. While muted, up brings the sound back. | **Ctrl+Up** and **Ctrl+Down**, or **Cmd+Up** and **Cmd+Down** on Mac |
+| Mute or restore the volume | **Ctrl+Shift+Down**, or **Cmd+Shift+Down** on Mac |
 | Focus the search or filter on the current page | **Ctrl+F** on Windows and Linux, **Cmd+F** on Mac |
 | Submit a library or discovery search | **Enter** or the magnifying glass |
 | Move focus forward or back | **Tab** or **Shift+Tab** |

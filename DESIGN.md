@@ -265,6 +265,8 @@ Whatever moves on desktop uses a Material spatial spring and may pass its target
 
 **The desktop rail** lists Library, Playlists, Queue, Discover, Requests, Settings and Diagnostics. It never hides. The menu button expands it. The selected item has a filled symbol, a pill and a bold label. Queue carries its length in a badge, capped at 999+. Below 736px of window height each item gives up 8px so all seven still fit.
 
+Space plays or pauses from anywhere except a text field, a dialog or a control the listener reached with the keyboard, which it presses. A control that was only clicked keeps its focus but not Space. Sliders, buttons that are turned off and rows that can’t be opened never take it. Ctrl or Cmd with the arrow keys skips songs and changes the volume, with Shift and Down to mute, and leaves text fields their own use of those keys. A held key repeats only the volume.
+
 Ctrl+F or Cmd+F focuses the current search or filter. Submit search with Enter or Search. Clearing the query restores Recently added. Escape cancels a drag or closes the innermost active control before navigating back.
 
 Use arrow keys to browse album covers, songs, playlists, Discover results and Requests. Home and End reach the first and last available items. Tab reaches each song action. From an action, list navigation moves focus to the destination song and Enter activates the button. Return focus to the originating row when leaving a collection or the playlist chooser. Keep the active entry visible on shuffle. During ordinary playback, let the listener scroll away without pulling the queue back.

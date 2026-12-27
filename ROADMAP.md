@@ -8,8 +8,6 @@ The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) 
 
 - Media keys and system media controls on desktop ([#4](https://github.com/emmsixx/unnamed-music-app/issues/4))
 - Volume leveling with ReplayGain ([#5](https://github.com/emmsixx/unnamed-music-app/issues/5))
-- Keep the computer awake while playing ([#6](https://github.com/emmsixx/unnamed-music-app/issues/6))
-- Playback keyboard shortcuts ([#7](https://github.com/emmsixx/unnamed-music-app/issues/7))
 
 ## Later
 

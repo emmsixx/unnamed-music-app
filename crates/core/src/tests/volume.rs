@@ -39,9 +39,20 @@ async fn repeated_slider_positions_do_not_republish_or_lose_the_last_level() {
     assert_eq!(muted.volume.percent(), 0);
     assert_eq!(muted.speed, MAX);
 
-    client.send(Command::ToggleMute);
+    // Nothing changes while muted, so nothing is published or saved.
+    client.send(Command::VolumeBy(-5));
+    client.checkpoint().await;
+    assert_eq!(client.snapshot().revision, start + 3);
+    client.send(Command::VolumeBy(5));
     client.checkpoint().await;
     assert_eq!(client.snapshot().volume.percent(), 38);
+    for (step, presses, level) in [(5, 3, 53), (5, 20, 100), (-5, 19, 5), (-5, 3, 0), (5, 1, 5)] {
+        for _ in 0..presses {
+            client.send(Command::VolumeBy(step));
+        }
+        client.checkpoint().await;
+        assert_eq!(client.snapshot().volume.percent(), level);
+    }
     let log = client.diagnostics();
     assert_eq!(log.matches("audio  speed_percent  200").count(), 1, "{log}");
     client.send(Command::Speed(75));
