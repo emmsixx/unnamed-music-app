@@ -50,7 +50,10 @@ impl Root {
 type Metadata = HashMap<&'static str, Value<'static>>;
 
 fn path(now: &Now) -> OwnedObjectPath {
-    format!("{PATH}/Track/{}", now.revision).try_into().unwrap()
+    // MPRIS reserves /org/mpris for its own objects and special track IDs.
+    format!("/app/UnnamedMusic/Track/{}", now.revision)
+        .try_into()
+        .unwrap()
 }
 
 fn metadata(now: &Now) -> Metadata {
