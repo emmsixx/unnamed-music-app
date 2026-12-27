@@ -159,7 +159,12 @@ async fn independent_pages_preserve_playback_retry_and_server_offsets() {
         .await;
     for (kind, offset, reply) in [
         ("album", "60", page(59..63, 0..0)),
-        ("song", "60", page(0..0, 59..119)),
+        // Slow enough that the second tap below still finds it loading.
+        (
+            "song",
+            "60",
+            page(0..0, 59..119).set_delay(Duration::from_millis(200)),
+        ),
         ("song", "120", page(0..0, 119..124)),
     ] {
         let (other, offset_name) = if kind == "album" {
