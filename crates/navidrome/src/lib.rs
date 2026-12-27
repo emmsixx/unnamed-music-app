@@ -1,11 +1,13 @@
 //! A Navidrome connection is scoped to one server and one set of credentials.
 mod artwork;
 mod playlists;
+mod replay_gain;
 mod response;
 mod search;
 mod stream;
 pub use artwork::{COVER_SIZE, MAX_COVER_BYTES, MAX_COVER_EDGE, valid_cover};
 pub use playlists::{Playlist, PlaylistContents, PlaylistEdit, PlaylistError};
+pub use replay_gain::ReplayGain;
 pub use search::SearchCursor;
 pub use stream::{
     BufferedAudio, Format, SeekSource, Stream, StreamBuffer, StreamEvent, StreamGuard,
@@ -62,6 +64,11 @@ pub struct TrackInfo {
     /// In kbps. Queues saved by earlier releases don't have it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bit_rate: Option<u32>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "replay_gain::read"
+    )]
+    pub replay_gain: Option<ReplayGain>,
 }
 
 /// One immutable record can be visible in multiple lists and queue orders.

@@ -30,6 +30,9 @@ extension PlaybackChecks {
         precondition(model.tab == .discover && model.showsAlbum(in: .library))
         model.tab = .settings
         precondition(model.showsAlbum(in: .library) && !model.showsAlbum(in: .settings))
+        precondition(model.state.leveling == .off)
+        model.send(.leveling(mode: .album))
+        await waitFor { $0.leveling == .album }
 
         model.tab = .playlists
         // Cancel one waiting view without losing the next view's refresh
@@ -95,6 +98,7 @@ extension PlaybackChecks {
         model.send(.signOut)
         await waitFor { !$0.connected }
         precondition(model.tab == .library && model.playerSource == nil)
+        precondition(model.state.leveling == .off)
         precondition(model.term.isEmpty && model.discoveryTerm.isEmpty)
         observer.cancel()
         model.send(.dismissError) // wake the suspended observer

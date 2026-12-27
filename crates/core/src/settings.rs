@@ -1,13 +1,51 @@
 //! What the listener chose for this account, apart from the listening
 //! session. Colors, motion and the output device belong to each native app.
 use crate::worker::Worker;
-use music_navidrome::Format;
+use music_navidrome::{Format, ReplayGain};
 use music_storage::Store;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 const KEY: &str = "preferences";
 const MIB: u64 = 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Leveling {
+    #[default]
+    Off,
+    Song,
+    Album,
+}
+
+impl Leveling {
+    /// If only one gain was tagged, use it in either mode. Attenuation
+    /// needs no headroom, but a boost needs the song's own measured peak.
+    fn multiplier(self, tags: ReplayGain) -> f32 {
+        let (db, album) = match (self, tags.track_gain, tags.album_gain) {
+            (Self::Off, ..) | (_, None, None) => return 1.,
+            (Self::Song, Some(db), _) | (_, Some(db), None) => (db, false),
+            (_, _, Some(db)) => (db, true),
+        };
+        // Limit the adjustment after choosing the tag. A large song gain
+        // must not accidentally select a quieter album gain.
+        let scale = 10_f32.powf(f32::from(db.clamp(-6000, 2400)) / 2000.);
+        if scale <= 1. {
+            return scale;
+        }
+        // Use the loudest song's ceiling throughout an album, even on its
+        // quieter songs. A contradictory album peak can't override the song.
+        let peak = match (tags.track_peak, album, tags.album_peak) {
+            (Some(song), false, _) => song,
+            (Some(song), true, Some(loudest)) => song.max(loudest),
+            _ => return 1.,
+        };
+        if peak >= ReplayGain::FULL_SCALE {
+            return 1.;
+        }
+        // Leave room for the half unit lost when rounding a peak to millionths.
+        scale.min(ReplayGain::FULL_SCALE as f32 / (peak as f32 + 0.5))
+    }
+}
 
 /// A cap applies to songs whose own bitrate is above it. Anything smaller
 /// still arrives as the original, so nothing is encoded twice for no gain.
@@ -54,6 +92,7 @@ pub const COVER_LIMITS: [u32; 4] = [128, 256, 512, 1024];
 #[serde(default)]
 pub struct Preferences {
     pub quality: Quality,
+    pub leveling: Leveling,
     /// Off until the listener asks for it, as it changes the server.
     pub report_plays: bool,
     pub cover_limit: u32,
@@ -65,6 +104,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             quality: Quality::Original,
+            leveling: Leveling::Off,
             report_plays: false,
             cover_limit: COVER_LIMITS[0],
             ask_replace: true,
@@ -114,6 +154,23 @@ impl Worker {
             let kbps = quality.kbps().unwrap_or(0);
             self.journal.record("audio", "quality_kbps", kbps.into());
         }
+    }
+
+    pub fn set_leveling(&mut self, mode: Leveling) {
+        if self.change_preferences(|p| p.leveling = mode) {
+            self.apply_leveling();
+            self.engine.prepare_adjustment();
+        }
+    }
+
+    pub(super) fn apply_leveling(&self) {
+        let mode = self.snapshot.preferences.leveling;
+        let gain = self
+            .queue
+            .current()
+            .and_then(|track| track.replay_gain)
+            .map_or(1., |tags| mode.multiplier(tags));
+        self.engine.set_replay_gain(gain);
     }
 
     pub fn set_report_plays(&mut self, on: bool) {
@@ -216,5 +273,48 @@ impl Worker {
                 }
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn leveling_only_boosts_with_headroom_for_this_song() {
+        for (tags, song, album) in [
+            (json!({"trackGain": -6.02}), 0.5, 0.5),
+            (json!({"albumGain": -6.02, "trackGain": 0}), 1., 0.5),
+            (json!({"albumGain": 12, "albumPeak": 0.5}), 1., 1.),
+            (json!({"albumGain": 12, "trackPeak": 0.5}), 1., 1.),
+            (json!({"trackGain": 12, "trackPeak": 0}), 1., 1.),
+            (json!({"trackGain": 0.01, "trackPeak": 1.15}), 1., 1.),
+            (
+                json!({"trackGain": 25, "albumGain": -6.02, "trackPeak": 0.04}),
+                15.849,
+                0.5,
+            ),
+            (
+                json!({"albumGain": 12, "albumPeak": 0.4, "trackPeak": 0.8}),
+                1.25,
+                1.25,
+            ),
+            (
+                json!({"trackGain": 6.02, "trackPeak": 0.4, "albumPeak": 1}),
+                2.,
+                2.,
+            ),
+        ] {
+            let track: crate::TrackInfo =
+                serde_json::from_value(json!({"replayGain":tags})).unwrap();
+            let gain = track.replay_gain.unwrap();
+            for (mode, expected) in [(Leveling::Song, song), (Leveling::Album, album)] {
+                assert!(
+                    (mode.multiplier(gain) - expected).abs() < 0.001,
+                    "{mode:?} {tags}"
+                );
+            }
+        }
     }
 }

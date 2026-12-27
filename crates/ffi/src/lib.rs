@@ -303,6 +303,7 @@ pub struct AppSnapshot {
     /// None before sign-in.
     pub account: Option<AccountView>,
     pub quality: StreamQuality,
+    pub leveling: VolumeLeveling,
     pub report_plays: bool,
     /// In MiB, one of `cover_limits`.
     pub cover_limit: u32,
@@ -348,6 +349,15 @@ pub struct AccountView {
     /// None when signed in with an API key.
     pub username: Option<String>,
     pub version: Option<String>,
+}
+
+pub type VolumeLeveling = core::Leveling;
+
+#[uniffi::remote(Enum)]
+pub enum VolumeLeveling {
+    Off,
+    Song,
+    Album,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -520,6 +530,9 @@ pub enum Action {
     SleepAfterSong,
     SleepAfterAlbum,
     SleepOff,
+    Leveling {
+        mode: VolumeLeveling,
+    },
 }
 
 impl From<Action> for Command {
@@ -540,6 +553,7 @@ impl From<Action> for Command {
             Action::More => Self::More,
             Action::MoreSongs => Self::MoreSongs,
             Action::Quality { quality } => Self::Quality(quality.into()),
+            Action::Leveling { mode } => Self::Leveling(mode),
             Action::ReportPlays { on } => Self::ReportPlays(on),
             Action::CoverLimit { mib } => Self::CoverLimit(mib),
             Action::MeasureCovers => Self::MeasureCovers,
@@ -685,6 +699,7 @@ impl From<&Snapshot> for AppSnapshot {
                 version: account.version.as_deref().map(str::to_owned),
             }),
             quality: s.preferences.quality.into(),
+            leveling: s.preferences.leveling,
             report_plays: s.preferences.report_plays,
             cover_limit: s.preferences.cover_limit,
             ask_replace: s.preferences.ask_replace,

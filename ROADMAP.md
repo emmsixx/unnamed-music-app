@@ -7,7 +7,6 @@ This page shows where the app is heading. The details of each item are in its [i
 The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) adds controls people expect from a music player.
 
 - Media keys and system media controls on desktop ([#4](https://github.com/emmsixx/unnamed-music-app/issues/4))
-- Volume leveling with ReplayGain ([#5](https://github.com/emmsixx/unnamed-music-app/issues/5))
 
 ## Later
 

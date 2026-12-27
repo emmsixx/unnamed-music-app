@@ -61,12 +61,15 @@ Search the library by album, artist or song. When you find both **Albums** and *
 | Animations | **Full** keeps them on even if the system turns them off. **Reduced** keeps only the fades. | Desktop |
 | Output device | Plays through a chosen device, or the system default while it isn't connected | Desktop |
 | Streaming quality | **Original**, or a limit of 320, 192 or 128 kbps from the next song. Navidrome converts larger files to MP3. | Both |
+| Volume leveling | **Off** by default. **Song** evens out individual songs. **Album** keeps the loud and quiet parts of an album in proportion. | Both |
 | Ask before replacing the queue | Asks when you play something else after adding songs. On by default. | Both |
 | Count plays on Navidrome | Off by default. Counts a play after half a song or four minutes. Navidrome may pass it on to services you linked there. | Both |
 | Keep the computer awake | Off by default. Stops the system going to sleep while music plays. The screen can still turn off. Settings says so if the system refuses. | Desktop |
 | Saved covers | Shows the space used, clears it and sets the limit | Both |
 
-Streaming quality, the question about the queue, counting plays and the space for covers belong to your account on that device. The rest belongs to the device.
+Volume leveling changes the current song without restarting it. It uses the ReplayGain tags Navidrome sends. If a song has only one gain, both modes use it. The player only turns a song up if its peak is below full scale. For an album boost, both the song and album peaks must be present and below full scale. Songs without tags play at their original level. To get tags for an older saved queue, play the album or playlist again.
+
+Streaming quality, volume leveling, the question about the queue, counting plays and the space for covers belong to your account on that device. The rest belongs to the device.
 
 ### Desktop controls
 

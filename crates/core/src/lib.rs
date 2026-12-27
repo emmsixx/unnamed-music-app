@@ -36,7 +36,7 @@ pub use playback::{SLEEP_MINUTES, Sleep};
 pub use playlists::{PlaylistAction, Playlists};
 pub use queue::Repeat;
 pub use session::Volume;
-pub use settings::{Account, COVER_LIMITS, Preferences, Quality};
+pub use settings::{Account, COVER_LIMITS, Leveling, Preferences, Quality};
 
 /// The release comes from the workspace. Distribution jobs also supply the
 /// build that is stamped into the native package.
@@ -279,6 +279,7 @@ pub enum Command {
     ToggleMute,
     Speed(u16),
     Quality(Quality),
+    Leveling(Leveling),
     ReportPlays(bool),
     CoverLimit(u32),
     AskReplace(bool),

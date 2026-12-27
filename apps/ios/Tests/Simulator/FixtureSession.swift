@@ -256,6 +256,7 @@ final class MusicSession: NSObject {
         case .signOut: view.connected = false
         case .dismissError: view.error = nil
         case .quality(let quality): view.quality = quality
+        case .leveling(let mode): view.leveling = mode
         case .reportPlays(let on): view.reportPlays = on
         case .coverLimit(let mib): view.coverLimit = mib
         case .askReplace(let on): view.askReplace = on

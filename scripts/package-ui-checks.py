@@ -18,7 +18,7 @@ def simulator_models(bindings):
     names = (
         "AppSnapshot DiscoveryView LogEvent PlaylistView PlaylistsView "
         "RateLimits ReleaseView TrackView Action RepeatMode RequestStage "
-        "AccountView QualityOption StreamQuality SleepTimer"
+        "AccountView QualityOption StreamQuality VolumeLeveling SleepTimer"
     )
     parts = ["// Generated for the offline UI checks.\nimport Foundation"]
     for name in names.split():
