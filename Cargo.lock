@@ -4195,7 +4195,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "music-audio"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "rtrb",
  "rubato",
@@ -4206,7 +4206,7 @@ dependencies = [
 
 [[package]]
 name = "music-core"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "imbl",
@@ -4231,7 +4231,7 @@ dependencies = [
 
 [[package]]
 name = "music-desktop"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4262,7 +4262,7 @@ dependencies = [
 
 [[package]]
 name = "music-discovery"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "music-http",
  "music-lidarr",
@@ -4277,7 +4277,7 @@ dependencies = [
 
 [[package]]
 name = "music-ffi"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "music-audio",
  "music-core",
@@ -4286,7 +4286,7 @@ dependencies = [
 
 [[package]]
 name = "music-http"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "httpdate",
  "reqwest",
@@ -4302,7 +4302,7 @@ dependencies = [
 
 [[package]]
 name = "music-lidarr"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "futures-util",
  "music-http",
@@ -4317,7 +4317,7 @@ dependencies = [
 
 [[package]]
 name = "music-navidrome"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "httpdate",
  "image",
@@ -4336,7 +4336,7 @@ dependencies = [
 
 [[package]]
 name = "music-storage"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "music-navidrome",
  "rusqlite",

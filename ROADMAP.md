@@ -2,9 +2,14 @@
 
 This page shows where the app is heading. The details of each item are in its [issue](https://github.com/emmsixx/unnamed-music-app/issues). There are no dates, and an open issue is not a promise that we will build it.
 
-## Next: 0.4.0
+## 0.4.0 release testing
 
-The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) is ready for release testing. It includes the sleep timer, queue replacement confirmation and volume leveling on both platforms. Desktop adds keyboard shortcuts, an option to keep the computer awake, media keys and system playback controls.
+The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) includes the sleep timer, queue replacement confirmation and volume leveling on both platforms. Desktop adds keyboard shortcuts, an option to keep the computer awake, media keys and system playback controls.
+
+## Todo after 0.4.0
+
+- Favorite the current song from the desktop or iPhone player ([#44](https://github.com/emmsixx/unnamed-music-app/issues/44))
+- Right-click menus for songs, albums, playlists, the queue and Now Playing on desktop ([#45](https://github.com/emmsixx/unnamed-music-app/issues/45))
 
 ## Later
 
@@ -21,7 +26,7 @@ The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) 
 
 - Filter and sort the playlist list ([#13](https://github.com/emmsixx/unnamed-music-app/issues/13))
 - Choose which Navidrome libraries to show ([#20](https://github.com/emmsixx/unnamed-music-app/issues/20))
-- Favorites and ratings ([#30](https://github.com/emmsixx/unnamed-music-app/issues/30))
+- Favorite albums, browse favorites and rate songs and albums ([#30](https://github.com/emmsixx/unnamed-music-app/issues/30))
 - Artist pages ([#33](https://github.com/emmsixx/unnamed-music-app/issues/33))
 
 **Apps**
