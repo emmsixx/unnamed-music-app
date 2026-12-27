@@ -77,6 +77,29 @@ fn decode(bytes: &[u8]) -> Loaded {
     Ok(Arc::new(RenderImage::new([Frame::new(pixels)])))
 }
 
+/// Give the system a small, orientation-correct thumbnail in a format
+/// AppKit understands, using the same decode limits as the player.
+#[cfg(target_os = "macos")]
+pub(super) async fn system_cover(path: Arc<Path>) -> Option<Vec<u8>> {
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+    let image = read_thumbnail(path).await.ok()?;
+    let size = image.size(0);
+    let mut rgba = image.as_bytes(0)?.to_vec();
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let mut bytes = Vec::new();
+    PngEncoder::new(&mut bytes)
+        .write_image(
+            &rgba,
+            size.width.0 as u32,
+            size.height.0 as u32,
+            ExtendedColorType::Rgba8,
+        )
+        .ok()?;
+    Some(bytes)
+}
+
 /// Colors for the player, from the cover it shows. Shares the decoder limit
 /// with the thumbnails and works on roughly 100 × 100 samples.
 pub(super) async fn read_palette(path: Arc<Path>) -> Option<Palette> {

@@ -64,6 +64,7 @@ Search the library by album, artist or song. When you find both **Albums** and *
 | Volume leveling | **Off** by default. **Song** evens out individual songs. **Album** keeps the loud and quiet parts of an album in proportion. | Both |
 | Ask before replacing the queue | Asks when you play something else after adding songs. On by default. | Both |
 | Count plays on Navidrome | Off by default. Counts a play after half a song or four minutes. Navidrome may pass it on to services you linked there. | Both |
+| System media controls | On by default. Shows the song in the system media panel and lets you use media keys and headset buttons. | Desktop |
 | Keep the computer awake | Off by default. Stops the system going to sleep while music plays. The screen can still turn off. Settings says so if the system refuses. | Desktop |
 | Saved covers | Shows the space used, clears it and sets the limit | Both |
 
@@ -72,6 +73,8 @@ Volume leveling changes the current song without restarting it. It uses the Repl
 Streaming quality, volume leveling, the question about the queue, counting plays and the space for covers belong to your account on that device. The rest belongs to the device.
 
 ### Desktop controls
+
+With **System media controls** on, use the media panel in Windows, Control Center on Mac or an MPRIS player on Linux. The panel follows the current song even when the window is hidden. Switch it off under **Settings → Playback** to hide the song and release the media keys. The shortcuts below still work in the app.
 
 | To | Use |
 | --- | --- |

@@ -29,7 +29,8 @@ A song can go into the current queue or a saved playlist. Read-only playlists re
 - Distinguish music available to play from requests awaiting import and indexing.
 - Let pitch follow speed from 0.50× to 2.00×. Keep switching to normal speed easy.
 - Speed changes rarely. On desktop keep it behind one button that stays quiet at 1× and stands out once the speed differs.
-- Keep looks and the output device on the device: light or dark, and on desktop also theme color, player color, animations and staying awake. Keep streaming quality, volume leveling, asking before the queue is replaced, counting plays and the space for covers with the account.
+- Save light or dark appearance on each device. Desktop also remembers theme color, player color, animations, output device, system media controls and staying awake. Keep streaming quality, volume leveling, asking before the queue is replaced, counting plays and the space for covers with the account.
+- Let a listener use media keys and headset buttons while another app has focus. By default, show the current song in the desktop system media panel. Switching off system media controls removes the song and releases those keys without affecting playback or in-app shortcuts.
 - Say in Settings what a choice does now, in one line. Changing the listener's server, such as counting plays, starts off.
 - Ask by default before throwing away a queue the listener added to. Playing an album or playlist over an untouched queue just plays.
 - Let the sleep timer pause where the listener can carry on. It belongs to one sitting and is never saved.

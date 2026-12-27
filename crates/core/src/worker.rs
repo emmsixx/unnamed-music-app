@@ -47,7 +47,7 @@ pub(super) enum Notice {
 }
 
 pub(super) enum Event {
-    Command(Command),
+    Command(Option<u64>, Command),
     Artwork(std::sync::Weak<Cover>),
     CoverReady(u64, tokio::task::Id, String, Option<SavedCover>),
     Apply(u64, Box<dyn FnOnce(&mut Worker) + Send>),
@@ -356,7 +356,11 @@ impl Worker {
             // slept past the timer, which must not stop what comes next.
             let slept = self.sleep_in().is_zero() && self.sleep_now();
             match event {
-                Ok(Event::Command(command)) => {
+                Ok(Event::Command(track, command))
+                    if track.is_none_or(|revision| {
+                        revision == self.snapshot.track_revision && self.queue.current().is_some()
+                    }) =>
+                {
                     // A pause or a seek ends the stretch heard so far.
                     self.count_play();
                     // That tap was on a Pause button.

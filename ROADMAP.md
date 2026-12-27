@@ -4,9 +4,7 @@ This page shows where the app is heading. The details of each item are in its [i
 
 ## Next: 0.4.0
 
-The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) adds controls people expect from a music player.
-
-- Media keys and system media controls on desktop ([#4](https://github.com/emmsixx/unnamed-music-app/issues/4))
+The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) is ready for release testing. It includes the sleep timer, queue replacement confirmation and volume leveling on both platforms. Desktop adds keyboard shortcuts, an option to keep the computer awake, media keys and system playback controls.
 
 ## Later
 

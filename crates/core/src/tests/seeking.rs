@@ -41,6 +41,31 @@ pub(super) async fn start_track(
 }
 
 #[tokio::test]
+async fn system_controls_only_act_on_the_displayed_occurrence() {
+    let (_root, _server, client, _out) = tones().await;
+    let first = client.snapshot().track_revision;
+    client.send_for_track(first, Command::Transport(Transport::Next));
+    client.send_for_track(first, Command::Transport(Transport::Previous));
+    client.send_for_track(first, Command::RemoteSeek(2_000));
+    client.send_for_track(first, Command::Transport(Transport::Pause));
+    client.checkpoint().await;
+    let next = client.snapshot();
+    assert_eq!(next.current, Some(1));
+    assert!(next.playing);
+    assert_eq!(client.position_ms(), 0);
+
+    client.send_for_track(next.track_revision, Command::Transport(Transport::Pause));
+    client.send_for_track(next.track_revision, Command::RemoteSeek(1_500));
+    client.checkpoint().await;
+    assert_eq!(client.position_ms(), 1_500);
+    assert!(!client.snapshot().playing);
+    client.send_for_track(next.track_revision, Command::Transport(Transport::Stop));
+    client.checkpoint().await;
+    assert_eq!(client.position_ms(), 0);
+    assert!(!client.snapshot().playing);
+}
+
+#[tokio::test]
 async fn changing_output_rate_preserves_speed_the_current_song_and_a_paused_seek() {
     let (_root, server, client, mut out) = tones().await;
     client.send(Command::Speed(150));

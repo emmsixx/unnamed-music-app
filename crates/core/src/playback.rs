@@ -660,6 +660,12 @@ impl Worker {
         }
         match action {
             Transport::Pause => self.halt(),
+            Transport::Stop => {
+                self.halt();
+                if self.engine.position_ms() != 0 {
+                    self.seek(0, true);
+                }
+            }
             Transport::Toggle if self.snapshot.playing => self.halt(),
             Transport::Play if self.output_until.is_some() => self.play_selection(false),
             Transport::Play | Transport::Toggle => {
