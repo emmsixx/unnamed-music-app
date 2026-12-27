@@ -1,5 +1,7 @@
 use super::*;
 use discovery::Catalog;
+use music_core::Transport;
+use shortcuts::Shortcut;
 use tracks::TrackSource;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -294,6 +296,9 @@ impl Shell {
                 window.blur(cx);
             }
         }));
+        subscriptions.push(cx.subscribe(&self.shortcuts, |this, _, shortcut, _| {
+            this.perform(*shortcut);
+        }));
         let owner = window.window_handle();
         subscriptions.push(
             cx.observe_keystrokes(move |this: &mut Self, event, window, cx| {
@@ -381,6 +386,25 @@ impl Shell {
                 cx.notify();
             },
         ));
+    }
+
+    /// The same limits as the buttons in the player.
+    fn perform(&self, shortcut: Shortcut) {
+        const STEP: i8 = 5;
+        let song = self.state.current.is_some();
+        let command = match shortcut {
+            Shortcut::PlayPause if song => Command::Transport(Transport::Toggle),
+            Shortcut::Previous if song => Command::Transport(Transport::Previous),
+            Shortcut::Next if self.state.can_skip_next => Command::Transport(Transport::Next),
+            Shortcut::PlayPause | Shortcut::Previous | Shortcut::Next => return,
+            Shortcut::Louder => Command::VolumeBy(STEP),
+            Shortcut::Quieter => Command::VolumeBy(-STEP),
+            Shortcut::Mute => Command::ToggleMute,
+        };
+        if matches!(command, Command::VolumeBy(_)) && self.state.playing {
+            self.client.prepare_adjustment();
+        }
+        self.client.send(command);
     }
 
     // Only handle unclaimed Escape presses. Native dialogs and search

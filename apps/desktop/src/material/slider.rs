@@ -184,6 +184,7 @@ pub fn slider(
         }
     };
     div()
+        .key_context(crate::shortcuts::IDLE)
         .w_full()
         .capture_any_mouse_down(move |event, _, cx| {
             set(&down, event.button == MouseButton::Left, cx);

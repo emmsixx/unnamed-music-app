@@ -35,6 +35,7 @@ symbols! {
     Check = "check",
     ChevronRight = "chevron_right",
     Close = "close",
+    Coffee = "coffee",
     Contrast = "contrast",
     Copy = "content_copy",
     Count = "bar_chart",
