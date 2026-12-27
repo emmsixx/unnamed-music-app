@@ -598,6 +598,7 @@ impl Worker {
                 self.controls_changed = Some(Instant::now());
             }
             Command::Quality(quality) => self.set_quality(quality),
+            Command::Leveling(mode) => self.set_leveling(mode),
             Command::ReportPlays(on) => self.set_report_plays(on),
             Command::CoverLimit(mib) => self.set_cover_limit(mib),
             Command::AskReplace(on) => self.set_ask_replace(on),
@@ -633,6 +634,7 @@ impl Worker {
         self.engine.stop();
         self.engine.set_speed(NORMAL);
         self.engine.set_volume(100);
+        self.engine.set_replay_gain(1.);
         for task in [
             &mut self.browse_task,
             &mut self.detail_task,

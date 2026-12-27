@@ -314,6 +314,13 @@ struct SettingsView: View {
                 } label: {
                     RowLabel("Streaming Quality", systemImage: "waveform")
                 }
+                Picker(selection: model.setting(\.leveling) { .leveling(mode: $0) }) {
+                    Text("Off").tag(VolumeLeveling.off)
+                    Text("Song").tag(VolumeLeveling.song)
+                    Text("Album").tag(VolumeLeveling.album)
+                } label: {
+                    RowLabel("Volume Leveling", systemImage: "speaker.wave.2")
+                }
                 Toggle(isOn: model.setting(\.askReplace) { .askReplace(on: $0) }) {
                     RowLabel("Ask Before Replacing Queue", systemImage: "list.bullet")
                 }
@@ -323,7 +330,7 @@ struct SettingsView: View {
             } header: {
                 FormHeader("Playback")
             } footer: {
-                Text("Navidrome converts larger files to MP3, from the next song. You are only asked about a queue you added songs to. Plays count after half a song or four minutes. Navidrome passes them on to services you linked there, such as Last.fm.")
+                Text("From the next song, Navidrome converts files above your limit to MP3. Leveling uses ReplayGain tags. Album keeps the volume differences between songs. The queue warning protects songs you added. Plays count after half a song or four minutes. Navidrome shares them with linked services such as Last.fm.")
                     .foregroundStyle(Color.supportingText)
             }
             Section(form: "Servers") {

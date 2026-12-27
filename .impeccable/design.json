@@ -1058,6 +1058,7 @@
     "dos": [
       "Do keep the cover's square footprint while artwork loads.",
       "Do use a Material role for every desktop color, with its \"on\" pair for content.",
+      "Do show Off, Song and Album for volume leveling in Playback. Use connected buttons on desktop and a menu picker on iPhone. Start on Off.",
       "Do expose the current selection and label icon buttons for assistive technology.",
       "Do preserve the queue and playback position during playlist edits."
     ],
@@ -1071,6 +1072,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "56ab1a77e5fb59c570dc857b52960eb7e6f8c0e54144be3d3c09d17c621d4810"
+    "digest": "19edd97750d8fbe421a3f5b56b887b6ac47f1ac227ed1e99ee2aeaa83febcde7"
   }
 }

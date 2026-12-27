@@ -3,7 +3,7 @@
 use super::*;
 use appearance::{Animations, Choices, Mode, PlayerColor};
 use gpui_component::scroll::ScrollableElement;
-use music_core::{COVER_LIMITS, Quality};
+use music_core::{COVER_LIMITS, Leveling, Quality};
 use sound::OutputDevice;
 
 const KIB: u64 = 1024;
@@ -387,6 +387,22 @@ impl Shell {
             None => "Plays each file as it is on your server",
             Some(_) => "MP3 for larger files, from the next song",
         };
+        let leveling = options(
+            "Volume leveling",
+            [
+                (Leveling::Off, "Off".into()),
+                (Leveling::Song, "Song".into()),
+                (Leveling::Album, "Album".into()),
+            ],
+            preferences.leveling,
+            |this, mode, _, _| this.client.send(Command::Leveling(mode)),
+            cx,
+        );
+        let leveling_detail = match preferences.leveling {
+            Leveling::Off => "Plays at the recorded level",
+            Leveling::Song => "Evens out songs with ReplayGain tags",
+            Leveling::Album => "Keeps volume differences within albums",
+        };
         let report = cx.listener(|this, on: &bool, _, _| {
             this.client.send(Command::ReportPlays(*on));
         });
@@ -437,6 +453,13 @@ impl Shell {
                 "Streaming quality",
                 quality_detail,
                 quality,
+                cx,
+            )))
+            .child(segment(false, false, cx).child(setting(
+                Symbol::Equalizer,
+                "Volume leveling",
+                leveling_detail,
+                leveling,
                 cx,
             )))
             .child(segment(false, false, cx).child(setting(

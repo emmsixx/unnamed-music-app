@@ -493,6 +493,7 @@ impl Worker {
         self.retire_reader();
         let current = self.playback_epoch;
         let voice = self.engine.begin(position, playing);
+        self.apply_leveling();
         self.snapshot.timeline_revision += 1;
         self.snapshot.current = Some(self.queue.cursor);
         self.snapshot.playing = playing;

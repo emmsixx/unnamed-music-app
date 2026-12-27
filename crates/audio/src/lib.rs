@@ -56,6 +56,7 @@ struct Clock {
     playing: AtomicBool,
     speed: AtomicU16,
     volume: AtomicU8,
+    replay_gain: AtomicU32,
     interaction: AtomicU32,
     start_ms: AtomicU32,
     rendered: AtomicU64,
@@ -147,6 +148,7 @@ impl Engine {
             playing: AtomicBool::new(false),
             speed: AtomicU16::new(NORMAL),
             volume: AtomicU8::new(100),
+            replay_gain: AtomicU32::new(1_f32.to_bits()),
             interaction: AtomicU32::new(0),
             start_ms: AtomicU32::new(0),
             rendered: AtomicU64::new(0),
@@ -247,9 +249,14 @@ impl Engine {
             self.prepare_adjustment();
         }
     }
+    /// Already limited by the recording's peak on the control worker.
+    /// The converter ramps the combined gain after resampling.
+    pub fn set_replay_gain(&self, multiplier: f32) {
+        self.clock.replay_gain.store(multiplier.to_bits(), Relaxed);
+    }
     fn gain(&self) -> f32 {
         let fraction = f32::from(self.clock.volume.load(Relaxed)) / 100.;
-        fraction * fraction
+        fraction * fraction * f32::from_bits(self.clock.replay_gain.load(Relaxed))
     }
     pub fn finished(&self) -> bool {
         self.clock.finished.load(Acquire) == self.clock.generation.load(Acquire)

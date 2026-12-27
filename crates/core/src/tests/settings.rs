@@ -352,3 +352,66 @@ async fn unreadable_settings_fall_back_to_the_defaults() {
     assert_eq!(state.preferences, Preferences::default());
     assert!(client.diagnostics().contains("preferences_unreadable"));
 }
+
+#[tokio::test]
+async fn leveling_changes_live_and_restores_the_tagged_queue() {
+    let root = tempfile::tempdir().unwrap();
+    let server = fixture(4).await;
+    Mock::given(path("/rest/getAlbum"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "subsonic-response":{"status":"ok","album":{"song":[
+                {"id":"1","suffix":"wav","duration":4,"replayGain":{
+                    "trackGain":-6.02,"albumGain":12,"trackPeak":0.4,"albumPeak":0.8
+                }},
+                {"id":"2","suffix":"wav","duration":4,"replayGain":{"trackGain":6}},
+                {"id":"3","suffix":"wav","duration":4}
+            ]}}
+        })))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    let (client, mut out) = Client::start(root.path().into(), 48_000, false);
+    assert_eq!(
+        sign_in(&client, &server).await.preferences.leveling,
+        Leveling::Off
+    );
+    client.send(Command::Volume(50));
+    play_album(&client, 0).await;
+
+    // The fixture peaks at 10,000. The app's 50% slider applies a quarter
+    // gain. Wait out the existing PCM and the short gain ramp on each switch.
+    let check = |samples: &[f32], multiplier: f32| {
+        let peak = samples.iter().copied().fold(0., f32::max);
+        assert!(
+            (peak - 2500. / 32768. * multiplier).abs() < 0.0001,
+            "{peak}"
+        );
+    };
+    for (mode, multiplier) in [
+        (Leveling::Off, 1.),
+        (Leveling::Song, 0.5),
+        (Leveling::Album, 1.25),
+    ] {
+        client.send(Command::Leveling(mode));
+        client.checkpoint().await;
+        let samples = listen(&client, &mut out, 14_400).await;
+        check(&samples[9600..], multiplier);
+    }
+    assert_eq!(requests(&server, "stream").await, ["1-raw"]);
+    assert_eq!(client.position_ms(), 900);
+    client.send(Command::SignOut);
+    wait(&client, |s| !s.connected).await;
+    drop(client);
+
+    let (client, mut out) = Client::start(root.path().into(), 48_000, false);
+    let back = sign_in(&client, &server).await;
+    assert_eq!(back.preferences.leveling, Leveling::Album);
+    client.send(Command::Transport(Transport::Play));
+    check(&listen(&client, &mut out, 4800).await, 1.25);
+    for index in 1..=2 {
+        client.send(Command::Transport(Transport::Next));
+        wait(&client, |s| s.current == Some(index)).await;
+        check(&listen(&client, &mut out, 4800).await, 1.);
+    }
+    assert_eq!(requests(&server, "getAlbum").await.len(), 1);
+}

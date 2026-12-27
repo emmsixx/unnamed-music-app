@@ -208,6 +208,9 @@ final class NativeMusicChecks: XCTestCase {
         tap(menu("Streaming Quality"))
         tap(app.buttons["192 kbps"])
         ready(menu("Streaming Quality, 192 kbps"))
+        tap(menu("Volume Leveling, Off"))
+        tap(app.buttons["Album"])
+        ready(menu("Volume Leveling, Album"))
         let plays = app.switches["Count Plays on Navidrome"]
         XCTAssertEqual(plays.value as? String, "0")
         plays.switches.firstMatch.tap()
