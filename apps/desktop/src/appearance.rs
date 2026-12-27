@@ -58,6 +58,8 @@ pub(super) struct Choices {
     pub output: Option<sound::OutputDevice>,
     /// Hold off sleep while music plays.
     pub awake: bool,
+    /// Older installations and unreadable choices use the system controls.
+    pub media_keys_off: bool,
 }
 
 impl Global for Choices {}
@@ -77,6 +79,7 @@ impl Choices {
                 }
                 "player" => choices.player = PlayerColor::named(value).unwrap_or_default(),
                 "awake" => choices.awake = value == "on",
+                "media-keys" => choices.media_keys_off = value == "off",
                 "output" => id = Some(value.to_owned()),
                 "output-name" => name = Some(value.to_owned()),
                 _ => {}
@@ -99,6 +102,9 @@ impl Choices {
         );
         if self.awake {
             text += "awake=on\n";
+        }
+        if self.media_keys_off {
+            text += "media-keys=off\n";
         }
         if let Some(output) = &self.output {
             // The names come from drivers. Keep each one on its own line.
@@ -285,6 +291,9 @@ impl Shell {
                 .update(cx, |player, cx| player.follow_accent(cx));
         }
         self.keep_awake(cx);
+        if after.media_keys_off != before.media_keys_off {
+            self.sync_media(window, cx);
+        }
         self.appearance.save(cx);
         cx.notify();
     }
@@ -319,6 +328,7 @@ mod tests {
                         name: "Speakers = Desk".into(),
                     }),
                     awake: true,
+                    media_keys_off: true,
                 };
                 store(&root, &choices).unwrap();
                 assert_eq!(load(&root), choices);

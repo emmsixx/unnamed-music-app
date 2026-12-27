@@ -425,6 +425,17 @@ impl Shell {
             window,
             cx,
         );
+        let media = cx.listener(|this, on: &bool, window, cx| {
+            this.choose(|c| c.media_keys_off = !on, window, cx);
+        });
+        let media = switch(
+            "media-keys",
+            "System media controls",
+            !cx.global::<Choices>().media_keys_off,
+            move |on, window, cx| media(&on, window, cx),
+            window,
+            cx,
+        );
         let awake = cx.global::<Choices>().awake;
         let hold = cx.listener(|this, on: &bool, window, cx| {
             let on = *on;
@@ -474,6 +485,13 @@ impl Shell {
                 "Count plays on Navidrome",
                 "Sent after half a song or four minutes. Navidrome passes plays on to services you linked there, such as Last.fm.",
                 plays,
+                cx,
+            )))
+            .child(segment(false, false, cx).child(setting(
+                Symbol::Next,
+                "System media controls",
+                "Show the song and use media keys or headset buttons",
+                media,
                 cx,
             )))
             .child(segment(false, true, cx).child(setting(

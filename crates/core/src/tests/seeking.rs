@@ -41,6 +41,58 @@ pub(super) async fn start_track(
 }
 
 #[tokio::test]
+async fn system_controls_only_act_on_the_displayed_occurrence() {
+    let (_root, _server, client, _out) = tones().await;
+    let first = client.snapshot().track_revision;
+    client.send_for_track(first, Command::Transport(Transport::Next));
+    client.send_for_track(first, Command::Transport(Transport::Previous));
+    client.send_for_track(first, Command::RemoteSeek(2_000));
+    client.send_for_track(first, Command::Transport(Transport::Pause));
+    client.checkpoint().await;
+    let next = client.snapshot();
+    assert_eq!(next.current, Some(1));
+    assert!(next.playing);
+    assert_eq!(client.position_ms(), 0);
+
+    client.send_for_track(next.track_revision, Command::Transport(Transport::Pause));
+    client.send_for_track(next.track_revision, Command::RemoteSeek(1_500));
+    client.checkpoint().await;
+    assert_eq!(client.position_ms(), 1_500);
+    assert!(!client.snapshot().playing);
+    client.send_for_track(next.track_revision, Command::Transport(Transport::Stop));
+    client.checkpoint().await;
+    assert_eq!(client.position_ms(), 0);
+    assert!(!client.snapshot().playing);
+}
+
+#[tokio::test]
+async fn system_controls_stop_commits_zero_even_if_the_next_play_fails() {
+    let (root, server, original, output) = tones().await;
+    let revision = original.snapshot().track_revision;
+    original.send_for_track(revision, Command::Transport(Transport::Pause));
+    // Even when the slider is already at zero, an unrendered seek still
+    // remembers the last heard position for recovery.
+    original.send_for_track(revision, Command::RemoteSeek(0));
+    original.send_for_track(revision, Command::Transport(Transport::Stop));
+    original.checkpoint().await;
+    drop(original);
+    drop(output);
+
+    let (client, _output) = Client::start(root.path().into(), 48_000, false);
+    client.send(Command::Connect(Connection {
+        server: server.uri(),
+        credentials: Credentials::ApiKey("private-seek-key".into()),
+    }));
+    let restored = wait(&client, |s| s.current == Some(0)).await;
+    assert!(!restored.playing);
+    assert_eq!(client.position_ms(), 0);
+    server.reset().await;
+    client.send_for_track(restored.track_revision, Command::Transport(Transport::Play));
+    wait(&client, |s| !s.playing && s.error.is_some()).await;
+    assert_eq!(client.position_ms(), 0);
+}
+
+#[tokio::test]
 async fn changing_output_rate_preserves_speed_the_current_song_and_a_paused_seek() {
     let (_root, server, client, mut out) = tones().await;
     client.send(Command::Speed(150));

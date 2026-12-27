@@ -236,6 +236,8 @@ impl TrackRow {
 pub enum Transport {
     Play,
     Pause,
+    /// A system Stop keeps the selection paused at the start.
+    Stop,
     Toggle,
     Next,
     Previous,
@@ -337,7 +339,13 @@ impl Client {
         (client, output)
     }
     pub fn send(&self, command: Command) {
-        let _ = self.tx.send(Event::Command(command));
+        let _ = self.tx.send(Event::Command(None, command));
+    }
+
+    /// An OS media panel can still be showing an earlier queue occurrence.
+    /// Check its revision where the command takes effect, after any queued skip.
+    pub fn send_for_track(&self, track_revision: u64, command: Command) {
+        let _ = self.tx.send(Event::Command(Some(track_revision), command));
     }
 
     /// Only the device worker may wait here, after recovering the unique

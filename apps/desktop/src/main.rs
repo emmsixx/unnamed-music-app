@@ -10,6 +10,7 @@ mod keyboard;
 mod layout;
 mod library;
 mod material;
+mod media;
 mod player;
 mod playlists;
 mod popup;
@@ -132,6 +133,7 @@ struct Shell {
     appearance: appearance::Appearance,
     outputs: settings::Outputs,
     shortcuts: Entity<shortcuts::Shortcuts>,
+    media: media::Media,
     awake: settings::Awake,
     route: Route,
     travel: Travel,
@@ -225,6 +227,7 @@ impl Shell {
             appearance,
             outputs: settings::Outputs::new(cx),
             shortcuts: cx.new(|cx| shortcuts::Shortcuts::new(window, cx)),
+            media: media::Media::default(),
             awake: settings::Awake::default(),
             route: Route::SignIn,
             travel: Travel::Across,
@@ -241,6 +244,7 @@ impl Shell {
             subscriptions: Vec::new(),
         };
         shell.bind_inputs(window, cx);
+        shell.sync_media(window, cx);
         shell
     }
 
@@ -310,6 +314,7 @@ impl Shell {
         self.shortcuts
             .update(cx, |keys, _| keys.enabled = self.state.connected);
         self.keep_awake(cx);
+        self.sync_media(window, cx);
         self.update_navigation(&previous, window, cx);
         if self.state.replacing != previous.replacing {
             self.ask_replace(window, cx);
