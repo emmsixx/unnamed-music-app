@@ -1,5 +1,5 @@
 ---
-name: Unnamed Music App
+name: Unnamed Music
 description: A Material 3 desktop player colored by the record it plays, and its native iPhone companion.
 colors:
   primary: "#8f4a4d"
@@ -98,7 +98,7 @@ components:
   tooltip: { backgroundColor: "{colors.inverse-surface}", textColor: "{colors.inverse-on-surface}", typography: "{typography.body-small}", rounded: "{rounded.xs}" }
 ---
 
-# Design System: Unnamed Music App
+# Design System: Unnamed Music
 
 The desktop app follows [Material 3](https://m3.material.io) with its expressive update. The iPhone app follows the platform and keeps its own rules. Every section says which one it describes. The tokens above are the desktop app's.
 

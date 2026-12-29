@@ -1,4 +1,4 @@
-# Unnamed Music App
+# Unnamed Music
 
 Keep this file in sync with the workspace, build commands, tests and approved decisions.
 Finish and polish the agreed MVP before expanding it. Get explicit approval for new features.
@@ -150,6 +150,6 @@ Use stable Rust with rustfmt and Clippy. Run from the repository root.
 - Use `cargo test --locked -p music-core buffering_notice` for the display delay and source clock. In the simulator, run `testBufferingNotice`, `testQueueBoundary`, `testRestoring` and the playlist refresh cases. Inspect recordings of `testCollectionReturn` and `testAlbumAndReturn` for blank frames and temporary cover placeholders. Check `testFastSwipes` and `testShortCaptionSwipe` in motion so short titles and artists stay visible. Use `testPlayerHeadingSizes` to check that the controls stay put when both lines wrap.
 - The Mac can be offline during CI builds. To reproduce a build locally, run `./scripts/build-ipa.sh` on macOS with full Xcode, XcodeGen, CMake, Python 3 and rustup. It generates bindings and the Xcode project from `apps/ios/project.yml` and writes `dist/UnnamedMusic-unsigned.ipa`. Target iOS 17 or later.
 
-See `README.md` for platform dependencies and device checks. The workflow in `.github/workflows/verify.yml` runs the desktop and shared Rust checks on pull requests or manual dispatch. The separate `.github/workflows/ipa.yml` runs the same device build script used on a local Mac.
+Keep `README.md` focused on the project overview and installation. Put playback instructions in `docs/listening.md`. See `docs/building.md` for platform dependencies and `docs/testing.md` for device checks. Update the listening and troubleshooting guides when behavior changes. The workflow in `.github/workflows/verify.yml` runs the desktop and shared Rust checks on pull requests or manual dispatch. The separate `.github/workflows/ipa.yml` runs the same device build script used on a local Mac.
 
 Use deterministic local fixtures for network tests. Never send test writes to a user's Navidrome or Lidarr instance. Test speed bounds, pitch, duration, seeking, queue transitions, duplicate playlist entries, stale removals, lost replies, duplicate requests, log redaction and API failures. Verify platform integrations on their actual targets and state what could not be run. A successful cross-build alone does not verify playback, Bluetooth or Feather installation.

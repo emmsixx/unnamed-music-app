@@ -8,7 +8,7 @@ if [[ $(uname -s) != Darwin ]]; then
     exit 1
 fi
 for tool in cargo rustup xcodebuild xcrun xcodegen cmake python3; do
-    command -v "$tool" >/dev/null || { echo "Missing required tool $tool. See README.md." >&2; exit 1; }
+    command -v "$tool" >/dev/null || { echo "Missing required tool $tool. See docs/building.md." >&2; exit 1; }
 done
 xcrun --sdk iphoneos --show-sdk-path >/dev/null
 ios="$root/apps/ios"
