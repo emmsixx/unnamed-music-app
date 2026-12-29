@@ -15,7 +15,7 @@ You'll need a Navidrome server and a listener account. The downloads below are p
 
 | Platform | How to install |
 | --- | --- |
-| Windows x64 | Download the unsigned `.exe` from [Releases](https://github.com/emmsixx/unnamed-music-app/releases). |
+| Windows x64 | Download the unsigned `.exe` from [Releases](https://github.com/emmsixx/unnamed-music-app/releases) and [run it directly](docs/building.md#run-on-windows). |
 | macOS and Linux | [Build the desktop app](docs/building.md#desktop) with Rust. |
 | iPhone · iOS 17 or later | Download the unsigned `.ipa` from [Releases](https://github.com/emmsixx/unnamed-music-app/releases), then [sign and install it](docs/building.md#install-on-iphone) with your own certificate. |
 

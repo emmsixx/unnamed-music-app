@@ -1,4 +1,4 @@
-# Unnamed Music App
+# Unnamed Music
 
 <!-- impeccable:product-schema 1 -->
 
@@ -36,4 +36,4 @@ A song can go into the current queue or a saved playlist. Read-only playlists re
 - Let the sleep timer pause where the listener can carry on. It belongs to one sitting and is never saved.
 - Leave volume leveling off until the listener chooses Song or Album. Use ReplayGain to even out songs or keep an album’s quieter songs quiet. Apply changes during playback without moving the volume slider.
 - Keep desktop app volume beside the speed button. Restore volume and mute with the listening session. On iPhone, use system volume.
-- Use the listener's own server metadata and artwork. A permanent product name is undecided.
+- Use the listener's own server metadata and artwork.

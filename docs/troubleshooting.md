@@ -49,7 +49,7 @@ Logs omit server URLs, credentials, search text, track names and response bodies
 
 Compare `authenticated_after_ms` with `restored_after_ms` to separate server verification from local database and queue restoration. If storage reports `open_failed`, playback may still work without saving progress.
 
-For a slow song start, filter on `audio.start`. Events ending in `opened_after_ms` measure how long it took to open the stream or buffered file. `rendered_after_ms` marks the first observed output. Your audio device can add further delay. After two seconds, look for one of these clues.
+For a slow song start, filter on `audio.start`. Events ending in `opened_after_ms` measure how long it took to open the stream or buffered file. If the player reused an existing source, look for `source_reused_after_ms` instead. `rendered_after_ms` marks the first observed output. Your audio device can add further delay. After two seconds, look for one of these clues.
 
 | Event | What the player was waiting for |
 | --- | --- |
@@ -77,7 +77,7 @@ Filter on `audio.seek`. Positions refer to the original track. Timings ending in
 
 | Events | Meaning |
 | --- | --- |
-| `requested_ms`, `remote_requested_ms` | Target from the app or the iPhone's system controls |
+| `requested_ms`, `remote_requested_ms` | Target from the app or system media controls |
 | `paused_at_ms` | The jump will load on Play |
 | `navidrome.stream  mp3_fallback` | The original could not be decoded and the app requested MP3 from Navidrome |
 | `server_offset_ms` | How far into the song Navidrome was asked to start the MP3 stream |
@@ -93,7 +93,7 @@ Filter on `audio.seek`. Positions refer to the original track. Timings ending in
 
 ### Quality and buffering
 
-The player asks for the original unless the song exceeds your quality limit or the app can't decode it. In either case, Navidrome supplies MP3. After a format fallback, seeking requests a fresh MP3 stream for that queue entry. Changing songs or retrying a failed stream uses your current quality setting.
+The player requests the original by default. If you set a quality cap, it asks Navidrome for MP3 when the song's bitrate exceeds the cap or is unknown. The player also requests MP3 if it can't decode the original format. After that fallback, seeking requests a fresh MP3 stream for that queue entry. Changing songs or retrying a failed stream uses your current quality setting.
 
 The player buffers up to 2 MiB of encoded audio. It normally keeps about 160 ms of decoded music ready. Playback can start with about 40 ms or one device block, whichever is longer. The buffer shortens during speed or volume adjustments. Mute silences queued samples while playback continues.
 

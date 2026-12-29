@@ -2,6 +2,16 @@
 
 For prebuilt Windows and iPhone downloads, see [Releases](https://github.com/emmsixx/unnamed-music-app/releases). The first two 0.4.0 alphas still show 0.3.3 in their filenames and in Settings. Use the build number to tell them apart.
 
+## Run on Windows
+
+The Windows x64 `.exe` runs without an installer. SmartScreen may warn you because the app is unsigned. Only run a download you trust.
+
+1. Open PowerShell in the download folder and run `Get-FileHash -Algorithm SHA256 .\filename.exe`, replacing `filename.exe` with the actual name.
+2. Compare the result with the SHA-256 in the matching GitHub Actions build summary. If they differ, delete the file.
+3. Double-click the verified file to start the player.
+
+## Get the source
+
 To build from source, install [stable Rust with rustup](https://rustup.rs/) and clone the repository.
 
 ```sh
@@ -11,7 +21,7 @@ cd unnamed-music-app
 
 ## Desktop
 
-Install CMake and a C/C++ toolchain. If CMake 4 rejects the bundled Opus build, set `CMAKE_POLICY_VERSION_MINIMUM=3.5` in your environment.
+Once you have [the source](#get-the-source), install CMake and a C/C++ toolchain. If CMake 4 rejects the bundled Opus build, set `CMAKE_POLICY_VERSION_MINIMUM=3.5` in your environment.
 
 ### Linux
 
@@ -24,7 +34,7 @@ sudo apt-get install build-essential cmake pkg-config libasound2-dev libdbus-1-d
 
 ### macOS
 
-Install full Xcode with the Metal toolchain. Check that `xcrun metal --version` works.
+Install full Xcode and check `xcrun metal --version`. If the Metal compiler is missing, run `xcodebuild -downloadComponent MetalToolchain` and check again.
 
 ### Windows
 
@@ -50,7 +60,7 @@ You need iOS 17 or later and your own signing certificate.
 
 ### Build an IPA on macOS
 
-Install full Xcode with the iPhoneOS SDK, Python 3, CMake and XcodeGen. With Rust installed, the following commands install the Homebrew tools and build the app.
+[Get the source](#get-the-source) and install full Xcode with the iPhoneOS SDK and Python 3. From the repository root, install CMake and XcodeGen with Homebrew and build the app.
 
 ```sh
 brew install cmake xcodegen
@@ -71,10 +81,12 @@ Distribution builds are manual. Use a repository where you have write access, su
 | iPhone | Build unsigned IPA | `gh workflow run ipa.yml --ref main` |
 | Both with the same build number | Build unsigned IPA with **Also build Windows x64** | `gh workflow run ipa.yml --ref main -f windows=true` |
 
-Check the commit in the successful run before downloading from its summary. The IPA stays in Artifacts for 14 days. Download the IPA directly and keep the symbols archive separate. Never upload signing credentials or server credentials to run a build.
+Check the commit in the successful run before downloading from its summary. The Windows executable, IPA and symbols archive stay in **Artifacts** for 14 days. For iPhone, download the IPA directly and keep the symbols archive separate. Never upload signing credentials or server credentials to run a build.
 
 ### Identify a build
 
-Settings and the diagnostics log show the release from [Cargo.toml](../Cargo.toml) and a build number. For example, `8.1` is the first attempt at run 8. A rerun becomes `8.2`. Local IPA builds use a three-part UTC timestamp. The packaging script checks the release and build against the app's Info.plist.
+Settings and the diagnostics log show the release from [Cargo.toml](../Cargo.toml). Local desktop builds show `(development)` unless you set a numeric `MUSIC_BUILD_NUMBER` at compile time.
+
+In GitHub Actions, build `8.1` is the first attempt at run 8. A rerun becomes `8.2`. Local IPA builds use a three-part UTC timestamp. The packaging script checks the release and build against the app's Info.plist.
 
 Before distributing binaries, review the [third-party notices](../THIRD_PARTY.md) and [device checks](testing.md#before-a-release).
