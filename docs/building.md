@@ -7,7 +7,7 @@ For prebuilt Windows and iPhone downloads, see [Releases](https://github.com/emm
 The Windows x64 `.exe` runs without an installer. SmartScreen may warn you because the app is unsigned. Only run a download you trust.
 
 1. Open PowerShell in the download folder and run `Get-FileHash -Algorithm SHA256 .\filename.exe`, replacing `filename.exe` with the actual name.
-2. Compare the result with the SHA-256 in the matching GitHub Actions build summary. If they differ, delete the file.
+2. Follow the build link in the release notes, such as **build 14.1** for the second alpha. In the GitHub Actions summary, find the **Windows x64** section and compare its SHA-256 with your result. If they differ, delete the file.
 3. Double-click the verified file to start the player.
 
 ## Get the source
@@ -73,7 +73,9 @@ The versioned IPA in `dist/` contains one app under `Payload/`. Keep the matchin
 
 ## Build with GitHub Actions
 
-Distribution builds are manual. Use a repository where you have write access, such as your own fork. Enable Actions there if necessary. From that repository's **Actions** tab, select a workflow, choose **Run workflow** and pick the branch you pushed. With the GitHub CLI, run one of these commands from your clone.
+Distribution builds are manual. Use a repository where you have write access, such as your own fork. Enable Actions there if necessary. From that repository's **Actions** tab, select a workflow, choose **Run workflow** and pick the branch you pushed.
+
+With the GitHub CLI, replace `main` with your branch in the commands below. To target your fork explicitly, add `-R OWNER/REPO` with your fork's owner and repository name.
 
 | Output | Workflow | Command |
 | --- | --- | --- |

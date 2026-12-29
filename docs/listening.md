@@ -19,7 +19,7 @@ Cached matches can appear while Navidrome responds. Loading more results leaves 
 ## Control playback
 
 - **Speed** ranges from 0.50× to 2.00× in steps of 0.01×. Pitch follows speed. The clock shows your position in the original song. On desktop, click the current speed for the slider and presets at 0.75×, 1×, 1.25× and 1.5×. On iPhone, HT is 0.75× and DT is 1.50×.
-- **Seek** by dragging the playhead and releasing it. On iPhone you can also tap the bar. While paused, you can change your mind as often as you like. Only the last position loads when you press Play.
+- **Seek** by clicking or tapping the bar, or drag the playhead and release it. While paused, you can change your mind as often as you like. Only the last position loads when you press Play.
 - **Volume** on desktop affects this app alone. Click the speaker to mute or restore the last level. The app remembers both per account. On iPhone use the device volume controls.
 - **Sleep timer** is the moon in the player or in Now Playing on iPhone. Pick 15, 30, 45 or 60 minutes, or stop at the end of the song or album. At a song or album boundary the next song waits for Play. Quitting or signing out clears the timer.
 

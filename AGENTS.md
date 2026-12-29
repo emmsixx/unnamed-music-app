@@ -1,4 +1,4 @@
-# Unnamed Music App
+# Unnamed Music
 
 Keep this file in sync with the workspace, build commands, tests and approved decisions.
 Finish and polish the agreed MVP before expanding it. Get explicit approval for new features.

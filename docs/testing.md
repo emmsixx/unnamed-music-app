@@ -20,8 +20,8 @@ python3 scripts/test_package.py
 | Pitch, source time and stream continuity across all 151 speeds | `cargo test --locked -p music-core all_speed_steps` |
 | Sign-in and queue restore with locked storage | `cargo test --locked -p music-core worker::restore` |
 | Saving an album request before submitting it | `cargo test --locked -p music-core tests::requests` |
-| Seeks during pauses, slow reads and rejected ranges | `cargo test --locked -p music-core tests::seeking` |
-| Desktop layout, input, media controls and playback devices | `cargo test --locked -p music-desktop` |
+| System media commands, paused seeks, slow reads and rejected ranges | `cargo test --locked -p music-core tests::seeking` |
+| Desktop layout, input and playback devices | `cargo test --locked -p music-desktop` |
 
 With FFmpeg and the libmp3lame, libopus and libvorbis encoders installed, run `cargo test --locked -p music-core seek_formats -- --ignored`. The tests generate MP3, AAC, ALAC, Opus, Vorbis, FLAC and WAV tracks. They compare each seek with uninterrupted playback, including AAC trimming at 44.1 and 48 kHz.
 

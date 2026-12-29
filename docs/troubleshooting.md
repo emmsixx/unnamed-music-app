@@ -80,6 +80,7 @@ Filter on `audio.seek`. Positions refer to the original track. Timings ending in
 | `requested_ms`, `remote_requested_ms` | Target from the app or system media controls |
 | `paused_at_ms` | The jump will load on Play |
 | `navidrome.stream  mp3_fallback` | The original could not be decoded and the app requested MP3 from Navidrome |
+| `navidrome.stream  limited_to_kbps` | The app requested MP3 at the selected quality cap |
 | `server_offset_ms` | How far into the song Navidrome was asked to start the MP3 stream |
 | `buffered_opened_after_ms`, `source_reused_after_ms` | The player used a complete in-memory track or reopened a known source |
 | `window_reused_bytes` | How many bytes were already available from the new read position on a large track |
@@ -93,7 +94,9 @@ Filter on `audio.seek`. Positions refer to the original track. Timings ending in
 
 ### Quality and buffering
 
-The player requests the original by default. If you set a quality cap, it asks Navidrome for MP3 when the song's bitrate exceeds the cap or is unknown. The player also requests MP3 if it can't decode the original format. After that fallback, seeking requests a fresh MP3 stream for that queue entry. Changing songs or retrying a failed stream uses your current quality setting.
+The player requests the original by default. If you set a quality cap, it asks Navidrome for MP3 when the song's bitrate exceeds the cap or is unknown. The player also requests MP3 if it can't decode the original format.
+
+In both cases, seeking requests a fresh MP3 stream at the same quality. Changing songs, replaying a song (including Repeat One) or retrying a failed stream uses your current quality setting.
 
 The player buffers up to 2 MiB of encoded audio. It normally keeps about 160 ms of decoded music ready. Playback can start with about 40 ms or one device block, whichever is longer. The buffer shortens during speed or volume adjustments. Mute silences queued samples while playback continues.
 
