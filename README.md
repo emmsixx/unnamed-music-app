@@ -1,35 +1,44 @@
-# <img src="assets/icon.svg" width="40" alt=""> Unnamed Music
+<h1 align="center">
+  <img src="assets/icon.svg" width="88" alt=""><br>
+  Unnamed Music
+</h1>
 
-A native [Navidrome](https://www.navidrome.org/) player for Windows, macOS, Linux and iPhone.
+<p align="center">
+  A native <a href="https://www.navidrome.org/">Navidrome</a> client for Windows, macOS, Linux and iOS.<br>
+  Stream your music and manage playlists. Optional <a href="https://lidarr.audio/">Lidarr</a> integration adds album requests.
+</p>
 
-[Downloads](https://github.com/emmsixx/unnamed-music-app/releases) · [Build from source](docs/building.md) · [Listening guide](docs/listening.md) · [Roadmap](ROADMAP.md)
+<p align="center">
+  <a href="https://github.com/emmsixx/unnamed-music-app/releases">Downloads</a> ·
+  <a href="docs/listening.md">User guide</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="https://github.com/emmsixx/unnamed-music-app/issues">Issues</a>
+</p>
+
+## Installation
+
+You'll need an account on a Navidrome server. Windows and iOS downloads are currently in alpha.
+
+| Platform | Installation |
+| --- | --- |
+| Windows x64 | [Download the unsigned `.exe`](https://github.com/emmsixx/unnamed-music-app/releases) and [run it directly](docs/building.md#run-on-windows). |
+| macOS and Linux | [Build from source](docs/building.md#desktop). |
+| iPhone (iOS 17+) | [Download the unsigned `.ipa`](https://github.com/emmsixx/unnamed-music-app/releases) and [sign it with your own certificate](docs/building.md#install-on-iphone). |
+
+<details>
+<summary>Desktop screenshot</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.png">
-  <img src="docs/images/library-light.png" alt="Recently added albums on desktop, with First Light by June Arcade playing at 1.25×">
+  <img src="docs/images/library-light.png" alt="Unnamed Music showing the album library and playback controls on Linux">
 </picture>
 
-## Get started
+</details>
 
-You'll need a Navidrome server and a listener account. The downloads below are prereleases.
+## Contributing
 
-| Platform | How to install |
-| --- | --- |
-| Windows x64 | Download the unsigned `.exe` from [Releases](https://github.com/emmsixx/unnamed-music-app/releases) and [run it directly](docs/building.md#run-on-windows). |
-| macOS and Linux | [Build the desktop app](docs/building.md#desktop) with Rust. |
-| iPhone · iOS 17 or later | Download the unsigned `.ipa` from [Releases](https://github.com/emmsixx/unnamed-music-app/releases), then [sign and install it](docs/building.md#install-on-iphone) with your own certificate. |
-
-Enter your server address, including any path like `/navidrome`. Sign in with your username and password or an API key. Pick an album from **Recently added** or search for a song.
-
-## While you listen
-
-- **Change the speed** from 0.50× to 2.00×. Pitch rises and falls with the speed, like a turntable.
-- **Edit a playlist** on Navidrome without changing the queue you're listening to.
-- **Set the sleep timer** for 15, 30, 45 or 60 minutes, or let the current song or album finish.
-- **Find a missing album** in Discover. If you use Lidarr, [request just that album](docs/listening.md#request-an-album) and track its progress in Requests.
-
-[Keyboard shortcuts](docs/listening.md#desktop-shortcuts) · [Troubleshooting](docs/troubleshooting.md) · [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md)
+See the [contributing guide](CONTRIBUTING.md) for development setup, bug reports and pull requests. [Report security issues privately](SECURITY.md).
 
 ## License
 
-Unnamed Music is licensed under the [Mozilla Public License 2.0](LICENSE). [Third-party software and artwork](THIRD_PARTY.md) have their own licenses.
+[Mozilla Public License 2.0](LICENSE) · [Third-party notices](THIRD_PARTY.md)

@@ -1,6 +1,6 @@
 # Listening to your library
 
-[Install the app](../README.md#get-started) · [Settings](#settings) · [Desktop shortcuts](#desktop-shortcuts) · [Troubleshooting](troubleshooting.md)
+[Install the app](../README.md#installation) · [Settings](#settings) · [Desktop shortcuts](#desktop-shortcuts) · [Troubleshooting](troubleshooting.md)
 
 ## Connect to Navidrome
 
