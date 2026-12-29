@@ -9,3 +9,9 @@ xcuserdata/
 *.dSYM/
 *.sqlite*
 .env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.mobileprovision
+/.claude/worktrees/
