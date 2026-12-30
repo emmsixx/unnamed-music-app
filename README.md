@@ -16,7 +16,7 @@
 </p>
 
 > [!NOTE]
-> Unnamed Music is an experiment. It's still early days, so expect bugs and a bit of jank.
+> Unnamed Music is an experiment. It's still early days, so expect bugs and hella jank.
 
 ## Installation
 
