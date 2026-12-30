@@ -29,6 +29,14 @@ On an otherwise idle machine, run `cargo test --release --locked -p music-core m
 
 For a disposable Navidrome library with audible tracks and artwork, set `MUSIC_TEST_URL` to its `http://127.0.0.1:PORT` base address. Supply `MUSIC_TEST_KEY` or both `MUSIC_TEST_USER` and `MUSIC_TEST_PASSWORD` through the environment. Run `cargo test --locked -p music-core local_navidrome_playback -- --ignored --nocapture`. Keep credentials out of the repository.
 
+## Desktop UI
+
+Check the native window at 1190 × 800 and 850 × 640, including 125% scaling. Try both appearances and reduced motion. On Windows, check the title bar too.
+
+- Click Next, then press Space. Playback should pause. Reach Next with Tab and press Space again. This time it should skip. On X11, hold Space to check for unwanted repeats.
+- Load another page with the keyboard. Check focus on the first new row and again after resizing. Try long titles and missing artwork.
+- Cancel a seek by switching windows. Change outputs during playback, then relaunch with the selected device unavailable.
+
 ## Swift and iPhone
 
 With Swift and Python 3 on Linux or macOS, run `./scripts/test-swift.sh`. It generates temporary bindings and checks navigation, gestures, output changes, interruptions and playback against a local library. It doesn't need a simulator, audio device or signing identity.

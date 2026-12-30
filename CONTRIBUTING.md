@@ -11,7 +11,7 @@ Search the [existing issues](https://github.com/emmsixx/unnamed-music-app/issues
 ## Make a change
 
 1. Fork the repository and create a branch from `main`. Follow the [build guide](docs/building.md).
-2. Keep the change focused. Check [PRODUCT.md](PRODUCT.md) for listening behavior, [DESIGN.md](DESIGN.md) for UI conventions and [AGENTS.md](AGENTS.md) for the detailed engineering notes.
+2. Keep the change focused. See [how the player works](PRODUCT.md), [UI guidelines](DESIGN.md) and [engineering notes](AGENTS.md).
 3. Run the [checks for the affected platforms](docs/testing.md). Use synthetic tracks and disposable local servers. Never send test writes to someone's library.
 4. Open a pull request explaining what changed, how you checked it and anything you couldn't test. Include before and after screenshots for visible changes. If the PR completes an issue, add `Closes #123` with its number and update [ROADMAP.md](ROADMAP.md) in the same PR.
 
