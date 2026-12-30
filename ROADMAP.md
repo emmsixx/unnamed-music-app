@@ -1,6 +1,6 @@
 # Roadmap
 
-This page shows where the app is heading. The details of each item are in its [issue](https://github.com/emmsixx/unnamed-music-app/issues). There are no dates, and an open issue is not a promise that we will build it.
+We track the backlog in [GitHub issues](https://github.com/emmsixx/unnamed-music-app/issues). There are no release dates here, and opening an issue doesn't commit us to building it.
 
 ## 0.4.0 release testing
 
@@ -49,14 +49,24 @@ These conflict with how the app works today or raise a question we have not sett
 - **A first screen you can change ([#35](https://github.com/emmsixx/unnamed-music-app/issues/35))** would replace the fixed start on recent albums and search.
 - **Custom request headers ([#38](https://github.com/emmsixx/unnamed-music-app/issues/38))** would help with protected servers, but the values are secrets.
 
-## Not planned
+## Ideas to revisit
 
-- **Pitch that stays put when speed changes.** Pitch following speed is the point of the speed control.
-- **Lyrics, social features and CarPlay.** They are outside what this app is for.
+These are open questions for after the MVP.
+
+- **Preserve pitch.** If you're learning a part by ear, you might want to slow it down without changing the key. An optional switch could do that. Pitch would still follow speed by default.
+- **Lyrics.** The player could show [lyrics from Navidrome](https://www.navidrome.org/docs/developers/subsonic-api/#media-retrieval) and highlight the current line when timestamps are available.
+- **Listen together.** Could two friends use [SharePlay](https://developer.apple.com/documentation/groupactivities) to listen in sync on their iPhones? The simplest case is when both can already play the same song on the same Navidrome server.
+- **Remote control.** While music plays on your computer, you could use a paired phone on the same network to pause, skip or adjust the volume.
+- **Continue on another device.** You could save your queue and position on desktop and pick up on your phone. [Navidrome has one shared queue per account](https://www.navidrome.org/docs/developers/subsonic-api/#bookmarks-and-play-queue), so the app should ask before replacing either the saved queue or the one on your device.
+- **Themes and fonts.** Would a palette and a font picker be enough? Both apps could apply those choices to their own controls. Custom CSS would need a way to translate style rules into GPUI and SwiftUI.
+- **CarPlay.** What would you want on the dashboard beyond play, pause and skip?
+
+## Out of scope for now
+
 - **Offline downloads.** The app streams from your own server.
-- **Cloud sync, push notifications and remote control.** Each needs a service besides your Navidrome server or another way into the app.
+- **A separate cloud sync service.** Navidrome already stores your library and playlists. For moving settings between devices, there's a proposal to [export and import a file](https://github.com/emmsixx/unnamed-music-app/issues/37).
+- **Push notifications.** The app checks album requests while it's open and when you come back to it.
 - **Sending plays again after a lost connection.** Navidrome may already have counted them.
-- **Custom CSS, fonts and themes.** The app has one design, with a choice of colors on desktop.
 
 ## Suggesting something
 
