@@ -53,6 +53,8 @@ These conflict with how the app works today or raise a question we have not sett
 
 These are open questions for after the MVP.
 
+- **Speed presets.** Desktop and iPhone could share five buttons labeled **0.5×**, **0.75×**, **1.0×**, **1.25×** and **1.5×**. Screen readers would announce the same numeric speeds.
+- **Editable presets.** If you often listen at **0.9×**, you could replace one of the default buttons with that speed instead of adjusting the slider each time.
 - **Preserve pitch.** If you're learning a part by ear, you might want to slow it down without changing the key. An optional switch could do that. Pitch would still follow speed by default.
 - **Lyrics.** The player could show [lyrics from Navidrome](https://www.navidrome.org/docs/developers/subsonic-api/#media-retrieval) and highlight the current line when timestamps are available.
 - **Listen together.** Could two friends use [SharePlay](https://developer.apple.com/documentation/groupactivities) to listen in sync on their iPhones? The simplest case is when both can already play the same song on the same Navidrome server.

@@ -100,7 +100,7 @@ In both cases, seeking requests a fresh MP3 stream at the same quality. Changing
 
 The player buffers up to 2 MiB of encoded audio. It normally keeps about 160 ms of decoded music ready. Playback can start with about 40 ms or one device block, whichever is longer. The buffer shortens during speed or volume adjustments. Mute silences queued samples while playback continues.
 
-High-bitrate songs can take a little longer to start, particularly at Double Time. The app gives audio priority over cover downloads. Cached covers can still appear. Each account has separate local metadata, artwork and playback state.
+High-bitrate songs can take a little longer to start, particularly at 1.5× speed. The app gives audio priority over cover downloads. Cached covers can still appear. Each account has separate local metadata, artwork and playback state.
 
 You may see a request for the next song in Navidrome's logs while the last samples of the current one play. Pausing or seeking cancels that request. The queue and clock switch at the song boundary.
 

@@ -315,7 +315,7 @@ Tap the artwork or song text to open Now Playing. On iOS 18 and later use the sy
 
 **iPhone player sheet** shows artwork up to 360pt wide, a leading title and artist, elapsed and remaining time and centered transport. At standard text sizes reserve two lines each for the title and artist. Center them vertically as one group without an empty line between them. Keep the seek bar and controls in place when either wraps. In landscape at 520pt wide or more, position the artwork beside the controls. Stack them at accessibility text sizes and in portrait. Give transport buttons at least 44 × 44pt and tint active modes. Open speed in an adjustable sheet. Put the sleep timer in a menu at the top right, a moon that fills and tints once set. Name the clock time it pauses at. Push the queue as a list positioned at the current occurrence, then let the listener scroll freely. Use system volume. On both platforms, preview elapsed time during a drag and commit one seek on release. Discard the preview if the track changes.
 
-**Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. On iPhone, select HT at 0.75×, 1× at 1.00× and DT at 1.50× and show two decimals in the full player. The mini-player shows speed only away from 1.00×.
+**Speed** ranges from 0.50× to 2.00× in 0.01× steps. Pitch follows speed. The current iPhone presets select 0.75×, 1× and 1.5×. Show two decimals in the full player. The mini-player shows speed only away from 1.00×.
 
 ### Requests
 
