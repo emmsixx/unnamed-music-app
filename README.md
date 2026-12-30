@@ -15,6 +15,9 @@
   <a href="https://github.com/emmsixx/unnamed-music-app/issues">Issues</a>
 </p>
 
+> [!NOTE]
+> Unnamed Music is an experiment. It's still early days, so expect bugs and a bit of jank.
+
 ## Installation
 
 You'll need an account on a Navidrome server. Windows and iOS downloads are currently in alpha.
