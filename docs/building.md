@@ -91,4 +91,8 @@ Settings and the diagnostics log show the release from [Cargo.toml](../Cargo.tom
 
 In GitHub Actions, build `8.1` is the first attempt at run 8. A rerun becomes `8.2`. Local IPA builds use a three-part UTC timestamp. The packaging script checks the release and build against the app's Info.plist.
 
-Before distributing binaries, review the [third-party notices](../THIRD_PARTY.md) and [device checks](testing.md#before-a-release).
+### Prepare a release
+
+Bump the workspace minor version for features and the patch version for fixes. Update `Cargo.lock` in the same change. Keep the IPA unsigned for Feather and avoid dependencies on a specific signing team, bundle ID or restricted entitlements.
+
+Verify the commit, build number and artifact hashes. Review the [third-party notices](../THIRD_PARTY.md) and [device checks](testing.md#before-a-release).
