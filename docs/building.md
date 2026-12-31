@@ -1,15 +1,5 @@
 # Build and install Unnamed Music
 
-For prebuilt Windows and iPhone downloads, see [Releases](https://github.com/emmsixx/unnamed-music-app/releases). The first two 0.4.0 alphas still show 0.3.3 in their filenames and in Settings. Use the build number to tell them apart.
-
-## Run on Windows
-
-The Windows x64 `.exe` runs without an installer. SmartScreen may warn you because the app is unsigned. Only run a download you trust.
-
-1. Open PowerShell in the download folder and run `Get-FileHash -Algorithm SHA256 .\filename.exe`, replacing `filename.exe` with the actual name.
-2. Follow the build link in the release notes, such as **build 14.1** for the second alpha. In the GitHub Actions summary, find the **Windows x64** section and compare its SHA-256 with your result. If they differ, delete the file.
-3. Double-click the verified file to start the player.
-
 ## Get the source
 
 To build from source, install [stable Rust with rustup](https://rustup.rs/) and clone the repository.
@@ -54,7 +44,7 @@ The first build compiles GPUI and the audio codecs. Omit `--release` for faster 
 
 You need iOS 17 or later and your own signing certificate.
 
-1. Download the file ending in `-unsigned.ipa` from [Releases](https://github.com/emmsixx/unnamed-music-app/releases) and save it to Files. You can also [build it on a Mac](#build-an-ipa-on-macos).
+1. [Build the unsigned IPA on a Mac](#build-an-ipa-on-macos) or [use GitHub Actions](#build-with-github-actions) and save the IPA to Files.
 2. Open the IPA in [Feather](https://github.com/claration/feather), sign it with your certificate and install it. Keep the same signing identity and bundle identifier across updates if you want to keep your app data and Keychain access.
 3. If your server is on your local network, allow local network access. Use an address the phone can reach. On the phone, `localhost` means the phone itself.
 
