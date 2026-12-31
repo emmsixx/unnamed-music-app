@@ -1,5 +1,17 @@
 # Build and install Unnamed Music
 
+Find unsigned Windows and iPhone builds, SHA-256 checksums and third-party notices on the [Releases page](https://github.com/emmsixx/unnamed-music-app/releases). For macOS and Linux, [build from source](#desktop).
+
+## Run on Windows
+
+The Windows x64 `.exe` runs without an installer. SmartScreen may warn you because the app is unsigned.
+
+1. Download the `.exe` and `SHA256SUMS.txt` from the same release.
+2. Open PowerShell in the download folder and run `Get-FileHash -Algorithm SHA256 .\filename.exe`, replacing `filename.exe` with the actual filename.
+3. Compare the hash with the entry for that file in `SHA256SUMS.txt`. If they differ, delete the download. If they match and you trust the source, double-click the `.exe` to start the player.
+
+If Windows reports that `VCRUNTIME140.dll` is missing, install [Microsoft's latest x64 Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) and try again.
+
 ## Get the source
 
 To build from source, install [stable Rust with rustup](https://rustup.rs/) and clone the repository.
@@ -44,7 +56,7 @@ The first build compiles GPUI and the audio codecs. Omit `--release` for faster 
 
 You need iOS 17 or later and your own signing certificate.
 
-1. [Build the unsigned IPA on a Mac](#build-an-ipa-on-macos) or [use GitHub Actions](#build-with-github-actions) and save the IPA to Files.
+1. Download the file ending in `-unsigned.ipa` from [Releases](https://github.com/emmsixx/unnamed-music-app/releases) and save it to Files. You can also [build it on a Mac](#build-an-ipa-on-macos) or [use GitHub Actions](#build-with-github-actions).
 2. Open the IPA in [Feather](https://github.com/claration/feather), sign it with your certificate and install it. Keep the same signing identity and bundle identifier across updates if you want to keep your app data and Keychain access.
 3. If your server is on your local network, allow local network access. Use an address the phone can reach. On the phone, `localhost` means the phone itself.
 
@@ -73,7 +85,7 @@ With the GitHub CLI, replace `main` with your branch in the commands below. To t
 | iPhone | Build unsigned IPA | `gh workflow run ipa.yml --ref main` |
 | Both with the same build number | Build unsigned IPA with **Also build Windows x64** | `gh workflow run ipa.yml --ref main -f windows=true` |
 
-Check the commit in the successful run before downloading from its summary. The Windows executable, IPA and symbols archive stay in **Artifacts** for 14 days. For iPhone, download the IPA directly and keep the symbols archive separate. Never upload signing credentials or server credentials to run a build.
+Check the commit in the successful run before downloading from its summary. The Windows executable, IPA and symbols archive stay in **Artifacts** for up to 14 days. For iPhone, download the IPA directly and keep the symbols archive separate. Never upload signing credentials or server credentials to run a build.
 
 ### Identify a build
 
@@ -85,4 +97,4 @@ In GitHub Actions, build `8.1` is the first attempt at run 8. A rerun becomes `8
 
 Bump the workspace minor version for features and the patch version for fixes. Update `Cargo.lock` in the same change. Keep the IPA unsigned for Feather and avoid dependencies on a specific signing team, bundle ID or restricted entitlements.
 
-Verify the commit, build number and artifact hashes. Review the [third-party notices](../THIRD_PARTY.md) and [device checks](testing.md#before-a-release).
+Verify the commit, build number and artifact hashes. Review the [device checks](testing.md#before-a-release). Include `SHA256SUMS.txt` and the applicable [third-party notices](../THIRD_PARTY.md) with the downloads. Link to the exact source commit in the release notes.

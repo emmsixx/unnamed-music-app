@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/building.md">Build guide</a> ·
+  <a href="https://github.com/emmsixx/unnamed-music-app/releases">Downloads</a> ·
   <a href="docs/listening.md">User guide</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="https://github.com/emmsixx/unnamed-music-app/issues">Issues</a>
@@ -20,12 +20,13 @@
 
 ## Installation
 
-You'll need an account on a Navidrome server. You can build the app locally or use [GitHub Actions on your fork](docs/building.md#build-with-github-actions).
+You'll need an account on a Navidrome server. Windows and iPhone builds are in alpha.
 
 | Platform | Installation |
 | --- | --- |
-| Windows, macOS and Linux | [Build and run the desktop player](docs/building.md#desktop). |
-| iPhone (iOS 17+) | [Build an IPA and sign it with your own certificate](docs/building.md#install-on-iphone). |
+| Windows x64 | [Download the unsigned `.exe`](https://github.com/emmsixx/unnamed-music-app/releases) and [run it directly](docs/building.md#run-on-windows). |
+| macOS and Linux | [Build from source](docs/building.md#desktop). |
+| iPhone (iOS 17+) | [Download the unsigned `.ipa`](https://github.com/emmsixx/unnamed-music-app/releases) and [sign it with your own certificate](docs/building.md#install-on-iphone). |
 
 <details>
 <summary>Desktop screenshot</summary>
