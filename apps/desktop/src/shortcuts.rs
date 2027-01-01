@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 pub(super) const IDLE: &str = "SpaceIdle";
 
 /// X11 never says that a key is held. It repeats the press, either without a
-/// release or right after one, faster than anyone lets go and presses again.
-const REPEAT: Duration = Duration::from_millis(40);
+/// release or right after one. Allow for rendering a newly opened dialog
+/// between the two events before interpreting another press as confirmation.
+const REPEAT: Duration = Duration::from_millis(120);
 /// Longer than the wait before a held key starts to repeat. A release that
 /// went to another window is forgotten after this.
 const HOLD: Duration = Duration::from_secs(1);
@@ -57,7 +58,7 @@ pub(super) struct Shortcuts {
     clicked: bool,
     claimed: Option<Shortcut>,
     /// Another of these from the same key before then is still the same press.
-    held: Option<(Shortcut, String, Instant)>,
+    held: Option<(Keystroke, Instant)>,
     _keys: Subscription,
 }
 
@@ -87,24 +88,39 @@ impl Shortcuts {
 
     fn pressed(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.claimed = None;
-        if !self.enabled
-            || window.has_active_dialog(cx)
-            || event
-                .context_stack
-                .iter()
-                .any(|c| c.contains(super::menu::CONTEXT))
-        {
+        if !self.enabled {
             return;
         }
         let stroke = &event.keystroke;
+        let key = stroke.key.as_str();
+        let menu = event
+            .context_stack
+            .iter()
+            .any(|c| c.contains(super::menu::CONTEXT));
+        // A menu or button can disappear on the first release that X11
+        // synthesizes. Don't let the repeats activate the new focus, even
+        // if it is a dialog or the playlist name field.
+        let now = cx.background_executor().now();
+        if let Some((held, until)) = &mut self.held
+            && held == stroke
+            && now < *until
+        {
+            *until = now + HOLD;
+            cx.stop_propagation();
+            return;
+        }
+        if window.has_active_dialog(cx) {
+            return;
+        }
         let focused = window.focused(cx);
         if matches!(
-            stroke.key.as_str(),
+            key,
             "tab" | "up" | "down" | "left" | "right" | "home" | "end"
         ) {
             let before = focused.clone();
             cx.defer_in(window, move |this, window, cx| {
-                if window.focused(cx) != before {
+                // The menu moves one focus handle between its items.
+                if menu || window.focused(cx) != before {
                     this.clicked = false;
                 }
             });
@@ -112,7 +128,16 @@ impl Shortcuts {
         if window.has_focused_input(cx) {
             return;
         }
-        let Some(shortcut) = Shortcut::of(stroke, stroke.modifiers.secondary(cx)) else {
+        let shortcut = Shortcut::of(stroke, stroke.modifiers.secondary(cx));
+        if menu && matches!(key, "escape" | "tab")
+            || self.x11 && (key == "enter" || shortcut.is_some_and(|s| !s.repeats()))
+        {
+            self.held = Some((stroke.clone(), now + HOLD));
+        }
+        if menu {
+            return;
+        }
+        let Some(shortcut) = shortcut else {
             return;
         };
         let for_control = focused.as_ref().is_some_and(|focus| {
@@ -120,23 +145,10 @@ impl Shortcuts {
                 && *focus != self.home
                 && !event.context_stack.iter().any(|c| c.contains(IDLE))
         });
-        // Even for a control, as holding Space on it can turn it off.
-        let mut repeated = false;
-        if self.x11 && !shortcut.repeats() {
-            let now = cx.background_executor().now();
-            repeated = self
-                .held
-                .as_ref()
-                .is_some_and(|(held, _, until)| *held == shortcut && now < *until);
-            self.held = Some((shortcut, stroke.key.clone(), now + HOLD));
-        }
         if shortcut == Shortcut::PlayPause && for_control {
             return;
         }
         cx.stop_propagation();
-        if repeated {
-            return;
-        }
         if self.home.contains_focused(window, cx) {
             // The event itself follows and says whether the key is held.
             self.claimed = Some(shortcut);
@@ -172,10 +184,10 @@ impl Shortcuts {
             .capture_key_up(move |event, _, cx| {
                 let now = cx.background_executor().now();
                 up.update(cx, |this, _| {
-                    if let Some((_, key, until)) = &mut this.held
-                        && *key == event.keystroke.key
+                    if let Some((held, until)) = &mut this.held
+                        && held.key == event.keystroke.key
                     {
-                        *until = now + REPEAT;
+                        *until = if this.x11 { now + REPEAT } else { now };
                     }
                 });
             })

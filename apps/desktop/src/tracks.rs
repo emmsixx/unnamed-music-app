@@ -180,9 +180,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(track) = source.tracks(&self.state).get(index) else {
+            return;
+        };
         self.scroll.chooser = UniformListScrollHandle::new();
         self.adding = Some(playlists::AddSong {
-            track: source.tracks(&self.state)[index].clone(),
+            track: track.clone(),
             source,
             index,
             active: (source == TrackSource::Queue && self.state.current == Some(index))

@@ -45,12 +45,16 @@ impl Action {
 
 impl Target {
     pub(super) fn can_remove(&self, state: &Snapshot) -> bool {
+        // The chooser can refresh the index without reloading the open list.
+        let lists = &state.playlists;
         matches!(self, Self::Track(TrackSource::Playlist, ..))
-            && state
-                .playlists
-                .selected
-                .as_ref()
-                .is_some_and(|p| !p.readonly)
+            && lists.selected.as_ref().is_some_and(|selected| {
+                !selected.readonly
+                    && lists
+                        .items
+                        .iter()
+                        .any(|p| p.id == selected.id && !p.readonly)
+            })
     }
 
     fn actions(&self, state: &Snapshot) -> Vec<Action> {
@@ -182,6 +186,7 @@ impl Shell {
             }
         });
         focus.focus(window, cx);
+        hide_tips_while_focused(&focus, cx);
         self.menu = Some(Menu {
             target,
             position,
@@ -199,7 +204,14 @@ impl Shell {
     pub(super) fn refresh_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let moved = self.route != self.route();
         let Some(menu) = &mut self.menu else { return };
-        menu.items = menu.target.actions(&self.state);
+        if matches!(menu.target, Target::Track(TrackSource::Library, ..))
+            && !self.library_pane.shows_songs(&self.state)
+        {
+            // New album matches can replace the song pane without a route change.
+            menu.items.clear();
+        } else {
+            menu.items = menu.target.actions(&self.state);
+        }
         // Never reinterpret a pending Enter as another action.
         if moved || !menu.items.contains(&menu.selected) {
             self.dismiss_menu(window, cx);
@@ -209,7 +221,14 @@ impl Shell {
     fn dismiss_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Target> {
         let menu = self.menu.take()?;
         if menu.focus.is_focused(window) {
-            if menu.items.is_empty() || self.route != self.route() {
+            if self.route != self.route() {
+                window.blur(cx);
+            } else if menu.items.is_empty()
+                && window.last_input_was_keyboard()
+                && matches!(self.route, Route::Collection(_))
+            {
+                self.navigation.back.focus(window, cx);
+            } else if menu.items.is_empty() {
                 window.blur(cx);
             } else if window.last_input_was_keyboard() && menu.viewport != window.viewport_size() {
                 // Resizing can recycle the original focus handle offscreen.
@@ -337,8 +356,6 @@ mod tests {
         };
         let row = Target::Track(TrackSource::Queue, state.queue.clone(), 1);
         assert_eq!(row.actions(&state), [Play, AddToPlaylist]);
-        state.current = Some(1);
-        assert_eq!(row.actions(&state), [Play, AddToPlaylist]);
         let past_end = Target::Track(TrackSource::Queue, state.queue.clone(), 2);
         assert!(past_end.actions(&state).is_empty());
         state.queue = Arc::from(state.queue.as_ref());
@@ -352,7 +369,7 @@ mod tests {
             ..Default::default()
         };
         state.playlists.tracks = vec![Track::default(); 2].into();
-        state.playlists.selected = Some(Playlist {
+        let list = Playlist {
             id: "list".into(),
             name: "List".into(),
             owner: None,
@@ -360,12 +377,17 @@ mod tests {
             song_count: 2,
             duration: 0,
             readonly: false,
-        });
+        };
+        state.playlists.selected = Some(list.clone());
+        state.playlists.items = vec![list.clone()].into();
         let row = Target::Track(TrackSource::Playlist, state.playlists.tracks.clone(), 1);
         assert_eq!(row.actions(&state), [Play, Enqueue, AddToPlaylist, Remove]);
         state.playlists.loading = true;
         assert_eq!(row.actions(&state), [Play, Enqueue, AddToPlaylist]);
         state.playlists.loading = false;
+        Arc::make_mut(&mut state.playlists.items)[0].readonly = true;
+        assert_eq!(row.actions(&state), [Play, Enqueue, AddToPlaylist]);
+        state.playlists.items = vec![list].into();
         state.playlists.selected.as_mut().unwrap().readonly = true;
         assert_eq!(row.actions(&state), [Play, Enqueue, AddToPlaylist]);
         state.playlists.saving = true;

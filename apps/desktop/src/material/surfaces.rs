@@ -31,17 +31,24 @@ pub fn supporting(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
-// GPUI may finish the hover delay after a right click. Keep both pending
-// and already visible tips from covering a menu opened under the pointer.
+// Check focus directly, as the key context still describes the previous
+// frame when a menu opens underneath an already visible tooltip.
+struct HideTips(WeakFocusHandle);
+impl Global for HideTips {}
+
+pub fn hide_tips_while_focused(focus: &FocusHandle, cx: &mut App) {
+    cx.set_global(HideTips(focus.downgrade()));
+}
+
 struct Tip(AnyView);
 
 impl Render for Tip {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let menu = window
-            .context_stack()
-            .iter()
-            .any(|c| c.contains(crate::menu::CONTEXT));
-        div().when(!menu, |el| el.child(self.0.clone()))
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hidden = cx
+            .try_global::<HideTips>()
+            .and_then(|tips| tips.0.upgrade())
+            .is_some_and(|focus| focus.is_focused(window));
+        div().when(!hidden, |el| el.child(self.0.clone()))
     }
 }
 

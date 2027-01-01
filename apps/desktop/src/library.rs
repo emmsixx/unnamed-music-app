@@ -310,6 +310,10 @@ pub(super) struct LibraryPane {
 }
 
 impl LibraryPane {
+    pub(super) fn shows_songs(&self, state: &Snapshot) -> bool {
+        !state.results.is_empty() && (self.show_songs || state.albums.is_empty())
+    }
+
     pub(super) fn album_scroll(&self, recent: bool) -> (usize, &VirtualListScrollHandle) {
         let grid = if recent { &self.recent } else { &self.results };
         (grid.shape.map_or(1, |shape| shape.columns), &grid.scroll)
@@ -564,7 +568,7 @@ impl Shell {
                 )
             });
         }
-        if !s.results.is_empty() && (self.library_pane.show_songs || s.albums.is_empty()) {
+        if self.library_pane.shows_songs(s) {
             body.child(self.long_tracks(TrackSource::Library, layout, cx))
         } else {
             body.child(self.grid(layout, cx))

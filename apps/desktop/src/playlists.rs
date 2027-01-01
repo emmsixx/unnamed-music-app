@@ -391,7 +391,9 @@ impl Shell {
     ) {
         let lists = &self.state.playlists;
         let Some(info) = &lists.selected else { return };
-        let song = &lists.tracks[index];
+        let Some(song) = lists.tracks.get(index) else {
+            return;
+        };
         let detail = format!(
             "Remove “{}” by {} from “{}” on Navidrome?",
             song.title, song.artist, info.name
