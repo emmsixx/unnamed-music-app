@@ -286,6 +286,7 @@ pub struct AppSnapshot {
     pub playlists: PlaylistsView,
     pub queue: Arc<TrackList>,
     pub now_playing: Option<TrackView>,
+    pub favorite: Option<Favorite>,
     pub duration_ms: u32,
     pub current_album_id: Option<String>,
     pub current: Option<u32>,
@@ -315,6 +316,17 @@ pub struct AppSnapshot {
     /// None until the covers on disk have been measured.
     pub cover_bytes: Option<u64>,
     pub clearing_covers: bool,
+}
+
+pub type Favorite = core::Favorite;
+
+#[uniffi::remote(Enum)]
+pub enum Favorite {
+    Loading,
+    Ready(bool),
+    /// The last confirmed value while the change is in flight.
+    Saving(bool),
+    Unavailable,
 }
 
 #[derive(uniffi::Enum)]
@@ -533,6 +545,13 @@ pub enum Action {
     Leveling {
         mode: VolumeLeveling,
     },
+    SetFavorite {
+        track_revision: u64,
+        favorite: bool,
+    },
+    RefreshFavorite {
+        track_revision: u64,
+    },
 }
 
 impl From<Action> for Command {
@@ -547,6 +566,14 @@ impl From<Action> for Command {
             Action::Shuffle => Self::Transport(Transport::Shuffle),
             Action::Repeat => Self::Transport(Transport::Repeat),
             Action::Seek { ms, track_revision } => Self::Seek { ms, track_revision },
+            Action::SetFavorite {
+                track_revision,
+                favorite,
+            } => Self::SetFavorite {
+                track_revision,
+                favorite,
+            },
+            Action::RefreshFavorite { track_revision } => Self::RefreshFavorite { track_revision },
             Action::RemoteSeek { ms } => Self::RemoteSeek(ms),
             Action::Speed { rate } => Self::Speed(rate),
             Action::Library { query } => Self::Library(query),
@@ -675,6 +702,7 @@ impl From<&Snapshot> for AppSnapshot {
                 duration: s.duration(),
                 ..track(t)
             }),
+            favorite: s.current_favorite(),
             duration_ms: s.duration_ms(),
             current_album_id: s.now_playing().and_then(|t| t.album_id.clone()),
             current: s.current.map(|i| i as u32),

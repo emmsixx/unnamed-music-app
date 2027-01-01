@@ -51,6 +51,7 @@ Use an adaptive grid of 144–280 pt covers with 16 pt column gaps and 20 pt row
 - **Playlists.** Separate song actions from the play target. Confirm removal by title and position. Keep read-only playlists playable. During refresh, leave rows in place, show progress in the toolbar and wait for permissions before enabling edits. Keep failed edits and Refresh visible above the player.
 - **Requests.** Explain external lookups before listing artists. Use one Lidarr editor from Settings, Discover and Requests. Confirm the album and artist. Distinguish waiting for release, downloading, importing and waiting for Navidrome. Offer playback only when Navidrome resolves the songs.
 - **Player.** Keep Previous available to restart the song. Disable Next at the queue boundary. Preview seeks during a drag and discard the preview if the song changes. Show Buffering only after 500 ms on the same timeline. Clear it on pause or recovery.
+- **Favorites.** Fill the heart for a confirmed favorite. Keep its place with a progress indicator during reads and saves. Show a refresh arrow when the status is unknown.
 - **Speed.** Use a 0.50×–2.00× slider in 0.01× steps. Show two decimals in the editor. Select a preset only on an exact match. Both apps offer 0.75×, 1× and 1.5×. Desktop also offers 1.25×.
 - **Feedback.** Label icon buttons for assistive technology. Show selection with a symbol or shape as well as color. Place failures beside the affected content with a recovery action. Filtering Diagnostics changes the list only. Copy and Share include the full log.
 
@@ -59,7 +60,6 @@ Use an adaptive grid of 144–280 pt covers with 16 pt column gaps and 20 pt row
 Put the title, artist and favorite button on the left, transport above seek in the center, and speed, sleep timer and app volume on the right. With an empty queue, hide the favorite button and disable transport and seek. Leave the other controls available.
 
 - Use [Material buttons](../apps/desktop/src/material) at 32, 40 or 56 px. Pressed pills square off. Fill Shuffle, Repeat and the timer when active. Fill the speed button whenever speed differs from 1×. Show the timer’s stop time in its tooltip.
-- Fill the heart for a confirmed favorite. Keep its place with a progress indicator during reads and saves. Show a refresh arrow when the status is unknown.
 - Open speed and timer [popups](../apps/desktop/src/popup.rs) 8 px above their button. Focus the main control. Escape or an outside press closes the popup and restores focus. Consume that press. Slower and Faster step to the next multiple of 0.05×.
 - Use GPUI sliders. Volume runs from 0 to 100% and shows its value on drag or focus. Flatten the seek wave while paused or scrubbing. Cancel a seek on Escape or focus loss.
 - In Settings, describe the current choice in one line. Use switches for on/off, connected buttons for two to four choices and radio rows for devices. Mark the selected theme color with a check.
@@ -77,5 +77,5 @@ Use the system tab accessory from iOS 26.1 and a safe-area bar on older versions
 
 - Swipe left for Next or right for the previous track. Move only the caption, up to 64 pt, keeping short text visible. Check the final angle, distance and track before sending one command on release. Expose available skips to VoiceOver. With Reduce Motion keep everything still.
 - Tap the cover or title to open Now Playing. Share the decoded cover and return to the same bar across song changes. Use the system zoom from iOS 18 and a standard sheet on iOS 17 or with Reduce Motion.
-- In [Now Playing](../apps/ios/Music/Player.swift), cap artwork at 360 pt. Place it beside the controls in landscape from 520 pt wide. Stack at accessibility sizes. Reserve two lines each for title and artist at standard sizes so controls stay put.
+- In [Now Playing](../apps/ios/Music/Player.swift), cap artwork at 360 pt. Place it beside the controls in landscape from 520 pt wide. Stack at accessibility sizes. Put the heart beside the song title. Reserve two lines each for title and artist at standard sizes so controls stay put.
 - Open speed in a sheet and the timer in a menu. Open the queue at the current occurrence, then allow free scrolling. Use system volume.

@@ -169,6 +169,7 @@ final class MusicSession: NSObject {
             } else {
                 select(config.contains("-LateTrack") ? 24 : 0)
             }
+            if config.contains("-FavoriteUnavailable") { view.favorite = .unavailable }
         }
     }
     @objc private func applyAppearance(_ note: Notification) {
@@ -183,6 +184,7 @@ final class MusicSession: NSObject {
         view.buffering = false
         view.showBuffering = false
         view.nowPlaying = tracks[i]
+        view.favorite = .ready(false)
         view.durationMs = 184_551
         view.trackRevision += 1
         view.currentAlbumId = "a\(i)"
@@ -247,6 +249,11 @@ final class MusicSession: NSObject {
                 }
             }
         case .previousTrack: select(Int(view.current ?? 0) - 1)
+        case .refreshFavorite(let revision) where revision == view.trackRevision:
+            view.favorite = .ready(true)
+        case .setFavorite(let revision, let favorite) where revision == view.trackRevision:
+            guard case .ready = view.favorite else { break }
+            view.favorite = .ready(favorite)
         case .speed(let rate): view.speed = rate
         case .seek(let ms, _):
             sourceTime = ms

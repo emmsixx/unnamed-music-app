@@ -100,6 +100,21 @@ class MusicHandler(BaseHTTPRequestHandler):
         elif url.path == "/music/rest/stream" and query.get("id") == ["tone-180"]:
             self.server.playing.set()
             self.write_body("audio/wav", self.audio)
+        elif url.path == "/music/rest/getSong" and query.get("id") == ["tone-180"]:
+            # The first response is incomplete. Only a fresh read can tell
+            # the player that this song is already a favorite.
+            if self.server.favorite_unavailable:
+                self.server.favorite_unavailable = False
+                self.reply()
+            else:
+                song = dict(id="tone-180", title="Study 180", isDir=False)
+                if self.server.favorite:
+                    song["starred"] = "2026-12-01T00:00:00Z"
+                self.reply(song=song)
+        elif url.path in ("/music/rest/star", "/music/rest/unstar") and query.get("id") == ["tone-180"]:
+            self.server.favorite = url.path == "/music/rest/star"
+            self.server.favorite_writes.append(self.server.favorite)
+            self.reply()
         else:
             self.send_error(404)
 
@@ -111,6 +126,8 @@ class MusicHandler(BaseHTTPRequestHandler):
         elif path == "/music/rest/search3" and query.get("query") == ["First"]:
             hit = dict(id="first-song", albumId="first", title="Study", duration=6, suffix="wav")
             self.reply(searchResult3={"album": [self.navigation_albums[0]], "song": [hit]})
+        elif path == "/music/rest/getSong" and query.get("id") == ["first-song"]:
+            self.reply(song=dict(id="first-song", title="Study", isDir=False))
         elif path == "/music/rest/stream" and query.get("id") == ["first-song"]:
             # The navigation check skips between duplicate occurrences
             # immediately. Rust cancels the superseded request mid-write.
@@ -139,6 +156,9 @@ def main(executable, directory):
         server.playing = threading.Event()
         server.lock = threading.Lock()
         server.covers = []
+        server.favorite = True
+        server.favorite_unavailable = True
+        server.favorite_writes = []
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -154,6 +174,8 @@ def main(executable, directory):
         expected = [f"cover-{i}" for i in (1, 2, 3, 4, 135, 179, 180)]
         if sorted(server.covers) != sorted(expected):
             raise AssertionError("Only visible and playing covers should reach the server once each")
+        if server.favorite_writes != [False, True]:
+            raise AssertionError("Expected one unstar and one star of the playing song")
 
 
 if __name__ == "__main__":

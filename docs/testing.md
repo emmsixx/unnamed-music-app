@@ -42,7 +42,7 @@ Check the native window at 1190 × 800 and 850 × 640, including 125% scaling. T
 
 ## Swift and iPhone
 
-With Swift and Python 3 on Linux or macOS, run `./scripts/test-swift.sh`. It generates temporary bindings and checks navigation, gestures, output changes, interruptions and playback against a local library. It doesn't need a simulator, audio device or signing identity.
+With Swift and Python 3 on Linux or macOS, run `./scripts/test-swift.sh`. It generates temporary bindings and checks navigation, gestures, output changes, interruptions and playback against a local library. It also checks that changing favorites preserves the queue and audio timeline. It doesn't need a simulator, audio device or signing identity.
 
 To prepare the offline simulator tests on either platform, run
 

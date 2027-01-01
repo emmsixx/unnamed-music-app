@@ -8,7 +8,6 @@ The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) 
 
 ## Todo after 0.4.0
 
-- Bring the desktop player’s favorite song button to iPhone ([#44](https://github.com/emmsixx/unnamed-music-app/issues/44))
 - Desktop menus for albums, playlists and Now Playing ([#45](https://github.com/emmsixx/unnamed-music-app/issues/45)). Song and queue rows already support right-click and Shift + F10.
 
 ## Later

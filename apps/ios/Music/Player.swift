@@ -306,7 +306,16 @@ struct PlayerSheet: View {
                 .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: view.playing)
             VStack(spacing: layout.sideBySide ? 8 : 16) {
                 VStack(spacing: layout.sideBySide ? 0 : 4) {
-                    heading(track)
+                    HStack(spacing: 12) {
+                        heading(track)
+                        if let favorite = view.favorite {
+                            favoriteButton(favorite, revision: view.trackRevision)
+                                .font(.title2.weight(.semibold))
+                                .frame(width: 44, height: 44)
+                                .accessibilityIdentifier("nowPlaying.favorite")
+                                .id(view.trackRevision)
+                        }
+                    }
                     PlaybackPosition(durationMs: view.durationMs, revision: view.trackRevision)
                         .id(view.trackRevision)
                 }
@@ -314,6 +323,23 @@ struct PlayerSheet: View {
                 playerActions(view)
             }
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder private func favoriteButton(_ favorite: Favorite, revision: UInt64) -> some View {
+        switch favorite {
+        case .ready(let selected):
+            TransportButton(
+                selected ? "Remove from favorites" : "Add to favorites",
+                selected ? "heart.fill" : "heart",
+                .setFavorite(trackRevision: revision, favorite: !selected), selected: selected)
+        case .loading:
+            ProgressView().accessibilityLabel("Checking favorites")
+        case .saving(let selected):
+            ProgressView().accessibilityLabel(selected ? "Removing from favorites" : "Adding to favorites")
+        case .unavailable:
+            TransportButton("Refresh favorite status", "arrow.clockwise", .refreshFavorite(trackRevision: revision))
+                .accessibilityHint("Checks Navidrome without changing your favorites")
         }
     }
 
