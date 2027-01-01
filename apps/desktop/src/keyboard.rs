@@ -24,6 +24,8 @@ struct RowFocus {
 pub(super) struct Navigation {
     row: Option<RowFocus>,
     pub catalog: Option<discovery::CatalogOrigin>,
+    /// The view before Go to album. A rejected request leaves it unchanged.
+    pub player_album_origin: Option<u64>,
     pub back: FocusHandle,
     pub more: FocusHandle,
 }
@@ -33,6 +35,7 @@ impl Navigation {
         Self {
             row: None,
             catalog: None,
+            player_album_origin: None,
             back: cx.focus_handle().tab_stop(true),
             more: cx.focus_handle().tab_stop(true),
         }
@@ -138,22 +141,28 @@ impl Shell {
         let Some(song) = self.adding.take() else {
             return;
         };
+        cx.notify();
+        if !window.last_input_was_keyboard() {
+            return;
+        }
+        let Some((source, index)) = song.row else {
+            self.player.read(cx).song_focus.clone().focus(window, cx);
+            return;
+        };
         // Shuffle can move the playing occurrence while the chooser is open.
         let index = if song.active == Some(self.state.track_revision) {
-            self.state.current.unwrap_or(song.index)
+            self.state.current.unwrap_or(index)
         } else {
-            song.index
+            index
         };
-        if window.last_input_was_keyboard()
-            && self
-                .track_list(song.source)
-                .0
-                .get(index)
-                .is_some_and(|row| row.id == song.track.id)
+        if self
+            .track_list(source)
+            .0
+            .get(index)
+            .is_some_and(|row| row.id == song.track.id)
         {
-            self.focus_row(Collection::Tracks(song.source), index, window, cx);
+            self.focus_row(Collection::Tracks(source), index, window, cx);
         }
-        cx.notify();
     }
 
     pub(super) fn update_navigation(
@@ -162,10 +171,22 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let return_to_player = self.state.detail.is_none()
+            && previous.detail.is_some()
+            && self
+                .navigation
+                .player_album_origin
+                .take()
+                .is_some_and(|origin| previous.album_revision != origin);
         if !window.last_input_was_keyboard() || self.adding.is_some() || !self.state.connected {
             return;
         }
-        if previous.detail.is_none() && self.state.detail.is_some()
+        // Go to album can replace another open album without visiting the grid.
+        let opened_album =
+            self.state.detail.is_some() && previous.album_revision != self.state.album_revision;
+        if return_to_player {
+            self.player.read(cx).song_focus.clone().focus(window, cx);
+        } else if opened_album
             || self.page == Page::Playlists
                 && previous.playlists.selected.is_none()
                 && self.state.playlists.selected.is_some()
@@ -414,12 +435,12 @@ impl Shell {
             if !self.state.playlists.saving {
                 self.close_chooser(window, cx);
             }
+        } else if self.state.detail.is_some() {
+            self.client.send(Command::CloseAlbum);
         } else if self.page == Page::Settings && self.outputs.open {
             self.outputs.open = false;
             self.outputs.focus.focus(window, cx);
             cx.notify();
-        } else if self.state.detail.is_some() {
-            self.client.send(Command::CloseAlbum);
         } else if self.page == Page::Playlists && self.state.playlists.selected.is_some() {
             self.client.send(Command::ClosePlaylist);
         } else if self.page == Page::Diagnostics && !self.state.connected {

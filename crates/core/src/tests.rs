@@ -213,7 +213,8 @@ async fn end_to_end_audio_seek_speed_next_and_session_restore() {
     assert!((750..770).contains(&client.position_ms()));
     client.send(Command::Speed(HALF));
     wait(&client, |s| s.speed == HALF).await;
-    listen(&client, &mut out, 6000).await;
+    // Drain the 160 ms buffer and any decoder block still at the old speed.
+    listen(&client, &mut out, 9600).await;
     let tone = listen(&client, &mut out, 24000).await;
     let changes = tone
         .windows(2)

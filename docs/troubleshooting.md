@@ -19,13 +19,17 @@ Press **Play** to retry from the last position you heard. If a large original wo
 
 See [how streaming works](#how-streaming-works) for buffer sizes, timeouts and format-specific behavior.
 
+## Desktop menus
+
+If a menu closes after a refresh, shuffle or song change, check the item and open the menu again. **Go to album** appears when the player can match the current song to a loaded album that isn’t already open. If it’s missing, search Library for the album.
+
 ## Song favorites
 
 If Navidrome can’t confirm a song’s favorite status, the player shows a refresh arrow in place of the heart. On iPhone, open **Now Playing** to find it. Check your connection and choose **Refresh favorite status**. This only reads the song. If the heart still shows the old state, choose it to try the change again. The app never queues a favorite change for later.
 
 ## Playlist changes
 
-If a desktop song menu closes after a refresh or shuffle, check the song’s position and open the menu again. **Remove from playlist** appears only on editable playlists when no refresh or save is in progress.
+If **Add to playlist** is missing, wait for the open playlist to load or finish saving. If its songs failed to load, choose **Refresh**. **Remove from playlist** appears only on editable playlists when no refresh or save is in progress.
 
 If another client changed a playlist, refresh it and check the song's position before removing it. On iPhone, pull down to refresh. Avoid simultaneous edits. Another change can arrive between the order check and the removal.
 

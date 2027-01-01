@@ -5,8 +5,8 @@ use tracks::TrackSource;
 
 pub(super) struct AddSong {
     pub track: music_core::Track,
-    pub source: TrackSource,
-    pub index: usize,
+    /// Return to the player when the chooser wasn't opened from a list.
+    pub row: Option<(TrackSource, usize)>,
     pub active: Option<u64>,
 }
 
@@ -240,6 +240,13 @@ impl Shell {
         let corners = segment(i == 0, i + 1 == items.len(), 0.);
         let item = row()
             .id((ElementId::from("playlist"), id.clone()))
+            .when(!adding && !disabled, |item| {
+                menu::attach(
+                    item,
+                    menu::Target::Playlist(items.clone(), i),
+                    cx.weak_entity(),
+                )
+            })
             .tooltip(tip(info.name.clone()))
             .size_full()
             .pl(px(5.))

@@ -272,6 +272,7 @@ impl Shell {
                     .cursor_pointer()
                     .child(state_layer(ink, corners).outset(3.))
                     .on_click(cx.listener(move |this, _, _, _| {
+                        this.navigation.player_album_origin = None;
                         this.navigation.catalog = Some(CatalogOrigin {
                             index: i,
                             group: group.clone(),

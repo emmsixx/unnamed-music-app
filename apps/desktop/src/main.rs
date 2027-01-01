@@ -181,7 +181,8 @@ impl Shell {
         let playlist_name = field("Name", false);
         let mut changes = client.subscribe();
         let state = changes.borrow_and_update().clone();
-        let player = cx.new(|cx| player::Player::new(client.clone(), window, cx));
+        let shell = cx.weak_entity();
+        let player = cx.new(|cx| player::Player::new(client.clone(), shell, window, cx));
         cx.spawn_in(window, async move |this, cx| {
             while changes.changed().await.is_ok() {
                 let view = changes.borrow_and_update().clone();
@@ -314,7 +315,7 @@ impl Shell {
             }
         }
         let previous = std::mem::replace(&mut self.state, view);
-        self.refresh_menu(window, cx);
+        self.refresh_menu(&previous, window, cx);
         self.shortcuts
             .update(cx, |keys, _| keys.enabled = self.state.connected);
         self.keep_awake(cx);
@@ -445,6 +446,7 @@ impl Shell {
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
         self.adding = None;
         self.navigation.catalog = None;
+        self.navigation.player_album_origin = None;
         if page == Page::Queue
             && let Some(index) = self.state.current
         {

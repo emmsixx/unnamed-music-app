@@ -99,6 +99,7 @@ impl Worker {
     }
 
     fn slept(&mut self) {
+        self.play_request += 1;
         self.snapshot.sleep = None;
         self.journal.record("audio", "sleep_timer", 0);
     }

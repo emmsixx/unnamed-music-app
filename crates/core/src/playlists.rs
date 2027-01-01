@@ -123,7 +123,7 @@ impl Worker {
         ));
     }
 
-    pub fn open_playlist(&mut self, id: &str) {
+    pub fn open_playlist(&mut self, id: &str, play: Option<u64>) {
         let Some(nav) = self.nav.clone() else { return };
         if self.snapshot.playlists.saving {
             return;
@@ -155,7 +155,15 @@ impl Worker {
                 }
                 this.snapshot.playlists.loading = false;
                 match result {
-                    Ok(contents) => this.update_playlist(contents, None),
+                    Ok(contents) => {
+                        this.update_playlist(contents, None);
+                        if play == Some(this.play_request) {
+                            this.play_playlist(&crate::TrackRow::new(
+                                &this.snapshot.playlists.tracks,
+                                0,
+                            ));
+                        }
+                    }
                     Err(error) => this.playlist_error(error.into()),
                 }
             },
@@ -303,7 +311,7 @@ impl Worker {
                                 | PlaylistError::ReadOnly
                         ) {
                             if let Some(selected) = this.snapshot.playlists.selected.clone() {
-                                this.open_playlist(&selected.id);
+                                this.open_playlist(&selected.id, None);
                             } else {
                                 this.refresh_playlists();
                             }

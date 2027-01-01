@@ -16,7 +16,13 @@ A **+** after a count means there may be more matches. Choose **Load more albums
 
 Cached matches can appear while Navidrome responds. Loading more results leaves the queue alone. Look for the waveform to find what's playing.
 
-On desktop, right-click a song in search results, an album, a playlist or the queue. Opening the menu leaves playback and the queue alone. Choose **Play** to start at that row, even if the same song appears twice. You can also add the song to a playlist, add it to the queue from outside the queue, or remove it from an editable playlist.
+### Desktop menus
+
+Right-click an item or focus it and press **Shift + F10**. Opening the menu leaves playback and the queue alone.
+
+- On an album cover or playlist, choose **Play** to open it and start the first song. You can play a read-only playlist.
+- On a song, **Play** starts at that row, even if the song appears twice. You can add it to a playlist, add it to the queue from outside the queue, or remove it from an editable playlist. In search results, albums and playlists, you can also add or remove a favorite.
+- On the current song’s cover or title in the player, you can change its favorite status, add it to a playlist or choose **Go to album** when the app has that album available.
 
 ## Control playback
 
@@ -57,7 +63,7 @@ Use **Ctrl** on Windows and Linux and **Cmd** on macOS.
 | Focus search or filter | Ctrl + F |
 | Submit a search, open a collection or play a focused song | Enter |
 | Move between controls, including song actions | Tab or Shift + Tab |
-| Open the focused song’s menu | Shift + F10 or the Menu key |
+| Open the menu for a song, album, playlist, queue entry or Now Playing | Shift + F10 or the Menu key |
 | Choose a menu action | Up or Down, then Enter or Space |
 | Browse album covers | Arrow keys |
 | Move through a list, including Discover and Requests | Up or Down |

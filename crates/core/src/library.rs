@@ -364,7 +364,7 @@ impl Worker {
     }
 
     pub fn close_album(&mut self) {
-        self.album_epoch += 1;
+        self.snapshot.album_revision += 1;
         if let Some(task) = self.detail_task.take() {
             task.abort();
         }
@@ -375,7 +375,7 @@ impl Worker {
         self.snapshot.tracks = Arc::default();
     }
 
-    fn find_album(&self, id: &str) -> Option<Album> {
+    pub(super) fn find_album(&self, id: &str) -> Option<Album> {
         if self.snapshot.query.is_empty()
             && let Some(album) = self.recent.by_id.get(id)
         {
@@ -404,14 +404,14 @@ impl Worker {
             .cloned()
     }
 
-    pub fn open_album(&mut self, id: &str) {
+    pub fn open_album(&mut self, id: &str, play: Option<u64>) {
         let (Some(album), Some(nav)) = (self.find_album(id), self.nav.clone()) else {
             return;
         };
         self.close_album();
         // A cached album can be opened before its parent search or refresh
         // returns. Let that request finish behind the independent detail view.
-        let epoch = self.album_epoch;
+        let epoch = self.snapshot.album_revision;
         self.snapshot.detail = Some(album.clone());
         if let Some(art) = album.cover_art.clone() {
             self.artwork(art);
@@ -423,7 +423,7 @@ impl Worker {
             self.snapshot.suggestions.clone(),
         );
         self.detail_task = Some(self.start(load, move |this, result| {
-            if epoch != this.album_epoch {
+            if epoch != this.snapshot.album_revision {
                 return;
             }
             this.detail_task = None;
@@ -448,6 +448,9 @@ impl Worker {
                     }
                     this.snapshot.album_duration = complete.then_some(seconds);
                     this.snapshot.tracks = tracks.into();
+                    if play == Some(this.play_request) {
+                        this.play_track(&crate::TrackRow::new(&this.snapshot.tracks, 0), false);
+                    }
                 }
                 Err(err) => {
                     if err == music_http::Error::NotFound {

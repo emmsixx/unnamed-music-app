@@ -288,6 +288,7 @@ impl Worker {
             let Some(track) = song.or_else(|| row.get(&self.snapshot.playlists.tracks)) else {
                 return;
             };
+            self.play_request += 1;
             if self.queue.current().is_none() {
                 self.snapshot.track_revision += 1;
             }
@@ -306,6 +307,7 @@ impl Worker {
     /// Songs added by hand only exist in this queue. Ask before losing them,
     /// and leave everything as it is until the answer.
     pub fn play_list(&mut self, list: Selection) {
+        self.play_request += 1;
         if self.snapshot.preferences.ask_replace
             && self.queue.edited
             && self
@@ -325,6 +327,7 @@ impl Worker {
         if self.snapshot.replacing != Some(question) {
             return;
         }
+        self.play_request += 1;
         self.snapshot.replacing = None;
         let Some(mut list) = self.replacement.take().filter(|_| replace) else {
             return;
@@ -563,6 +566,7 @@ impl Worker {
             self.journal.record("audio.seek", "no_track_ms", ms.into());
             return;
         };
+        self.play_request += 1;
         let duration = self.snapshot.duration_ms();
         // A lock-screen seek can arrive before enough MP3 packets have
         // arrived to disprove a bad first-frame duration. Let the decoder
@@ -652,6 +656,15 @@ impl Worker {
     }
 
     pub fn transport(&mut self, action: Transport) {
+        let changes_playback = match action {
+            Transport::Shuffle | Transport::Repeat => false,
+            Transport::Next => self.queue.next_index(false).is_some(),
+            Transport::PreviousTrack => self.queue.previous_index().is_some(),
+            _ => true,
+        };
+        if changes_playback {
+            self.play_request += 1;
+        }
         if matches!(action, Transport::Play) && self.about_to_sleep() {
             self.snapshot.sleep = None;
             if self.queue.advance(true) {

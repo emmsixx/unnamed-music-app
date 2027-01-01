@@ -7,7 +7,7 @@ fn reply(mut payload: serde_json::Value) -> ResponseTemplate {
 
 async fn connect(client: &Client, server: &MockServer) {
     Mock::given(path("/rest/getPlaylists")).respond_with(reply(json!({
-        "playlists":{"playlist":[{"id":"mix","name":"Playlist title","songCount":3},{"id":"other","name":"Other","readonly":true}]}
+        "playlists":{"playlist":[{"id":"mix","name":"Playlist title","songCount":3},{"id":"other","name":"Other","readonly":true,"songCount":3}]}
     }))).mount(server).await;
     client.send(Command::Connect(Connection {
         server: server.uri(),
@@ -26,6 +26,71 @@ fn songs(ids: &[&str]) -> ResponseTemplate {
     reply(
         json!({"playlist":{"id":"mix","name":"Playlist title","songCount":entries.len(),"entry": entries}}),
     )
+}
+
+#[tokio::test]
+async fn playing_a_collection_waits_for_its_own_read_and_respects_newer_queue_choices() {
+    let root = tempfile::tempdir().unwrap();
+    let server = fixture(3).await;
+    let (client, _out) = Client::start(root.path().into(), 48000, false);
+    connect(&client, &server).await;
+    let index = client.snapshot();
+    let album = || Command::OpenAndPlayAlbum(index.albums.clone(), 0);
+    let playlist = || Command::OpenAndPlayPlaylist(client.snapshot().playlists.items.clone(), 0);
+    // The same album ID in another list is not the card that was clicked.
+    client.send(Command::OpenAndPlayAlbum(index.albums.to_vec().into(), 0));
+    client.checkpoint().await;
+    assert!(client.snapshot().detail.is_none());
+    client.send(album());
+    let playing = wait(&client, |s| s.playing && s.queue.len() == 2).await;
+    assert_eq!(playing.current, Some(0));
+    assert_eq!(playing.playing_album.as_ref(), index.albums.first());
+
+    Mock::given(path("/rest/getPlaylist"))
+        .and(query_param("id", "other"))
+        .respond_with(
+            reply(json!({"playlist":{
+                "id":"other","name":"Other","readonly":true,
+                "entry":[{"id":"2"},{"id":"2"},{"id":"1"}]
+            }}))
+            .set_delay(Duration::from_millis(100)),
+        )
+        .up_to_n_times(2)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    client.send(playlist());
+    client.send(Command::Enqueue(TrackRow::new(&playing.tracks, 0)));
+    let loaded = wait(&client, |s| s.playlists.tracks.len() == 3).await;
+    assert_eq!(loaded.queue[0].id, "1");
+    assert_eq!(loaded.playlists.current, None);
+    assert_eq!(loaded.replacing, None);
+
+    client.send(playlist());
+    // A mode change, a skip past the start and a stale seek leave Play intact.
+    client.send(Command::Transport(Transport::PreviousTrack));
+    client.send(Command::Transport(Transport::Repeat));
+    client.send(index.seek(50));
+    let asked = wait(&client, |s| s.replacing.is_some()).await;
+    assert!(Arc::ptr_eq(&asked.queue, &loaded.queue));
+    client.send(Command::ReplaceQueue {
+        question: asked.replacing.unwrap(),
+        replace: true,
+    });
+    let accepted = wait(&client, |s| s.playlists.current == Some(0)).await;
+    assert!(accepted.playing_album.is_none());
+    assert_eq!(accepted.queue[0].id, "2");
+    assert_eq!(accepted.queue[1].id, "2");
+
+    // A failed refresh leaves the old tracks visible. Don't restart them.
+    Mock::given(path("/rest/getPlaylist"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    client.send(playlist());
+    let failed = wait(&client, |s| s.playlists.error.is_some()).await;
+    assert!(!failed.playlists.tracks.is_empty());
+    assert_eq!(failed.track_revision, accepted.track_revision);
 }
 
 #[tokio::test]
@@ -364,7 +429,7 @@ async fn empty_playlist_then_add_from_album_and_refresh() {
     Mock::given(path("/rest/getPlaylists"))
         .respond_with(reply(json!({"playlists":{"playlist":[
             {"id":"mix","name":"Playlist title","songCount":3},
-            {"id":"other","name":"Other","readonly":true},empty
+            {"id":"other","name":"Other","readonly":true,"songCount":3},empty
         ]}})))
         .with_priority(1)
         .up_to_n_times(1)

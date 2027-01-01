@@ -96,11 +96,16 @@ impl Shell {
         let artwork = self
             .flights
             .perch(key, file.map(str::to_owned), 16., artwork);
-        self.list_item(
+        let tile = self.list_item(
             col().id(("album", index)),
             keyboard::Collection::Albums,
             index,
             cx,
+        );
+        menu::attach(
+            tile,
+            menu::Target::Album(self.state.albums.clone(), index),
+            cx.weak_entity(),
         )
         .role(Role::Button)
         .aria_label(format!("Open {}, {}", album.name, album.artist))
@@ -115,7 +120,10 @@ impl Shell {
         .relative()
         .child(state_layer(s.on_surface, px(24.)).outset(3.))
         .tooltip(tip(format!("{} — {}", album.name, album.artist)))
-        .on_click(cx.listener(move |this, _, _, _| this.client.send(Command::Album(id.clone()))))
+        .on_click(cx.listener(move |this, _, _, _| {
+            this.navigation.player_album_origin = None;
+            this.client.send(Command::Album(id.clone()));
+        }))
         .child(artwork)
         .child(
             div()

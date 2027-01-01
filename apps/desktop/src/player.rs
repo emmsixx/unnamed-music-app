@@ -185,8 +185,31 @@ impl Handover {
     }
 }
 
+pub(super) fn favorite_label(status: Favorite) -> (&'static str, Symbol) {
+    match status {
+        Favorite::Ready(true) => ("Remove from favorites", Symbol::FavoriteFill),
+        Favorite::Ready(false) => ("Add to favorites", Symbol::Favorite),
+        Favorite::Unavailable => ("Refresh favorite status", Symbol::Refresh),
+        Favorite::Loading => ("Checking favorite status…", Symbol::Favorite),
+        Favorite::Saving(_) => ("Saving favorite…", Symbol::Favorite),
+    }
+}
+
+pub(super) fn change_favorite(client: &Client, track_revision: u64, status: Favorite) {
+    client.send(match status {
+        Favorite::Ready(on) => Command::SetFavorite {
+            track_revision,
+            favorite: !on,
+        },
+        Favorite::Unavailable => Command::RefreshFavorite { track_revision },
+        Favorite::Loading | Favorite::Saving(_) => return,
+    });
+}
+
 pub struct Player {
     client: Arc<Client>,
+    shell: WeakEntity<Shell>,
+    pub(super) song_focus: FocusHandle,
     state: Arc<Snapshot>,
     favorite_focus: FocusHandle,
     speed: Entity<SliderState>,
@@ -205,7 +228,12 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn new(client: Arc<Client>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        client: Arc<Client>,
+        shell: WeakEntity<Shell>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let state = client.snapshot();
         let speed = cx.new(|_| {
             SliderState::new()
@@ -281,6 +309,8 @@ impl Player {
             state,
             client,
             favorite_focus: cx.focus_handle(),
+            shell,
+            song_focus: cx.focus_handle().tab_stop(true),
             speed,
             speed_focus: cx.focus_handle(),
             sleep_focus: cx.focus_handle(),
@@ -672,36 +702,20 @@ impl Player {
     fn favorite(&self, status: Favorite, s: &Scheme, cx: &Context<Self>) -> Button {
         let track_revision = self.state.track_revision;
         let id = ("favorite", track_revision);
+        let (label, icon) = favorite_label(status);
+        let button = Button::icon_only(id, icon, label);
+        let button = if let Favorite::Ready(on) = status {
+            button.toggled(on)
+        } else {
+            button
+        };
         let button = match status {
-            Favorite::Ready(on) => {
-                let (icon, label) = if on {
-                    (Symbol::FavoriteFill, "Remove from favorites")
-                } else {
-                    (Symbol::Favorite, "Add to favorites")
-                };
-                Button::icon_only(id, icon, label)
-                    .toggled(on)
-                    .on_click(cx.listener(move |this, _, _, _| {
-                        this.client.send(Command::SetFavorite {
-                            track_revision,
-                            favorite: !on,
-                        });
-                    }))
+            Favorite::Ready(_) | Favorite::Unavailable => {
+                button.on_click(cx.listener(move |this, _, _, _| {
+                    change_favorite(&this.client, track_revision, status);
+                }))
             }
-            Favorite::Unavailable => {
-                Button::icon_only(id, Symbol::Refresh, "Refresh favorite status").on_click(
-                    cx.listener(move |this, _, _, _| {
-                        this.client
-                            .send(Command::RefreshFavorite { track_revision });
-                    }),
-                )
-            }
-            Favorite::Loading => {
-                Button::icon_only(id, Symbol::Favorite, "Checking favorite status…").busy(true)
-            }
-            Favorite::Saving(_) => {
-                Button::icon_only(id, Symbol::Favorite, "Saving favorite…").busy(true)
-            }
+            Favorite::Loading | Favorite::Saving(_) => button.busy(true),
         };
         // A new song retires the press target but keeps keyboard focus.
         button.track_focus(&self.favorite_focus).colors(Colors {
@@ -712,7 +726,13 @@ impl Player {
         })
     }
 
-    fn song(&self, layout: &PlayerLayout, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn song(
+        &self,
+        layout: &PlayerLayout,
+        s: &Scheme,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let track = self.state.now_playing();
         let side = if layout.narrow { 64. } else { 80. };
         let handover = self
@@ -788,14 +808,28 @@ impl Player {
                 // Capture the shared track, and only format the full title
                 // on hover. The position clock repaints this row regularly.
                 let song = song.clone();
-                info.tooltip(move |window, cx| {
-                    let label = if song.artist.is_empty() {
-                        song.title.clone()
-                    } else {
-                        format!("{} — {}", song.title, song.artist)
-                    };
-                    tip(label)(window, cx)
-                })
+                let info = menu::attach(
+                    info,
+                    menu::Target::NowPlaying(self.state.track_revision),
+                    self.shell.clone(),
+                );
+                info.relative()
+                    .track_focus(&self.song_focus)
+                    .role(Role::Group)
+                    .aria_label(format!("Now Playing, {}, {}", song.title, song.artist))
+                    .key_context(shortcuts::IDLE)
+                    .when(
+                        self.song_focus.is_focused(window) && window.last_input_was_keyboard(),
+                        |el| el.child(focus_ring(16., s.on_primary_container)),
+                    )
+                    .tooltip(move |window, cx| {
+                        let label = if song.artist.is_empty() {
+                            song.title.clone()
+                        } else {
+                            format!("{} — {}", song.title, song.artist)
+                        };
+                        tip(label)(window, cx)
+                    })
             })
             .flex_1()
             .min_w_0()
@@ -836,7 +870,7 @@ impl Render for Player {
                 self.handover = None;
             }
         }
-        let song = self.song(&layout, cx);
+        let song = self.song(&layout, &s, window, cx);
         row()
             .w_full()
             .h(px(PLAYER_HEIGHT))

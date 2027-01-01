@@ -3,7 +3,7 @@
 use super::*;
 use gpui_base::{ElementExt, actions::Cancel};
 use gpui_component::menu::ShowContextMenu;
-use music_core::Track;
+use music_core::{Album, Favorite, Playlist, Track};
 use std::{cell::Cell, rc::Rc};
 use tracks::TrackSource;
 
@@ -22,6 +22,9 @@ pub(super) fn init(cx: &mut App) {
 #[derive(Clone)]
 pub(super) enum Target {
     Track(TrackSource, Arc<[Track]>, usize),
+    Album(Arc<[Album]>, usize),
+    Playlist(Arc<[Playlist]>, usize),
+    NowPlaying(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,20 +33,54 @@ pub(super) enum Action {
     Enqueue,
     AddToPlaylist,
     Remove,
+    GoToAlbum,
+    Favorite(Favorite),
 }
 
 impl Action {
+    fn enabled(self) -> bool {
+        !matches!(
+            self,
+            Self::Favorite(Favorite::Loading | Favorite::Saving(_))
+        )
+    }
+
     fn presentation(self) -> (&'static str, Symbol) {
         match self {
             Self::Play => ("Play", Symbol::Play),
             Self::Enqueue => ("Add to queue", Symbol::PlaylistAdd),
             Self::AddToPlaylist => ("Add to playlist", Symbol::BookmarkAdd),
             Self::Remove => ("Remove from playlist", Symbol::Remove),
+            Self::GoToAlbum => ("Go to album", Symbol::Album),
+            Self::Favorite(status) => player::favorite_label(status),
         }
     }
 }
 
+// The chooser refreshes the index in the same request slot as playlist
+// contents. Don't cancel a pending Play or erase an unloaded list's error.
+pub(super) fn can_add_to_playlist(state: &Snapshot) -> bool {
+    let lists = &state.playlists;
+    let unavailable = lists.loading || (lists.error.is_some() && lists.tracks.is_empty());
+    !lists.saving && (lists.selected.is_none() || !unavailable)
+}
+
 impl Target {
+    fn check_favorite(&self, state: &Snapshot, previous: Option<&Snapshot>, client: &Client) {
+        if let Self::Track(source, tracks, index) = self
+            && *source != TrackSource::Queue
+        {
+            let row = TrackRow::new(tracks, *index);
+            // Read once on a cache miss, including when a skip or completed
+            // save evicts a formerly current song while its menu is open.
+            if state.favorite(&row).is_none()
+                && previous.is_none_or(|old| old.favorite(&row).is_some())
+            {
+                client.send(Command::CheckFavorite(row));
+            }
+        }
+    }
+
     pub(super) fn can_remove(&self, state: &Snapshot) -> bool {
         // The chooser can refresh the index without reloading the open list.
         let lists = &state.playlists;
@@ -70,14 +107,46 @@ impl Target {
                 if *source != TrackSource::Queue {
                     items.push(Action::Enqueue);
                 }
-                if !state.playlists.saving {
+                if can_add_to_playlist(state) {
                     items.push(Action::AddToPlaylist);
-                    if self.can_remove(state) && !state.playlists.loading {
-                        items.push(Action::Remove);
-                    }
+                }
+                if *source != TrackSource::Queue {
+                    let status = state.favorite(&TrackRow::new(tracks, *index));
+                    items.push(Action::Favorite(status.unwrap_or(Favorite::Loading)));
+                }
+                if self.can_remove(state) && !state.playlists.loading && !state.playlists.saving {
+                    items.push(Action::Remove);
                 }
                 items
             }
+            Self::Album(albums, i) if Arc::ptr_eq(albums, &state.albums) && *i < albums.len() => {
+                vec![Action::Play]
+            }
+            Self::Playlist(lists, i)
+                if !state.playlists.saving
+                    && Arc::ptr_eq(lists, &state.playlists.items)
+                    && lists.get(*i).is_some_and(|p| p.song_count > 0) =>
+            {
+                vec![Action::Play]
+            }
+            Self::NowPlaying(revision)
+                if *revision == state.track_revision && state.now_playing().is_some() =>
+            {
+                let mut items = vec![];
+                if let Some(album) = &state.playing_album
+                    && state.detail.as_ref().is_none_or(|open| open.id != album.id)
+                {
+                    items.push(Action::GoToAlbum);
+                }
+                if can_add_to_playlist(state) {
+                    items.push(Action::AddToPlaylist);
+                }
+                if let Some(status) = state.current_favorite() {
+                    items.push(Action::Favorite(status));
+                }
+                items
+            }
+            _ => vec![],
         }
     }
 
@@ -101,26 +170,62 @@ impl Target {
         cx: &mut Context<Shell>,
     ) {
         // A new snapshot may already have reached the worker but not GPUI.
-        if window.has_active_dialog(cx)
+        if !action.enabled()
+            || window.has_active_dialog(cx)
             || !self.actions(&shell.state).contains(&action)
             || !self.actions(&shell.client.snapshot()).contains(&action)
         {
             return;
         }
-        match self {
-            Self::Track(source, tracks, index) => {
-                let row = || TrackRow::new(tracks, *index);
-                match action {
-                    Action::Play => shell.client.send(match source {
-                        TrackSource::Queue => Command::PlayQueue(row()),
-                        TrackSource::Album | TrackSource::Library => Command::PlayTrack(row()),
-                        TrackSource::Playlist => Command::PlayPlaylist(row()),
-                    }),
-                    Action::Enqueue => shell.client.send(Command::Enqueue(row())),
-                    Action::AddToPlaylist => shell.add_to_playlist(*source, *index, window, cx),
-                    Action::Remove => shell.confirm_removal(*index, window, cx),
+        match (self, action) {
+            (Self::Album(albums, i), Action::Play) => {
+                shell.navigation.player_album_origin = None;
+                shell
+                    .client
+                    .send(Command::OpenAndPlayAlbum(albums.clone(), *i));
+            }
+            (Self::Playlist(lists, i), Action::Play) => {
+                shell.scroll.playlist = UniformListScrollHandle::new();
+                shell
+                    .client
+                    .send(Command::OpenAndPlayPlaylist(lists.clone(), *i));
+            }
+            (Self::NowPlaying(revision), Action::GoToAlbum) => {
+                if let Some(album) = &shell.state.playing_album {
+                    shell
+                        .navigation
+                        .player_album_origin
+                        .get_or_insert(shell.state.album_revision);
+                    shell
+                        .client
+                        .send_for_track(*revision, Command::Album(album.id.clone()));
                 }
             }
+            (Self::NowPlaying(_), Action::AddToPlaylist) => shell.add_to_playlist(None, window, cx),
+            (Self::NowPlaying(revision), Action::Favorite(status)) => {
+                player::change_favorite(&shell.client, *revision, status);
+            }
+            (Self::Track(source, _, i), Action::AddToPlaylist) => {
+                shell.add_to_playlist(Some((*source, *i)), window, cx);
+            }
+            (Self::Track(_, _, i), Action::Remove) => shell.confirm_removal(*i, window, cx),
+            (Self::Track(source, tracks, i), action) => {
+                let row = TrackRow::new(tracks, *i);
+                shell.client.send(match action {
+                    Action::Play => match source {
+                        TrackSource::Queue => Command::PlayQueue(row),
+                        TrackSource::Album | TrackSource::Library => Command::PlayTrack(row),
+                        TrackSource::Playlist => Command::PlayPlaylist(row),
+                    },
+                    Action::Enqueue => Command::Enqueue(row),
+                    Action::Favorite(Favorite::Ready(on)) => {
+                        Command::SetRowFavorite { row, favorite: !on }
+                    }
+                    Action::Favorite(Favorite::Unavailable) => Command::CheckFavorite(row),
+                    _ => return,
+                });
+            }
+            _ => {}
         }
     }
 }
@@ -168,13 +273,14 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.menu.is_some() || window.has_active_dialog(cx) {
+        if self.menu.is_some() || self.adding.is_some() || window.has_active_dialog(cx) {
             return;
         }
         let items = target.actions(&self.state);
-        let Some(&selected) = items.first() else {
+        let Some(&selected) = items.iter().find(|action| action.enabled()) else {
             return;
         };
+        target.check_favorite(&self.state, None, &self.client);
         let focus = cx.focus_handle();
         let previous = window.focused(cx);
         let blur = cx.on_blur(&focus, window, |shell, window, cx| {
@@ -201,7 +307,12 @@ impl Shell {
         cx.notify();
     }
 
-    pub(super) fn refresh_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn refresh_menu(
+        &mut self,
+        previous: &Snapshot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let moved = self.route != self.route();
         let Some(menu) = &mut self.menu else { return };
         if matches!(menu.target, Target::Track(TrackSource::Library, ..))
@@ -215,6 +326,9 @@ impl Shell {
         // Never reinterpret a pending Enter as another action.
         if moved || !menu.items.contains(&menu.selected) {
             self.dismiss_menu(window, cx);
+        } else {
+            menu.target
+                .check_favorite(&self.state, Some(previous), &self.client);
         }
     }
 
@@ -223,6 +337,12 @@ impl Shell {
         if menu.focus.is_focused(window) {
             if self.route != self.route() {
                 window.blur(cx);
+            } else if menu.items.is_empty()
+                && window.last_input_was_keyboard()
+                && matches!(menu.target, Target::NowPlaying(_))
+                && self.state.now_playing().is_some()
+            {
+                self.player.read(cx).song_focus.clone().focus(window, cx);
             } else if menu.items.is_empty()
                 && window.last_input_was_keyboard()
                 && matches!(self.route, Route::Collection(_))
@@ -240,6 +360,15 @@ impl Shell {
                 // A row margin has no focus handle. Resizing or following
                 // the queue can also recycle the original handle offscreen.
                 match &menu.target {
+                    Target::Album(_, index) => {
+                        self.focus_row(keyboard::Collection::Albums, *index, window, cx)
+                    }
+                    Target::Playlist(_, index) => {
+                        self.focus_row(keyboard::Collection::Playlists, *index, window, cx)
+                    }
+                    Target::NowPlaying(_) => {
+                        self.player.read(cx).song_focus.clone().focus(window, cx)
+                    }
                     Target::Track(source, _, index) => {
                         self.focus_row(keyboard::Collection::Tracks(*source), *index, window, cx);
                     }
@@ -285,7 +414,13 @@ impl Menu {
                 }
             }))
             .occlude()
-            .w(px(240.))
+            .w(px(
+                if matches!(self.target, Target::Album(..) | Target::Playlist(..)) {
+                    152.
+                } else {
+                    260.
+                },
+            ))
             .p_1()
             .gap(px(2.))
             .rounded(px(16.))
@@ -297,7 +432,11 @@ impl Menu {
                 let (label, symbol) = action.presentation();
                 row()
                     .id(label)
-                    .role(Role::MenuItem)
+                    .role(if action.enabled() {
+                        Role::MenuItem
+                    } else {
+                        Role::Status
+                    })
                     .aria_label(label)
                     .when(action == self.selected, |item| {
                         item.track_focus(&self.focus)
@@ -310,27 +449,40 @@ impl Menu {
                     .h(px(44.))
                     .px_3()
                     .gap_3()
-                    .cursor_pointer()
-                    .child(state_layer(s.on_surface, px(12.)).outset(3.))
+                    .when(!action.enabled(), |item| {
+                        item.text_color(s.on_surface_variant)
+                    })
+                    .when(action.enabled(), |item| {
+                        item.cursor_pointer()
+                            .child(state_layer(s.on_surface, px(12.)).outset(3.))
+                            .on_mouse_move(cx.listener(move |shell, _, _, cx| {
+                                if let Some(menu) = &mut shell.menu
+                                    && menu.selected != action
+                                {
+                                    menu.selected = action;
+                                    cx.notify();
+                                }
+                            }))
+                            .on_click(cx.listener(move |shell, _, window, cx| {
+                                if let Some(target) = shell.dismiss_menu(window, cx) {
+                                    target.dispatch(action, shell, window, cx);
+                                }
+                            }))
+                    })
                     .child(symbol.el(20.).text_color(s.on_surface_variant))
                     .child(label)
-                    .on_mouse_move(cx.listener(move |shell, _, _, cx| {
-                        if let Some(menu) = &mut shell.menu
-                            && menu.selected != action
-                        {
-                            menu.selected = action;
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(cx.listener(move |shell, _, window, cx| {
-                        if let Some(target) = shell.dismiss_menu(window, cx) {
-                            target.dispatch(action, shell, window, cx);
-                        }
-                    }))
             }));
-        deferred(
+        // Keep the current title and heart visible above the bottom edge.
+        let popup = if matches!(self.target, Target::NowPlaying(_)) {
+            let top = window.viewport_size().height - px(PLAYER_HEIGHT + EDGE + 8.);
             anchored()
-                .position(self.position)
+                .anchor(Anchor::BottomLeft)
+                .position(point(self.position.x, top))
+        } else {
+            anchored().position(self.position)
+        };
+        deferred(
+            popup
                 .snap_to_window_with_margin(px(8.))
                 .child(div().relative().child(outside).child(body)),
         )
@@ -340,12 +492,22 @@ impl Menu {
 
 fn destination(items: &[Action], selected: Action, key: &str) -> Option<Action> {
     let i = items.iter().position(|&item| item == selected)?;
-    match key {
-        "home" => items.first().copied(),
-        "end" => items.last().copied(),
-        "up" => Some(items[(i + items.len() - 1) % items.len()]),
-        "down" => Some(items[(i + 1) % items.len()]),
-        _ => None,
+    let split = match key {
+        "home" | "end" => 0,
+        "up" => i,
+        "down" => i + 1,
+        _ => return None,
+    };
+    let (before, after) = items.split_at(split);
+    let mut enabled = after
+        .iter()
+        .chain(before)
+        .copied()
+        .filter(|item| item.enabled());
+    if matches!(key, "end" | "up") {
+        enabled.next_back()
+    } else {
+        enabled.next()
     }
 }
 
@@ -370,6 +532,26 @@ mod tests {
     }
 
     #[test]
+    fn now_playing_follows_the_selection_through_shuffle_but_not_a_repeated_song() {
+        let mut state = Snapshot {
+            connected: true,
+            queue: vec![Track::default(); 2].into(),
+            current: Some(0),
+            ..Default::default()
+        };
+        let song = Target::NowPlaying(state.track_revision);
+        assert_eq!(song.actions(&state), [AddToPlaylist]);
+        state.playing_album = Some(music_core::Album::default());
+        state.current = Some(1);
+        state.queue = Arc::from(state.queue.as_ref());
+        assert_eq!(song.actions(&state), [GoToAlbum, AddToPlaylist]);
+        state.playlists.saving = true;
+        assert_eq!(song.actions(&state), [GoToAlbum]);
+        state.track_revision += 1;
+        assert!(song.actions(&state).is_empty());
+    }
+
+    #[test]
     fn playlist_permissions_are_checked_again_while_the_menu_is_open() {
         let mut state = Snapshot {
             connected: true,
@@ -387,25 +569,55 @@ mod tests {
         };
         state.playlists.selected = Some(list.clone());
         state.playlists.items = vec![list.clone()].into();
+        let checking = Favorite(music_core::Favorite::Loading);
         let row = Target::Track(TrackSource::Playlist, state.playlists.tracks.clone(), 1);
-        assert_eq!(row.actions(&state), [Play, Enqueue, AddToPlaylist, Remove]);
+        assert_eq!(
+            row.actions(&state),
+            [Play, Enqueue, AddToPlaylist, checking, Remove]
+        );
         state.playlists.loading = true;
-        assert_eq!(row.actions(&state), [Play, Enqueue, AddToPlaylist]);
+        assert_eq!(row.actions(&state), [Play, Enqueue, checking]);
         state.playlists.loading = false;
         Arc::make_mut(&mut state.playlists.items)[0].readonly = true;
-        assert_eq!(row.actions(&state), [Play, Enqueue, AddToPlaylist]);
+        assert_eq!(
+            row.actions(&state),
+            [Play, Enqueue, AddToPlaylist, checking]
+        );
+        let read_only = Target::Playlist(state.playlists.items.clone(), 0);
+        assert_eq!(read_only.actions(&state), [Play]);
         state.playlists.items = vec![list].into();
         state.playlists.selected.as_mut().unwrap().readonly = true;
-        assert_eq!(row.actions(&state), [Play, Enqueue, AddToPlaylist]);
+        assert_eq!(
+            row.actions(&state),
+            [Play, Enqueue, AddToPlaylist, checking]
+        );
+        let list = Target::Playlist(state.playlists.items.clone(), 0);
         state.playlists.saving = true;
-        assert_eq!(row.actions(&state), [Play, Enqueue]);
+        assert_eq!(row.actions(&state), [Play, Enqueue, checking]);
+        assert!(list.actions(&state).is_empty());
         state.connected = false;
         assert!(row.actions(&state).is_empty());
+        state.connected = true;
+        state.playlists.saving = false;
+        state.playlists.tracks = Arc::default();
+        state.queue = vec![Track::default()].into();
+        state.current = Some(0);
+        let current = Target::NowPlaying(state.track_revision);
+        state.playlists.loading = true;
+        assert!(current.actions(&state).is_empty());
+        state.playlists.loading = false;
+        state.playlists.error = Some("Load failed".into());
+        assert!(current.actions(&state).is_empty());
     }
 
     #[test]
     fn keyboard_navigation_wraps_only_among_available_actions() {
-        let items = [Play, Enqueue, AddToPlaylist];
+        let items = [
+            Play,
+            Enqueue,
+            AddToPlaylist,
+            Favorite(music_core::Favorite::Loading),
+        ];
         assert_eq!(destination(&items, Play, "up"), Some(AddToPlaylist));
         assert_eq!(destination(&items, AddToPlaylist, "down"), Some(Play));
         assert_eq!(destination(&items, Enqueue, "home"), Some(Play));
