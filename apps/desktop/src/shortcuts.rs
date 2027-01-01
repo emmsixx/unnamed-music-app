@@ -137,16 +137,20 @@ impl Shortcuts {
                 && *focus != self.home
                 && !event.context_stack.iter().any(|c| c.contains(IDLE))
         });
-        if menu && matches!(key, "escape" | "tab")
+        // Dialog bindings run on key-down. Even without X11's synthetic
+        // releases, repeats can reach the restored row before key-up.
+        let dialog = window.has_active_dialog(cx);
+        if dialog && matches!(key, "enter" | "escape")
+            || menu && matches!(key, "escape" | "tab")
             || self.x11 && (key == "enter" || shortcut.is_some_and(|s| !s.repeats()))
         {
             self.held = Some(Held {
                 key: stroke.key.clone(),
                 until: now + HOLD,
-                activation: key == "enter" || key == "space" && (menu || for_control),
+                activation: dialog || key == "enter" || key == "space" && (menu || for_control),
             });
         }
-        if menu || window.has_active_dialog(cx) {
+        if menu || dialog {
             return;
         }
         let Some(shortcut) = shortcut else {
