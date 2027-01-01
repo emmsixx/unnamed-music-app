@@ -21,6 +21,8 @@ See [how streaming works](#how-streaming-works) for buffer sizes, timeouts and f
 
 ## Playlist changes
 
+If a desktop song menu closes after a refresh or shuffle, check the song’s position and open the menu again. **Remove from playlist** appears only on editable playlists when no refresh or save is in progress.
+
 If another client changed a playlist, refresh it and check the song's position before removing it. On iPhone, pull down to refresh. Avoid simultaneous edits. Another change can arrive between the order check and the removal.
 
 If a save can't be confirmed, refresh before trying again. The app reads the result back instead of resending an uncertain edit. If Navidrome supplies fewer songs than it reports, playback is still available but editing waits for the full list.

@@ -35,6 +35,7 @@ Check the native window at 1190 × 800 and 850 × 640, including 125% scaling. T
 
 - Click Next, then press Space. Playback should pause. Reach Next with Tab and press Space again. This time it should skip. On X11, hold Space to check for unwanted repeats.
 - Load another page with the keyboard. Check focus on the first new row and again after resizing. Try long titles and missing artwork.
+- Right-click songs in search, albums, playlists and the queue. Open the same menu with Shift + F10 from a row button. Escape and an outside click should close it without playing a song or changing the queue. Try the second of two identical songs and check the position in the removal dialog. Confirm that read-only playlists omit removal.
 - Cancel a seek by switching windows. Change outputs during playback, then relaunch with the selected device unavailable.
 
 ## Swift and iPhone

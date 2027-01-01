@@ -16,6 +16,8 @@ A **+** after a count means there may be more matches. Choose **Load more albums
 
 Cached matches can appear while Navidrome responds. Loading more results leaves the queue alone. Look for the waveform to find what's playing.
 
+On desktop, right-click a song in search results, an album, a playlist or the queue. Opening the menu leaves playback and the queue alone. Choose **Play** to start at that row, even if the same song appears twice. You can also add the song to a playlist, add it to the queue from outside the queue, or remove it from an editable playlist.
+
 ## Control playback
 
 - **Speed** ranges from 0.50× to 2.00× in steps of 0.01×. Pitch follows speed. The clock shows your position in the original song. Select the current speed to open the slider and presets. Both apps offer 0.75×, 1× and 1.5×. Desktop also offers 1.25×. Use the slider for other speeds, such as 0.9×.
@@ -49,11 +51,13 @@ Use **Ctrl** on Windows and Linux and **Cmd** on macOS.
 | Focus search or filter | Ctrl + F |
 | Submit a search, open a collection or play a focused song | Enter |
 | Move between controls, including song actions | Tab or Shift + Tab |
+| Open the focused song’s menu | Shift + F10 or the Menu key |
+| Choose a menu action | Up or Down, then Enter or Space |
 | Browse album covers | Arrow keys |
 | Move through a list, including Discover and Requests | Up or Down |
 | Jump to the first or last loaded item | Home or End |
 | Adjust a slider | Arrow keys. On the seek bar, arrows move 1% and Page Up or Page Down move 10%. |
-| Clear a search, dismiss a dialog, go back or cancel a seek | Esc |
+| Close a menu, clear a search, dismiss a dialog, go back or cancel a seek | Esc |
 
 Space types a space in a text field. After keyboard navigation it activates the focused button. Raising the volume while muted brings the sound back. Switching away from the window cancels a seek in progress.
 

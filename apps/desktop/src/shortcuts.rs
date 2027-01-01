@@ -87,7 +87,13 @@ impl Shortcuts {
 
     fn pressed(&mut self, event: &KeystrokeEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.claimed = None;
-        if !self.enabled || window.has_active_dialog(cx) {
+        if !self.enabled
+            || window.has_active_dialog(cx)
+            || event
+                .context_stack
+                .iter()
+                .any(|c| c.contains(super::menu::CONTEXT))
+        {
             return;
         }
         let stroke = &event.keystroke;

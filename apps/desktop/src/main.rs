@@ -11,6 +11,7 @@ mod layout;
 mod library;
 mod material;
 mod media;
+mod menu;
 mod player;
 mod playlists;
 mod popup;
@@ -119,6 +120,7 @@ struct Shell {
     /// The open question about replacing the queue.
     replacing: Option<DialogId>,
     navigation: keyboard::Navigation,
+    menu: Option<menu::Menu>,
     scroll: tracks::ListPositions,
     library_pane: library::LibraryPane,
     images: Entity<artwork::Covers>,
@@ -214,6 +216,7 @@ impl Shell {
             adding: None,
             replacing: None,
             navigation: keyboard::Navigation::new(cx),
+            menu: None,
             scroll: tracks::ListPositions::default(),
             library_pane: library::LibraryPane::default(),
             images: artwork::Covers::new(cx),
@@ -311,6 +314,7 @@ impl Shell {
             }
         }
         let previous = std::mem::replace(&mut self.state, view);
+        self.refresh_menu(window, cx);
         self.shortcuts
             .update(cx, |keys, _| keys.enabled = self.state.connected);
         self.keep_awake(cx);
@@ -897,6 +901,7 @@ fn main() -> anyhow::Result<()> {
         .with_assets(DesktopAssets)
         .run(move |cx| {
             gpui_component::init(cx);
+            menu::init(cx);
             appearance::install(choices, cx);
             let session = client.clone();
             let home = root.clone();

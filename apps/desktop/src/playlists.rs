@@ -383,65 +383,39 @@ impl Shell {
         )
     }
 
-    pub(super) fn remove_button(
+    pub(super) fn confirm_removal(
         &self,
         index: usize,
-        song: &music_core::Track,
-        playlist: &Playlist,
-        cx: &Context<Self>,
-    ) -> Button {
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let lists = &self.state.playlists;
-        let id = playlist.id.clone();
+        let Some(info) = &lists.selected else { return };
+        let song = &lists.tracks[index];
+        let detail = format!(
+            "Remove “{}” by {} from “{}” on Navidrome?",
+            song.title, song.artist, info.name
+        );
+        let title = format!("Remove song {}?", index + 1);
+        let client = self.client.clone();
+        let id = info.id.clone();
         let visible = lists.tracks.clone();
-        Button::icon_only(
-            ("remove-song", index),
-            Symbol::Remove,
-            "Remove from playlist",
-        )
-        .accessibility_label(format!(
-            "Remove song {}, {}, from playlist",
-            index + 1,
-            song.title
-        ))
-        .disabled(lists.loading || lists.saving)
-        .on_click(cx.listener(move |this, _, window, cx| {
-            let Some(info) = this
-                .state
-                .playlists
-                .selected
-                .as_ref()
-                .filter(|p| p.id == id)
-            else {
-                return;
-            };
-            let Some(song) = visible.get(index) else {
-                return;
-            };
-            let detail = format!(
-                "Remove “{}” by {} from “{}” on Navidrome?",
-                song.title, song.artist, info.name
-            );
-            let title = format!("Remove song {}?", index + 1);
-            let client = this.client.clone();
-            let id = id.clone();
-            let visible = visible.clone();
-            confirm(
-                Confirm {
-                    title: title.into(),
-                    detail: detail.into(),
-                    action: "Remove",
-                },
-                move |_, _| {
-                    client.send(Command::EditPlaylist(PlaylistAction::Remove {
-                        id: id.clone(),
-                        index,
-                        track: visible[index].id.clone(),
-                        visible: visible.clone(),
-                    }))
-                },
-                window,
-                cx,
-            );
-        }))
+        confirm(
+            Confirm {
+                title: title.into(),
+                detail: detail.into(),
+                action: "Remove",
+            },
+            move |_, _| {
+                client.send(Command::EditPlaylist(PlaylistAction::Remove {
+                    id: id.clone(),
+                    index,
+                    track: visible[index].id.clone(),
+                    visible: visible.clone(),
+                }))
+            },
+            window,
+            cx,
+        );
     }
 }

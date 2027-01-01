@@ -339,5 +339,6 @@ impl Render for Shell {
                     ),
             )
             .when(shown > 0., |el| el.child(self.snackbar(shown, risen, cx)))
+            .children(self.menu.as_ref().map(|menu| menu.render(window, cx)))
     }
 }
