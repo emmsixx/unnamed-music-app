@@ -103,17 +103,21 @@ class MusicHandler(BaseHTTPRequestHandler):
         elif url.path == "/music/rest/getSong" and query.get("id") == ["tone-180"]:
             # The first response is incomplete. Only a fresh read can tell
             # the player that this song is already a favorite.
-            if self.server.favorite_unavailable:
+            with self.server.lock:
+                unavailable = self.server.favorite_unavailable
+                favorite = self.server.favorite
                 self.server.favorite_unavailable = False
+            if unavailable:
                 self.reply()
             else:
                 song = dict(id="tone-180", title="Study 180", isDir=False)
-                if self.server.favorite:
+                if favorite:
                     song["starred"] = "2026-12-01T00:00:00Z"
                 self.reply(song=song)
         elif url.path in ("/music/rest/star", "/music/rest/unstar") and query.get("id") == ["tone-180"]:
-            self.server.favorite = url.path == "/music/rest/star"
-            self.server.favorite_writes.append(self.server.favorite)
+            with self.server.lock:
+                self.server.favorite = url.path == "/music/rest/star"
+                self.server.favorite_writes.append(self.server.favorite)
             self.reply()
         else:
             self.send_error(404)

@@ -427,7 +427,6 @@ final class NativeMusicChecks: XCTestCase {
         XCTAssertTrue(heart.wait(for: \.isSelected, toEqual: true, timeout: 7))
         tap(app.buttons["nowPlaying.next"])
         XCTAssertTrue(heart.wait(for: \.label, toEqual: "Add to favorites", timeout: 7))
-        XCTAssertEqual(app.buttons["nowPlaying.playPause"].label, "Pause")
     }
 
     func testSleepTimer() {

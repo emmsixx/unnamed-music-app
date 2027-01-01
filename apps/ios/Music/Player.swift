@@ -335,8 +335,8 @@ struct PlayerSheet: View {
                 .setFavorite(trackRevision: revision, favorite: !selected), selected: selected)
         case .loading:
             ProgressView().accessibilityLabel("Checking favorites")
-        case .saving(let selected):
-            ProgressView().accessibilityLabel(selected ? "Removing from favorites" : "Adding to favorites")
+        case .saving(let wasFavorite):
+            ProgressView().accessibilityLabel(wasFavorite ? "Removing from favorites" : "Adding to favorites")
         case .unavailable:
             TransportButton("Refresh favorite status", "arrow.clockwise", .refreshFavorite(trackRevision: revision))
                 .accessibilityHint("Checks Navidrome without changing your favorites")
