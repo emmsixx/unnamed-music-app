@@ -13,6 +13,7 @@ rand.workspace = true
 reqwest.workspace = true
 serde = { workspace = true, features = ["rc"] }
 thiserror.workspace = true
+time = { version = "0.3", features = ["parsing"] }
 tokio.workspace = true
 url.workspace = true
 md-5 = "0.10"

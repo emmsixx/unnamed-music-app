@@ -240,6 +240,38 @@ impl Navidrome {
         Ok(self.album_contents(id).await?.tracks)
     }
 
+    pub async fn favorite(&self, id: &str) -> Result<bool, Error> {
+        if id.is_empty() {
+            return Err(Error::Response);
+        }
+        let data = self.call("getSong", &[("id", id)]).await?;
+        let song = data.song.ok_or(Error::Response)?;
+        if song.id != id || song.is_dir || song.title.is_empty() {
+            return Err(Error::Response);
+        }
+        let Some(date) = song.starred else {
+            return Ok(false);
+        };
+        // The RFC 3339 parser accepts any byte between date and time.
+        if !matches!(date.as_bytes().get(10), Some(b'T' | b't')) {
+            return Err(Error::Response);
+        }
+        time::OffsetDateTime::parse(&date, &time::format_description::well_known::Rfc3339)
+            .map_err(|_| Error::Response)?;
+        Ok(true)
+    }
+
+    /// Return the actual state, even if Navidrome declined the change.
+    /// A lost response may still mean the write succeeded. Never resend it.
+    pub async fn set_favorite(&self, id: &str, favorite: bool) -> Result<bool, Error> {
+        if id.is_empty() {
+            return Err(Error::Response);
+        }
+        let method = if favorite { "star" } else { "unstar" };
+        let _ = self.call(method, &[("id", id)]).await;
+        self.favorite(id).await
+    }
+
     pub async fn album_contents(&self, id: &str) -> Result<AlbumContents, Error> {
         let data = self.call("getAlbum", &[("id", id)]).await?;
         let album = data.album.ok_or(Error::Response)?;

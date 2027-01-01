@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::*};
 
 mod artwork;
+mod favorites;
 mod formats;
 mod interruptions;
 mod library;
@@ -148,6 +149,14 @@ pub(super) async fn fixture(seconds: u32) -> MockServer {
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(json!({"subsonic-response":envelope})),
             )
+            .mount(&server)
+            .await;
+    }
+    for id in ["1", "2"] {
+        Mock::given(path("/rest/getSong"))
+            .and(query_param("id", id))
+            .respond_with(favorites::song(id, false))
+            .with_priority(255)
             .mount(&server)
             .await;
     }

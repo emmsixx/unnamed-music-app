@@ -10,6 +10,10 @@ use serde::{
 use std::{fmt, marker::PhantomData};
 
 #[derive(Deserialize)]
+#[serde(transparent, bound(deserialize = "T: Deserialize<'de>"))]
+struct Item<T>(#[serde(deserialize_with = "map")] T);
+
+#[derive(Deserialize)]
 #[serde(bound(deserialize = "S: Deserialize<'de>"))]
 struct Envelope<S> {
     #[serde(rename = "subsonic-response", deserialize_with = "map")]
@@ -29,6 +33,8 @@ pub(super) struct Response<S = Search> {
     #[serde(default, deserialize_with = "object")]
     pub album: Option<Songs>,
     #[serde(default, deserialize_with = "object")]
+    pub song: Option<Song>,
+    #[serde(default, deserialize_with = "object")]
     pub search_result3: Option<S>,
     #[serde(default, deserialize_with = "object")]
     pub playlists: Option<Lists>,
@@ -46,9 +52,10 @@ pub(super) async fn read_with_budget<S: DeserializeOwned + Send + 'static>(
     request: RequestBuilder,
     budget: &mut http::JsonBudget,
 ) -> Result<Response<S>, Error> {
-    let data = budget.read::<Envelope<S>>(request).await?.response;
+    let Item(envelope) = budget.read::<Item<Envelope<S>>>(request).await?;
+    let data = envelope.response;
     match data.status.as_str() {
-        "ok" => Ok(data),
+        "ok" if data.error.is_none() => Ok(data),
         // Only Subsonic's explicit missing-item response is evidence that a
         // saved ID vanished. A proxy 404 or malformed reply is inconclusive.
         "failed" => match data.error.map(|e| e.code) {
@@ -82,6 +89,18 @@ pub(super) struct Songs {
     #[serde(rename = "coverArt")]
     pub cover_art: Option<std::sync::Arc<str>>,
     pub song: Option<Rows<Track>>,
+}
+
+// getSong is evidence for a possible write. Unlike cached track metadata,
+// it must identify a file and distinguish an omitted star from a bad value.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Song {
+    pub id: String,
+    pub is_dir: bool,
+    pub title: String,
+    #[serde(default, deserialize_with = "present")]
+    pub starred: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -167,10 +186,6 @@ impl<T> Rows<T> {
 pub(super) fn rows<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Vec<T>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(transparent, bound(deserialize = "T: Deserialize<'de>"))]
-    struct Item<T>(#[serde(deserialize_with = "map")] T);
-
     let items = Vec::<Item<T>>::deserialize(d)?;
     Ok(items.into_iter().map(|item| item.0).collect())
 }

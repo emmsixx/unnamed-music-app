@@ -1,6 +1,6 @@
 use super::*;
 use gpui_component::slider::{SliderEvent, SliderState, SliderValue};
-use music_core::{MAX, MIN, Repeat, Transport};
+use music_core::{Favorite, MAX, MIN, Repeat, Transport};
 use std::path::Path;
 
 fn slider_slot() -> Div {
@@ -188,6 +188,7 @@ impl Handover {
 pub struct Player {
     client: Arc<Client>,
     state: Arc<Snapshot>,
+    favorite_focus: FocusHandle,
     speed: Entity<SliderState>,
     speed_focus: FocusHandle,
     sleep_focus: FocusHandle,
@@ -279,6 +280,7 @@ impl Player {
         let mut player = Self {
             state,
             client,
+            favorite_focus: cx.focus_handle(),
             speed,
             speed_focus: cx.focus_handle(),
             sleep_focus: cx.focus_handle(),
@@ -667,6 +669,49 @@ impl Player {
             .child(clock(length))
     }
 
+    fn favorite(&self, status: Favorite, s: &Scheme, cx: &Context<Self>) -> Button {
+        let track_revision = self.state.track_revision;
+        let id = ("favorite", track_revision);
+        let button = match status {
+            Favorite::Ready(on) => {
+                let (icon, label) = if on {
+                    (Symbol::FavoriteFill, "Remove from favorites")
+                } else {
+                    (Symbol::Favorite, "Add to favorites")
+                };
+                Button::icon_only(id, icon, label)
+                    .toggled(on)
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        this.client.send(Command::SetFavorite {
+                            track_revision,
+                            favorite: !on,
+                        });
+                    }))
+            }
+            Favorite::Unavailable => {
+                Button::icon_only(id, Symbol::Refresh, "Refresh favorite status").on_click(
+                    cx.listener(move |this, _, _, _| {
+                        this.client
+                            .send(Command::RefreshFavorite { track_revision });
+                    }),
+                )
+            }
+            Favorite::Loading => {
+                Button::icon_only(id, Symbol::Favorite, "Checking favorite status…").busy(true)
+            }
+            Favorite::Saving(_) => {
+                Button::icon_only(id, Symbol::Favorite, "Saving favorite…").busy(true)
+            }
+        };
+        // A new song retires the press target but keeps keyboard focus.
+        button.track_focus(&self.favorite_focus).colors(Colors {
+            container: s.primary_container.opacity(0.),
+            content: s.on_primary_container,
+            selected_container: s.primary,
+            selected_content: s.on_primary,
+        })
+    }
+
     fn song(&self, layout: &PlayerLayout, cx: &Context<Self>) -> impl IntoElement + use<> {
         let track = self.state.now_playing();
         let side = if layout.narrow { 64. } else { 80. };
@@ -752,8 +797,7 @@ impl Player {
                     tip(label)(window, cx)
                 })
             })
-            .w(px(layout.side))
-            .flex_shrink_0()
+            .flex_1()
             .min_w_0()
             .gap(px(if layout.narrow { 12. } else { 16. }))
             .when(track.is_some(), |el| el.child(sleeve))
@@ -801,7 +845,16 @@ impl Render for Player {
             .text_color(s.on_primary_container)
             .gap(px(layout.gap))
             .px(px(layout.padding))
-            .child(song)
+            .child(
+                row()
+                    .w(px(layout.side))
+                    .flex_shrink_0()
+                    .gap_1()
+                    .child(song)
+                    .when_some(self.state.current_favorite(), |el, status| {
+                        el.child(self.favorite(status, &s, cx))
+                    }),
+            )
             .child(
                 row().min_w_0().flex_1().justify_center().child(
                     col()

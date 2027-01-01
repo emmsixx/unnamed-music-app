@@ -30,6 +30,7 @@ Prioritize audio over covers. Recheck visibility before loading and release requ
 
 Never queue offline edits or automatically resend writes.
 
+- **Song favorites.** Read `getSong` for the selected song, including a paused restore. Require a matching file and a valid or omitted `starred` timestamp. Bind the action to the displayed selection or row. Share status by song ID within the login. Send one `star` or `unstar`, then read the song again even if the reply was lost.
 - **Playlists.** Check permissions. Create by name without a replacement ID. Serialize edits. Verify the full server order before removing a confirmed occurrence by zero-based position. Read back the result.
 - **Discovery.** Send only explicit searches and selected artists to MusicBrainz. Serialize lookups and respect retry delays. Distinguish editions from release groups. Recheck ownership before submitting.
 - **Lidarr.** Recover [request history](../crates/storage/src/history.rs) first. Confirm one artist and album per attempt. Save locally and recheck the connection. Lock writes per artist, preserve settings and disable automatic searches. [Check monitoring, files, queue and commands](../crates/lidarr/src/submission.rs) before one explicit search. Refresh and resume only read status. Preserve confirmed imports during outages.

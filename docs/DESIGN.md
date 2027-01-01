@@ -56,9 +56,10 @@ Use an adaptive grid of 144–280 pt covers with 16 pt column gaps and 20 pt row
 
 ### Desktop controls
 
-Put the title and artist on the left, transport above seek in the center, and speed, sleep timer and app volume on the right. With an empty queue, disable transport and seek. Leave the other controls available.
+Put the title, artist and favorite button on the left, transport above seek in the center, and speed, sleep timer and app volume on the right. With an empty queue, hide the favorite button and disable transport and seek. Leave the other controls available.
 
 - Use [Material buttons](../apps/desktop/src/material) at 32, 40 or 56 px. Pressed pills square off. Fill Shuffle, Repeat and the timer when active. Fill the speed button whenever speed differs from 1×. Show the timer’s stop time in its tooltip.
+- Fill the heart for a confirmed favorite. Keep its place with a progress indicator during reads and saves. Show a refresh arrow when the status is unknown.
 - Open speed and timer [popups](../apps/desktop/src/popup.rs) 8 px above their button. Focus the main control. Escape or an outside press closes the popup and restores focus. Consume that press. Slower and Faster step to the next multiple of 0.05×.
 - Use GPUI sliders. Volume runs from 0 to 100% and shows its value on drag or focus. Flatten the seek wave while paused or scrubbing. Cancel a seek on Escape or focus loss.
 - In Settings, describe the current choice in one line. Use switches for on/off, connected buttons for two to four choices and radio rows for devices. Mark the selected theme color with a check.

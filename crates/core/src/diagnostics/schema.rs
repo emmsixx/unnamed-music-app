@@ -47,6 +47,7 @@ pub(super) fn service(area: &str) -> Option<&'static str> {
         "storage" => "Storage",
         "navidrome" => "Navidrome",
         "navidrome.album" => "Album",
+        "navidrome.favorites" => "Song favorites",
         "navidrome.index" => "Library index",
         "navidrome.search" => "Library search",
         "navidrome.stream" => "Stream",
@@ -155,7 +156,9 @@ pub(super) fn field(area: &str, key: &str) -> Option<(&'static str, Unit)> {
         ("navidrome.playlists", "incomplete_playlist") => ("Incomplete playlist", Hidden),
         ("navidrome.playlists", "order_changed") => ("Playlist order changed", Hidden),
         ("navidrome.playlists", "saved") => ("Playlist saved", Hidden),
-        ("navidrome.playlists" | "lidarr", "write_unconfirmed") => ("Save unconfirmed", Hidden),
+        ("navidrome.favorites" | "navidrome.playlists" | "lidarr", "write_unconfirmed") => {
+            ("Save unconfirmed", Hidden)
+        }
         ("library", "albums") => ("Albums loaded", Text),
         ("library", "fetch_failed") => ("Couldn’t load library", Hidden),
         ("library", "tracks_failed") => ("Couldn’t load songs", Hidden),
@@ -174,6 +177,7 @@ pub(super) fn field(area: &str, key: &str) -> Option<(&'static str, Unit)> {
         (
             "navidrome"
             | "navidrome.album"
+            | "navidrome.favorites"
             | "navidrome.index"
             | "navidrome.library"
             | "navidrome.search"

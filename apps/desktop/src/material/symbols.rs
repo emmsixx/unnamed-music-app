@@ -50,6 +50,8 @@ symbols! {
     Drive = "hard_drive",
     Equalizer = "graphic_eq",
     Error = "error.fill",
+    Favorite = "favorite",
+    FavoriteFill = "favorite.fill",
     Folder = "folder_open",
     Hide = "visibility_off",
     Image = "image",

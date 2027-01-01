@@ -25,6 +25,12 @@ On desktop, right-click a song in search results, an album, a playlist or the qu
 - **Volume** on desktop affects this app alone. Click the speaker to mute or restore the last level. The app remembers both per account. On iPhone use the device volume controls.
 - **Sleep timer** is the moon in the player or in Now Playing on iPhone. Pick 15, 30, 45 or 60 minutes, or stop at the end of the song or album. At a song or album boundary the next song waits for Play. Quitting or signing out clears the timer.
 
+### Favorite a song
+
+On desktop, click the heart beside the current song to add it to your Navidrome favorites. A filled heart means it’s already a favorite. Click it again to remove it. You can do this while paused or playing. Every copy of that song shares the same status, and the queue stays in order.
+
+If you see a refresh arrow in place of the heart, [check the song’s favorite status](troubleshooting.md#song-favorites).
+
 ### Add a song to the queue
 
 In search results, an album or a playlist, choose **Add to queue** beside a song. On iPhone, tap **…**, touch and hold the song or swipe left to find that action. Open **Queue** in the desktop sidebar or in **Now Playing** on iPhone to see what's coming up.
