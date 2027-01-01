@@ -15,7 +15,7 @@ mod touch;
 mod type_scale;
 mod unfold;
 
-pub use button::{Button, Colors, Emphasis, Scale, connected, group_widths};
+pub use button::{Button, Colors, Emphasis, Scale, connected, focus_ring, group_widths};
 pub use choices::{radio_rows, switch};
 pub use color::{Accent, Palette, Scheme, Tones, follow_appearance, layer, mix, set_accent};
 pub use glide::glide;

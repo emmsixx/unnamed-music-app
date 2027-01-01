@@ -6,10 +6,6 @@ We track the backlog in [GitHub issues](https://github.com/emmsixx/unnamed-music
 
 The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) includes the sleep timer, queue replacement confirmation and volume leveling on both platforms. Desktop adds keyboard shortcuts, an option to keep the computer awake, media keys and system playback controls.
 
-## Todo after 0.4.0
-
-- Desktop menus for albums, playlists and Now Playing ([#45](https://github.com/emmsixx/unnamed-music-app/issues/45)). Song and queue rows already support right-click and Shift + F10.
-
 ## Later
 
 **Playback**

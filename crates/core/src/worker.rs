@@ -73,6 +73,8 @@ pub(super) struct Worker {
     /// What to play if the listener agrees to replace the queue.
     pub replacement: Option<Selection>,
     pub questions: u64,
+    /// A slow collection read must yield to a later playback or queue choice.
+    pub play_request: u64,
     pub engine: Engine,
     pub journal: Journal,
     pub snapshot: Snapshot,
@@ -112,7 +114,6 @@ pub(super) struct Worker {
     pub ready: bool,
     notice: Notice,
     pub library_epoch: u64,
-    pub album_epoch: u64,
     pub discovery_epoch: u64,
     pub discovery_by_artist: bool,
     pub playback_epoch: u64,
@@ -157,6 +158,7 @@ impl Worker {
             queue: Queue::default(),
             replacement: None,
             questions: 0,
+            play_request: 0,
             snapshot: Snapshot {
                 speed: NORMAL,
                 ..Default::default()
@@ -194,7 +196,6 @@ impl Worker {
             ready: false,
             notice: Notice::General,
             library_epoch: 0,
-            album_epoch: 0,
             discovery_epoch: 0,
             discovery_by_artist: false,
             playback_epoch: 0,
@@ -267,8 +268,19 @@ impl Worker {
         self.snapshot.revision += 1;
         {
             let previous = self.view.borrow();
-            if !self.snapshot.same_artwork_sources(&previous) {
+            let lists_changed = !self.snapshot.same_artwork_sources(&previous);
+            if lists_changed {
                 self.snapshot.artwork_revision = self.snapshot.revision;
+            }
+            if lists_changed
+                || self.snapshot.track_revision != previous.track_revision
+                || self.snapshot.detail != previous.detail
+            {
+                self.snapshot.playing_album = self
+                    .snapshot
+                    .now_playing()
+                    .and_then(|track| track.album_id.as_deref())
+                    .and_then(|id| self.find_album(id));
             }
             let changed = !Arc::ptr_eq(&self.snapshot.requests, &previous.requests);
             if changed || !Arc::ptr_eq(&self.snapshot.suggestions, &previous.suggestions) {
@@ -523,6 +535,7 @@ impl Worker {
                     | DeviceEvent::HeadphonesDisconnected => {
                         self.output_watch = OutputWatch::default();
                         self.snapshot.output_stops += 1;
+                        self.play_request += 1;
                         self.halt();
                         if matches!(event, DeviceEvent::OutputError) {
                             self.report(Notice::Output, OUTPUT_ERROR);
@@ -553,10 +566,28 @@ impl Worker {
             Command::Library(query) => self.library(query),
             Command::More => self.more_albums(),
             Command::MoreSongs => self.more_songs(),
-            Command::Album(id) => self.open_album(&id),
+            Command::Album(id) => self.open_album(&id, None),
+            Command::OpenAndPlayAlbum(visible, index) => {
+                if Arc::ptr_eq(&visible, &self.snapshot.albums)
+                    && let Some(album) = visible.get(index)
+                {
+                    self.play_request += 1;
+                    self.open_album(&album.id, Some(self.play_request));
+                }
+            }
             Command::CloseAlbum => self.close_album(),
             Command::RefreshPlaylists => self.refresh_playlists(),
-            Command::OpenPlaylist(id) => self.open_playlist(&id),
+            Command::OpenPlaylist(id) => self.open_playlist(&id, None),
+            Command::OpenAndPlayPlaylist(visible, index) => {
+                if !self.snapshot.playlists.saving
+                    && Arc::ptr_eq(&visible, &self.snapshot.playlists.items)
+                    && let Some(list) = visible.get(index)
+                    && list.song_count != 0
+                {
+                    self.play_request += 1;
+                    self.open_playlist(&list.id, Some(self.play_request));
+                }
+            }
             Command::ClosePlaylist => self.close_playlist(),
             Command::PlayPlaylist(row) => self.play_playlist(&row),
             Command::EditPlaylist(change) => self.edit_playlist(change),
@@ -579,6 +610,7 @@ impl Worker {
             Command::Enqueue(row) => self.play_track(&row, true),
             Command::PlayQueue(row) => {
                 if row.get(&self.snapshot.queue).is_some() && self.queue.select(row.index) {
+                    self.play_request += 1;
                     self.play_selection(false);
                 }
             }
@@ -689,6 +721,7 @@ impl Worker {
         self.replacement = None;
         self.snapshot = Snapshot {
             revision: self.snapshot.revision,
+            album_revision: self.snapshot.album_revision + 1,
             track_revision: self.snapshot.track_revision + 1,
             timeline_revision: self.snapshot.timeline_revision + 1,
             output_stops: self.snapshot.output_stops,

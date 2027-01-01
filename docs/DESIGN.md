@@ -67,6 +67,8 @@ Put the title, artist and favorite button on the left, transport above seek in t
 
 Show a 3 px focus outline after keyboard input. Reveal a row before focusing it. Arrow keys, Home and End work from song actions too. Enter activates the focused target. Return focus to the source row after leaving a collection or playlist chooser.
 
+Offer the same item menu on right-click and Shift + F10. Keep the existing buttons visible. Target the displayed occurrence and dismiss stale menus. Return focus to the player after leaving a chooser or album opened from Now Playing.
+
 Space toggles playback after a click and activates a button reached by keyboard. Leave text fields and dialogs alone. Only volume keys repeat. See [desktop shortcuts](listening.md#desktop-shortcuts).
 
 ### iPhone controls

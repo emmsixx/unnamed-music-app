@@ -38,6 +38,7 @@ Check the native window at 1190 × 800 and 850 × 640, including 125% scaling. T
 - Right-click songs in search, albums, playlists and the queue. Open the same menu with Shift + F10 from a row button. Escape and an outside click should close it without playing a song or changing the queue. Hold Enter or Space on **Add to queue** and check that it adds one song. Try the second of two identical songs and check the position in the removal dialog. Confirm that read-only playlists omit removal.
 - In a removal or queue replacement dialog, hold Escape. The dialog should close without leaving the collection. Hold Enter to confirm removal and check that playback stays put.
 - On X11, hold Enter on **Play** with an edited queue and on **Remove from playlist**. Both dialogs should wait for a click on **Replace** or **Remove**, or Tab to focus the action and Enter or Space to confirm. Reopen **Add to playlist** with an unfinished name and hold Enter while pressing Shift. The draft should stay unsaved.
+- Use the menus on an album card and a read-only playlist to play them. After adding a song to the queue, cancel replacement and check the queue. From Now Playing, open the playlist chooser and cancel with Escape. Check that focus returns to the player. On a disposable server, change a favorite from a song menu and check the player’s heart.
 - Cancel a seek by switching windows. Change outputs during playback, then relaunch with the selected device unavailable.
 
 ## Swift and iPhone

@@ -175,20 +175,20 @@ impl<T: 'static> RowArt<T> {
 impl Shell {
     pub(super) fn add_to_playlist(
         &mut self,
-        source: TrackSource,
-        index: usize,
+        row: Option<(TrackSource, usize)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(track) = source.tracks(&self.state).get(index) else {
-            return;
+        let track = match row {
+            Some((source, index)) => source.tracks(&self.state).get(index),
+            None => self.state.now_playing(),
         };
+        let Some(track) = track else { return };
         self.scroll.chooser = UniformListScrollHandle::new();
         self.adding = Some(playlists::AddSong {
             track: track.clone(),
-            source,
-            index,
-            active: (source == TrackSource::Queue && self.state.current == Some(index))
+            row,
+            active: matches!(row, Some((TrackSource::Queue, i)) if self.state.current == Some(i))
                 .then_some(self.state.track_revision),
         });
         if window.last_input_was_keyboard() {
@@ -491,7 +491,7 @@ impl Shell {
                     "Add to playlist",
                 ))
                 .accessibility_label(format!("Add {} to playlist", t.title))
-                .disabled(lists.saving)
+                .disabled(!menu::can_add_to_playlist(&self.state))
                 .on_click(target.click(Action::AddToPlaylist, cx)),
             )
             .when(target.can_remove(&self.state), |item| {

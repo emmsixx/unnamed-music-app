@@ -123,6 +123,8 @@ pub struct Snapshot {
     pub albums: Arc<[Album]>,
     pub results: Arc<[Track]>,
     pub artist_seeds: Arc<[Album]>,
+    /// Identifies the open request even if Navidrome repairs the album ID.
+    pub album_revision: u64,
     pub detail: Option<Album>,
     pub tracks: Arc<[Track]>,
     pub album_duration: Option<u64>,
@@ -141,6 +143,8 @@ pub struct Snapshot {
     pub art: Artwork,
     pub queue: Arc<[Track]>,
     pub current: Option<usize>,
+    /// The current song's parent, only when the library can open it by ID.
+    pub playing_album: Option<Album>,
     /// Available direct skips. Previous on the transport can still restart
     /// the current track even when a backward swipe cannot go anywhere.
     pub can_skip_next: bool,
@@ -261,9 +265,11 @@ pub enum Command {
     More,
     MoreSongs,
     Album(String),
+    OpenAndPlayAlbum(Arc<[Album]>, usize),
     CloseAlbum,
     RefreshPlaylists,
     OpenPlaylist(String),
+    OpenAndPlayPlaylist(Arc<[Playlist]>, usize),
     ClosePlaylist,
     PlayPlaylist(TrackRow),
     EditPlaylist(PlaylistAction),
