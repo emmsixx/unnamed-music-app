@@ -29,7 +29,7 @@ On desktop, right-click a song in search results, an album, a playlist or the qu
 
 In search results, an album or a playlist, choose **Add to queue** beside a song. On iPhone, tap **…**, touch and hold the song or swipe left to find that action. Open **Queue** in the desktop sidebar or in **Now Playing** on iPhone to see what's coming up.
 
-Once you add songs, the app asks before replacing that queue. You can turn the question off in Settings. When you reconnect to the same account on this device, your queue opens paused at the saved position, with your shuffle, repeat and speed settings.
+Once you add songs, the app asks before replacing that queue. On Linux with X11, click **Replace** or press Tab to focus it, then press Enter or Space. You can turn the question off in Settings. When you reconnect to the same account on this device, your queue opens paused at the saved position, with your shuffle, repeat and speed settings.
 
 ### On iPhone
 

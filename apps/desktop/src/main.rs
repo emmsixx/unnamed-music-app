@@ -369,7 +369,8 @@ impl Shell {
             },
             answer(true),
             answer(false),
-            None,
+            // A repeated X11 Enter from Play must not approve replacement.
+            (cx.compositor_name() == "X11").then(|| cx.focus_handle().tab_stop(true)),
             window,
             cx,
         ));

@@ -36,7 +36,7 @@ Check the native window at 1190 × 800 and 850 × 640, including 125% scaling. T
 - Click Next, then press Space. Playback should pause. Reach Next with Tab and press Space again. This time it should skip. On X11, hold Space to check for unwanted repeats.
 - Load another page with the keyboard. Check focus on the first new row and again after resizing. Try long titles and missing artwork.
 - Right-click songs in search, albums, playlists and the queue. Open the same menu with Shift + F10 from a row button. Escape and an outside click should close it without playing a song or changing the queue. Hold Enter or Space on **Add to queue** and check that it adds one song. Try the second of two identical songs and check the position in the removal dialog. Confirm that read-only playlists omit removal.
-- On X11, hold Enter on **Remove from playlist**. Check that no write reaches the disposable server until you click **Remove** or focus it with Tab and confirm. Hold Enter to confirm and check that playback stays put. Reopen **Add to playlist** with an unfinished name and hold Enter while pressing Shift. The draft should stay unsaved.
+- On X11, hold Enter on **Play** with an edited queue and on **Remove from playlist**. Both dialogs should wait for a click on **Replace** or **Remove**, or Tab to focus the action and Enter or Space to confirm. Hold Enter to confirm removal and check that playback stays put. Reopen **Add to playlist** with an unfinished name and hold Enter while pressing Shift. The draft should stay unsaved.
 - Cancel a seek by switching windows. Change outputs during playback, then relaunch with the selected device unavailable.
 
 ## Swift and iPhone
