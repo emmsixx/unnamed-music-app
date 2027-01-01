@@ -188,6 +188,7 @@ impl Handover {
 pub struct Player {
     client: Arc<Client>,
     state: Arc<Snapshot>,
+    favorite_focus: FocusHandle,
     speed: Entity<SliderState>,
     speed_focus: FocusHandle,
     sleep_focus: FocusHandle,
@@ -279,6 +280,7 @@ impl Player {
         let mut player = Self {
             state,
             client,
+            favorite_focus: cx.focus_handle(),
             speed,
             speed_focus: cx.focus_handle(),
             sleep_focus: cx.focus_handle(),
@@ -701,7 +703,8 @@ impl Player {
                 Button::icon_only(id, Symbol::Favorite, "Saving favorite…").busy(true)
             }
         };
-        button.colors(Colors {
+        // A new song retires the press target but keeps keyboard focus.
+        button.track_focus(&self.favorite_focus).colors(Colors {
             container: s.primary_container.opacity(0.),
             content: s.on_primary_container,
             selected_container: s.primary,

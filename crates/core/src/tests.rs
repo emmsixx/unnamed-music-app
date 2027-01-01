@@ -152,6 +152,14 @@ pub(super) async fn fixture(seconds: u32) -> MockServer {
             .mount(&server)
             .await;
     }
+    for id in ["1", "2"] {
+        Mock::given(path("/rest/getSong"))
+            .and(query_param("id", id))
+            .respond_with(favorites::song(id, false))
+            .with_priority(255)
+            .mount(&server)
+            .await;
+    }
     Mock::given(path("/rest/stream"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(wave(440, seconds), "audio/wav"))
         .mount(&server)

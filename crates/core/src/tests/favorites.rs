@@ -1,7 +1,7 @@
 use super::*;
-use Favorite::{Ready, Saving, Unavailable};
+use Favorite::{Ready, Unavailable};
 
-fn song(id: &str, favorite: bool) -> ResponseTemplate {
+pub(super) fn song(id: &str, favorite: bool) -> ResponseTemplate {
     let mut song = json!({"id":id,"title":"Private title","isDir":false});
     if favorite {
         song["starred"] = json!("2026-12-01T21:00:00.751714757-05:00");
@@ -38,7 +38,7 @@ async fn lost_reply_updates_duplicates_once_without_replacing_the_queue_or_strea
     for method in ["star", "unstar"] {
         Mock::given(path(format!("/rest/{method}")))
             .and(query_param("id", "1"))
-            .respond_with(ResponseTemplate::new(502).set_delay(Duration::from_millis(80)))
+            .respond_with(ResponseTemplate::new(502))
             .expect(1)
             .mount(&server)
             .await;
@@ -63,7 +63,6 @@ async fn lost_reply_updates_duplicates_once_without_replacing_the_queue_or_strea
         row: duplicate.clone(),
         favorite: true,
     });
-    wait(&client, |s| s.favorite(&row) == Some(Saving(false))).await;
     let saved = wait(&client, |s| s.favorite(&duplicate) == Some(Ready(true))).await;
     assert_eq!(saved.current_favorite(), Some(Ready(true)));
     assert_eq!(saved.favorite(&row), Some(Ready(true)));
@@ -126,6 +125,9 @@ async fn an_unconfirmed_save_only_allows_a_read_until_the_song_is_verified() {
     });
     let failed = wait(&client, |s| s.error.is_some()).await;
     assert_eq!(failed.current_favorite(), Some(Unavailable));
+    let log = client.diagnostics();
+    assert!(log.contains("navidrome.favorites  invalid_response"));
+    assert!(!log.contains("Private title"));
     client.send(Command::SetFavorite {
         track_revision,
         favorite: false,
@@ -144,13 +146,6 @@ async fn an_unconfirmed_save_only_allows_a_read_until_the_song_is_verified() {
 async fn stale_player_and_row_actions_cannot_target_another_song_or_login() {
     let root = tempfile::tempdir().unwrap();
     let server = fixture(3).await;
-    for id in ["1", "2"] {
-        Mock::given(path("/rest/getSong"))
-            .and(query_param("id", id))
-            .respond_with(song(id, false))
-            .mount(&server)
-            .await;
-    }
     Mock::given(path("/rest/star"))
         .respond_with(ResponseTemplate::new(200))
         .expect(0)

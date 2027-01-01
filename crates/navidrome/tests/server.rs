@@ -407,6 +407,7 @@ async fn favorite_requires_the_requested_song_and_a_valid_star_date() {
         json!({"id":"a:b","title":"Title","isDir":false,"starred":null}),
         json!({"id":"a:b","title":"Title","isDir":false,"starred":true}),
         json!({"id":"a:b","title":"Title","isDir":false,"starred":"not a date"}),
+        json!({"id":"a:b","title":"Title","isDir":false,"starred":"2026-12-01X21:00:00Z"}),
     ] {
         let _read = Mock::given(path("/rest/getSong"))
             .and(query_param("id", "a:b"))
@@ -416,4 +417,12 @@ async fn favorite_requires_the_requested_song_and_a_valid_star_date() {
             .await;
         assert!(nav.favorite("a:b").await.is_err());
     }
+    // An array containing a valid response cannot substitute for the envelope.
+    Mock::given(path("/rest/getSong"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"status":"ok","song":{"id":"a:b","title":"Title","isDir":false}}
+        ])))
+        .mount(&server)
+        .await;
+    assert!(nav.favorite("a:b").await.is_err());
 }

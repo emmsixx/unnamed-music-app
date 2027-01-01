@@ -252,6 +252,10 @@ impl Navidrome {
         let Some(date) = song.starred else {
             return Ok(false);
         };
+        // The RFC 3339 parser accepts any byte between date and time.
+        if !matches!(date.as_bytes().get(10), Some(b'T' | b't')) {
+            return Err(Error::Response);
+        }
         time::OffsetDateTime::parse(&date, &time::format_description::well_known::Rfc3339)
             .map_err(|_| Error::Response)?;
         Ok(true)

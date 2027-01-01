@@ -137,17 +137,22 @@ impl Worker {
                     return;
                 }
                 pending.remove(&track.id);
+                if let Err(error) = result {
+                    this.journal.network("navidrome.favorites", error);
+                }
                 let notice = Notice::Favorite(track.id.clone());
-                match (desired, result) {
-                    (Some(value), Ok(saved)) if saved != value => {
-                        this.report(notice, "Navidrome didn’t update your favorites. Try again.");
-                    }
-                    (Some(_), Err(_)) => this.report(
-                        notice,
-                        "Couldn’t confirm the change. Refresh the song’s favorite status.",
-                    ),
-                    (_, Ok(_)) => this.resolve(notice),
-                    (None, Err(_)) => {}
+                if let Some(value) = desired && result != Ok(value) {
+                    this.journal.record("navidrome.favorites", "write_unconfirmed", 0);
+                    let message = if this.snapshot.now_playing().is_none_or(|t| t.id != track.id) {
+                        "Couldn’t confirm a favorite change. Check the heart when you return to that song."
+                    } else if result.is_err() {
+                        "Couldn’t confirm the change. Refresh the song’s favorite status."
+                    } else {
+                        "Navidrome still shows the previous favorite status. Check again later."
+                    };
+                    this.report(notice, message);
+                } else if result.is_ok() {
+                    this.resolve(notice);
                 }
                 let state = result.map_or(Favorite::Unavailable, Favorite::Ready);
                 this.snapshot.favorites.0.insert(track.id.clone(), state);

@@ -10,6 +10,10 @@ use serde::{
 use std::{fmt, marker::PhantomData};
 
 #[derive(Deserialize)]
+#[serde(transparent, bound(deserialize = "T: Deserialize<'de>"))]
+struct Item<T>(#[serde(deserialize_with = "map")] T);
+
+#[derive(Deserialize)]
 #[serde(bound(deserialize = "S: Deserialize<'de>"))]
 struct Envelope<S> {
     #[serde(rename = "subsonic-response", deserialize_with = "map")]
@@ -48,7 +52,8 @@ pub(super) async fn read_with_budget<S: DeserializeOwned + Send + 'static>(
     request: RequestBuilder,
     budget: &mut http::JsonBudget,
 ) -> Result<Response<S>, Error> {
-    let data = budget.read::<Envelope<S>>(request).await?.response;
+    let Item(envelope) = budget.read::<Item<Envelope<S>>>(request).await?;
+    let data = envelope.response;
     match data.status.as_str() {
         "ok" if data.error.is_none() => Ok(data),
         // Only Subsonic's explicit missing-item response is evidence that a
@@ -181,10 +186,6 @@ impl<T> Rows<T> {
 pub(super) fn rows<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Vec<T>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(transparent, bound(deserialize = "T: Deserialize<'de>"))]
-    struct Item<T>(#[serde(deserialize_with = "map")] T);
-
     let items = Vec::<Item<T>>::deserialize(d)?;
     Ok(items.into_iter().map(|item| item.0).collect())
 }
