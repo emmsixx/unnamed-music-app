@@ -63,8 +63,7 @@ async fn lost_reply_updates_duplicates_once_without_replacing_the_queue_or_strea
         row: duplicate.clone(),
         favorite: true,
     });
-    client.checkpoint().await;
-    assert_eq!(client.snapshot().favorite(&row), Some(Saving(false)));
+    wait(&client, |s| s.favorite(&row) == Some(Saving(false))).await;
     let saved = wait(&client, |s| s.favorite(&duplicate) == Some(Ready(true))).await;
     assert_eq!(saved.current_favorite(), Some(Ready(true)));
     assert_eq!(saved.favorite(&row), Some(Ready(true)));
@@ -131,13 +130,14 @@ async fn an_unconfirmed_save_only_allows_a_read_until_the_song_is_verified() {
         track_revision,
         favorite: false,
     });
-    client.send(Command::DismissError);
-    client.checkpoint().await;
     client.send(Command::RefreshFavorite { track_revision });
-    wait(&client, |s| {
-        s.error.is_none() && s.current_favorite() == Some(Ready(false))
-    })
-    .await;
+    let mut updates = client.subscribe();
+    let ready = updates.wait_for(|s| s.current_favorite() == Some(Ready(false)));
+    let refreshed = tokio::time::timeout(Duration::from_secs(5), ready)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(refreshed.error.is_none());
 }
 
 #[tokio::test]

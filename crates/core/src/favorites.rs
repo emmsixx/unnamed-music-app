@@ -121,32 +121,36 @@ impl Worker {
             _ => return,
         };
         self.snapshot.favorites.0.insert(id.clone(), state);
-        let song = id.clone();
         let task = self.start(
             async move {
                 let result = match desired {
                     Some(value) => nav.set_favorite(&track.id, value).await,
                     None => nav.favorite(&track.id).await,
                 };
-                (tokio::task::id(), result)
+                (tokio::task::id(), track, result)
             },
-            move |this, (task, result)| {
+            move |this, (task, track, result)| {
                 // A cancelled read could already be in the worker's inbox
                 // when the listener returns to this same song.
                 let pending = &mut this.favorite_tasks.pending;
-                if pending.get(&song).is_none_or(|job| job.id() != task) {
+                if pending.get(&track.id).is_none_or(|job| job.id() != task) {
                     return;
                 }
-                pending.remove(&song);
-                if let Some(value) = desired {
-                    match result {
-                        Ok(saved) if saved == value => this.resolve(Notice::Favorite),
-                        Ok(_) => this.report(Notice::Favorite, "Navidrome didn’t save the favorite change. Try again."),
-                        Err(_) => this.report(Notice::Favorite, "Couldn’t confirm the favorite change. Refresh the song’s favorite status."),
+                pending.remove(&track.id);
+                let notice = Notice::Favorite(track.id.clone());
+                match (desired, result) {
+                    (Some(value), Ok(saved)) if saved != value => {
+                        this.report(notice, "Navidrome didn’t update your favorites. Try again.");
                     }
+                    (Some(_), Err(_)) => this.report(
+                        notice,
+                        "Couldn’t confirm the change. Refresh the song’s favorite status.",
+                    ),
+                    (_, Ok(_)) => this.resolve(notice),
+                    (None, Err(_)) => {}
                 }
                 let state = result.map_or(Favorite::Unavailable, Favorite::Ready);
-                this.snapshot.favorites.0.insert(song, state);
+                this.snapshot.favorites.0.insert(track.id.clone(), state);
                 this.prune_favorites();
             },
         );

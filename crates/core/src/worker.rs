@@ -36,14 +36,14 @@ const OUTPUT_ERROR: &str =
     "Audio output unavailable. Check the playback device and press Play to retry.";
 
 // Recovery of one service must not dismiss an unrelated error.
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(PartialEq, Eq, Default)]
 pub(super) enum Notice {
     #[default]
     General,
     Playback,
     Output,
     Credentials,
-    Favorite,
+    Favorite(String),
     LidarrConnection,
     RequestHistory,
 }
