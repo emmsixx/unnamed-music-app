@@ -19,6 +19,10 @@ Press **Play** to retry from the last position you heard. If a large original wo
 
 See [how streaming works](#how-streaming-works) for buffer sizes, timeouts and format-specific behavior.
 
+## Song favorites
+
+If Navidrome can’t confirm a song’s favorite status, the desktop player shows a refresh arrow in place of the heart. Check your connection and choose **Refresh favorite status**. This only reads the song. If the heart still shows the old state, click it to try the change again. The app never queues a favorite change for later.
+
 ## Playlist changes
 
 If a desktop song menu closes after a refresh or shuffle, check the song’s position and open the menu again. **Remove from playlist** appears only on editable playlists when no refresh or save is in progress.
