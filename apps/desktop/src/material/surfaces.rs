@@ -31,12 +31,26 @@ pub fn supporting(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
+// GPUI may finish the hover delay after a right click. Keep both pending
+// and already visible tips from covering a menu opened under the pointer.
+struct Tip(AnyView);
+
+impl Render for Tip {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let menu = window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains(crate::menu::CONTEXT));
+        div().when(!menu, |el| el.child(self.0.clone()))
+    }
+}
+
 /// Plain tooltip.
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     move |window, cx| {
         let s = cx.scheme();
-        Tooltip::new(text.clone())
+        let view = Tooltip::new(text.clone())
             .type_style(Type::BodySmall)
             .bg(s.inverse_surface)
             .text_color(s.inverse_on_surface)
@@ -46,7 +60,8 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
             .px_2()
             .py_1()
             .max_w(px(320.))
-            .build(window, cx)
+            .build(window, cx);
+        cx.new(|_| Tip(view)).into()
     }
 }
 

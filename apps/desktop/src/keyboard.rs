@@ -65,7 +65,7 @@ fn destination(
 }
 
 impl Shell {
-    fn focus_row(
+    pub(super) fn focus_row(
         &mut self,
         list: Collection,
         index: usize,

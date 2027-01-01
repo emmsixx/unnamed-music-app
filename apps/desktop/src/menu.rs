@@ -147,6 +147,7 @@ pub(super) fn attach<E: InteractiveElement + ParentElement>(
 pub(super) struct Menu {
     target: Target,
     position: Point<Pixels>,
+    viewport: Size<Pixels>,
     items: Vec<Action>,
     selected: Action,
     focus: FocusHandle,
@@ -184,6 +185,7 @@ impl Shell {
         self.menu = Some(Menu {
             target,
             position,
+            viewport: window.viewport_size(),
             items,
             selected,
             focus,
@@ -207,7 +209,16 @@ impl Shell {
     fn dismiss_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Target> {
         let menu = self.menu.take()?;
         if menu.focus.is_focused(window) {
-            if let Some(previous) = menu.previous {
+            if menu.items.is_empty() || self.route != self.route() {
+                window.blur(cx);
+            } else if window.last_input_was_keyboard() && menu.viewport != window.viewport_size() {
+                // Resizing can recycle the original focus handle offscreen.
+                match &menu.target {
+                    Target::Track(source, _, index) => {
+                        self.focus_row(keyboard::Collection::Tracks(*source), *index, window, cx);
+                    }
+                }
+            } else if let Some(previous) = menu.previous {
                 previous.focus(window, cx);
             } else {
                 window.blur(cx);
@@ -277,6 +288,14 @@ impl Menu {
                     .child(state_layer(s.on_surface, px(12.)).outset(3.))
                     .child(symbol.el(20.).text_color(s.on_surface_variant))
                     .child(label)
+                    .on_mouse_move(cx.listener(move |shell, _, _, cx| {
+                        if let Some(menu) = &mut shell.menu
+                            && menu.selected != action
+                        {
+                            menu.selected = action;
+                            cx.notify();
+                        }
+                    }))
                     .on_click(cx.listener(move |shell, _, window, cx| {
                         if let Some(target) = shell.dismiss_menu(window, cx) {
                             target.dispatch(action, shell, window, cx);
