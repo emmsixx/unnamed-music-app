@@ -130,6 +130,7 @@ impl Shell {
             .when(adding, |bar| {
                 bar.child(
                     Button::icon_only("cancel-add", Symbol::Close, "Cancel")
+                        .track_focus(&self.navigation.back)
                         .disabled(lists.saving)
                         .on_click(
                             cx.listener(|this, _, window, cx| this.close_chooser(window, cx)),

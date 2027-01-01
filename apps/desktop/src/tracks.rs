@@ -192,7 +192,14 @@ impl Shell {
                 .then_some(self.state.track_revision),
         });
         if window.last_input_was_keyboard() {
-            self.playlist_name.focus_handle(cx).focus(window, cx);
+            // A repeated X11 Enter must not submit a draft from a previous visit.
+            if cx.compositor_name() == "X11"
+                && !self.playlist_name.read(cx).value().trim().is_empty()
+            {
+                self.navigation.back.focus(window, cx);
+            } else {
+                self.playlist_name.focus_handle(cx).focus(window, cx);
+            }
         }
         self.client.send(Command::RefreshPlaylists);
         cx.notify();

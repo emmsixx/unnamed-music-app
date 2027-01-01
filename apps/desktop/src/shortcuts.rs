@@ -47,7 +47,7 @@ impl Shortcut {
 }
 
 struct Held {
-    stroke: Keystroke,
+    key: String,
     until: Instant,
     activation: bool,
 }
@@ -104,17 +104,15 @@ impl Shortcuts {
             .any(|c| c.contains(super::menu::CONTEXT));
         // A menu or button can disappear on the first release that X11
         // synthesizes. Don't let the repeats activate the new focus, even
-        // if it is a dialog or the playlist name field.
+        // if it is a dialog or the playlist name field. Modifiers can
+        // change while the same key is down.
         let now = cx.background_executor().now();
         if let Some(held) = &mut self.held
-            && held.stroke == *stroke
+            && held.key == key
             && now < held.until
         {
             held.until = now + HOLD;
             cx.stop_propagation();
-            return;
-        }
-        if window.has_active_dialog(cx) {
             return;
         }
         let focused = window.focused(cx);
@@ -143,12 +141,12 @@ impl Shortcuts {
             || self.x11 && (key == "enter" || shortcut.is_some_and(|s| !s.repeats()))
         {
             self.held = Some(Held {
-                stroke: stroke.clone(),
+                key: stroke.key.clone(),
                 until: now + HOLD,
                 activation: key == "enter" || key == "space" && (menu || for_control),
             });
         }
-        if menu {
+        if menu || window.has_active_dialog(cx) {
             return;
         }
         let Some(shortcut) = shortcut else {
@@ -183,11 +181,7 @@ impl Shortcuts {
     }
 
     fn released(&mut self, event: &KeyUpEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(held) = self
-            .held
-            .as_mut()
-            .filter(|h| h.stroke.key == event.keystroke.key)
-        else {
+        let Some(held) = self.held.as_mut().filter(|h| h.key == event.keystroke.key) else {
             return;
         };
         let now = cx.background_executor().now();
