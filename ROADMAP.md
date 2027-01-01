@@ -9,7 +9,7 @@ The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) 
 ## Todo after 0.4.0
 
 - Favorite the current song from the desktop or iPhone player ([#44](https://github.com/emmsixx/unnamed-music-app/issues/44))
-- Right-click menus for songs, albums, playlists, the queue and Now Playing on desktop ([#45](https://github.com/emmsixx/unnamed-music-app/issues/45))
+- Desktop menus for albums, playlists and Now Playing ([#45](https://github.com/emmsixx/unnamed-music-app/issues/45)). Song and queue rows already support right-click and Shift + F10.
 
 ## Later
 

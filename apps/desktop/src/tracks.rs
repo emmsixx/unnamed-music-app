@@ -1,6 +1,7 @@
 use super::*;
 use gpui_base::ElementExt;
 use gpui_component::scroll::ScrollableElement;
+use menu::{Action, Target};
 use music_core::{ArtworkRequest, Track};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Weak};
 
@@ -10,6 +11,17 @@ pub(super) enum TrackSource {
     Album,
     Playlist,
     Queue,
+}
+
+impl TrackSource {
+    pub(super) fn tracks(self, state: &Snapshot) -> &Arc<[Track]> {
+        match self {
+            Self::Library => &state.results,
+            Self::Album => &state.tracks,
+            Self::Playlist => &state.playlists.tracks,
+            Self::Queue => &state.queue,
+        }
+    }
 }
 
 /// A separate scroll handle keeps the chooser, each collection and the
@@ -161,12 +173,36 @@ impl<T: 'static> RowArt<T> {
 }
 
 impl Shell {
-    fn editable_playlist(&self, source: TrackSource) -> Option<&music_core::Playlist> {
-        self.state
-            .playlists
-            .selected
-            .as_ref()
-            .filter(|info| source == TrackSource::Playlist && !info.readonly)
+    pub(super) fn add_to_playlist(
+        &mut self,
+        source: TrackSource,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(track) = source.tracks(&self.state).get(index) else {
+            return;
+        };
+        self.scroll.chooser = UniformListScrollHandle::new();
+        self.adding = Some(playlists::AddSong {
+            track: track.clone(),
+            source,
+            index,
+            active: (source == TrackSource::Queue && self.state.current == Some(index))
+                .then_some(self.state.track_revision),
+        });
+        if window.last_input_was_keyboard() {
+            // A repeated X11 Enter must not submit a draft from a previous visit.
+            if cx.compositor_name() == "X11"
+                && !self.playlist_name.read(cx).value().trim().is_empty()
+            {
+                self.navigation.back.focus(window, cx);
+            } else {
+                self.playlist_name.focus_handle(cx).focus(window, cx);
+            }
+        }
+        self.client.send(Command::RefreshPlaylists);
+        cx.notify();
     }
 
     fn track_cover(&self, tracks: &Arc<[Track]>, index: usize, current: bool, cx: &App) -> Div {
@@ -243,20 +279,13 @@ impl Shell {
         &self,
         source: TrackSource,
     ) -> (&Arc<[Track]>, &UniformListScrollHandle, &'static str) {
-        match source {
-            TrackSource::Library => (
-                &self.state.results,
-                &self.library_pane.songs,
-                "matching-songs",
-            ),
-            TrackSource::Album => (&self.state.tracks, &self.scroll.album, "album-songs"),
-            TrackSource::Queue => (&self.state.queue, &self.scroll.queue, "queue-songs"),
-            TrackSource::Playlist => (
-                &self.state.playlists.tracks,
-                &self.scroll.playlist,
-                "playlist-songs",
-            ),
-        }
+        let (scroll, id) = match source {
+            TrackSource::Library => (&self.library_pane.songs, "matching-songs"),
+            TrackSource::Album => (&self.scroll.album, "album-songs"),
+            TrackSource::Queue => (&self.scroll.queue, "queue-songs"),
+            TrackSource::Playlist => (&self.scroll.playlist, "playlist-songs"),
+        };
+        (source.tracks(&self.state), scroll, id)
     }
 
     pub(super) fn long_tracks(
@@ -318,7 +347,7 @@ impl Shell {
         } else {
             t.artist.clone()
         };
-        let play = TrackRow::new(tracks, i);
+        let target = Target::Track(source, tracks.clone(), i);
         let disc = t.disc_number.unwrap_or(1).max(1);
         let label = if multi {
             format!("{} — {}, disc {disc}, track {number}", t.title, t.artist)
@@ -358,13 +387,7 @@ impl Shell {
             }))
             .pr_2()
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, _| {
-                this.client.send(match source {
-                    TrackSource::Queue => Command::PlayQueue(play.clone()),
-                    TrackSource::Album | TrackSource::Library => Command::PlayTrack(play.clone()),
-                    TrackSource::Playlist => Command::PlayPlaylist(play.clone()),
-                })
-            }))
+            .on_click(target.click(Action::Play, cx))
             .when(source != TrackSource::Library, |item| {
                 item.child(
                     row()
@@ -439,7 +462,7 @@ impl Shell {
                     .child(duration(t.duration)),
             );
 
-        let list = tracks.clone();
+        let lists = &self.state.playlists;
         let action = |button: Button| button.icon_size(20.).colors(on_container(quiet));
         // Listen on the row so list navigation also works from its buttons.
         let item = self
@@ -451,7 +474,6 @@ impl Shell {
             .child(state_layer(ink, corners))
             .child(play_target)
             .when(source != TrackSource::Queue, |item| {
-                let enqueue = TrackRow::new(tracks, i);
                 item.child(
                     action(Button::icon_only(
                         ("enqueue", i),
@@ -459,9 +481,7 @@ impl Shell {
                         "Add to queue",
                     ))
                     .accessibility_label(format!("Add {} to queue", t.title))
-                    .on_click(cx.listener(move |this, _, _, _| {
-                        this.client.send(Command::Enqueue(enqueue.clone()))
-                    })),
+                    .on_click(target.click(Action::Enqueue, cx)),
                 )
             })
             .child(
@@ -471,26 +491,22 @@ impl Shell {
                     "Add to playlist",
                 ))
                 .accessibility_label(format!("Add {} to playlist", t.title))
-                .disabled(self.state.playlists.saving)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.scroll.chooser = UniformListScrollHandle::new();
-                    this.adding = Some(playlists::AddSong {
-                        track: list[i].clone(),
-                        source,
-                        index: i,
-                        active: (source == TrackSource::Queue && this.state.current == Some(i))
-                            .then_some(this.state.track_revision),
-                    });
-                    if window.last_input_was_keyboard() {
-                        this.playlist_name.focus_handle(cx).focus(window, cx);
-                    }
-                    this.client.send(Command::RefreshPlaylists);
-                    cx.notify();
-                })),
+                .disabled(lists.saving)
+                .on_click(target.click(Action::AddToPlaylist, cx)),
             )
-            .when_some(self.editable_playlist(source), |item, info| {
-                item.child(action(self.remove_button(i, t, info, cx)))
+            .when(target.can_remove(&self.state), |item| {
+                item.child(action(
+                    Button::icon_only(("remove-song", i), Symbol::Remove, "Remove from playlist")
+                        .accessibility_label(format!(
+                            "Remove song {}, {}, from playlist",
+                            i + 1,
+                            t.title
+                        ))
+                        .disabled(lists.loading || lists.saving)
+                        .on_click(target.click(Action::Remove, cx)),
+                ))
             });
+        let item = menu::attach(item, target, cx.weak_entity());
         let item = fading(("playing", i), current, move |shown| {
             let rest = item_color(&s, false).0;
             let playing = item_color(&s, true).0;

@@ -16,6 +16,8 @@ A **+** after a count means there may be more matches. Choose **Load more albums
 
 Cached matches can appear while Navidrome responds. Loading more results leaves the queue alone. Look for the waveform to find what's playing.
 
+On desktop, right-click a song in search results, an album, a playlist or the queue. Opening the menu leaves playback and the queue alone. Choose **Play** to start at that row, even if the same song appears twice. You can also add the song to a playlist, add it to the queue from outside the queue, or remove it from an editable playlist.
+
 ## Control playback
 
 - **Speed** ranges from 0.50× to 2.00× in steps of 0.01×. Pitch follows speed. The clock shows your position in the original song. Select the current speed to open the slider and presets. Both apps offer 0.75×, 1× and 1.5×. Desktop also offers 1.25×. Use the slider for other speeds, such as 0.9×.
@@ -27,7 +29,7 @@ Cached matches can appear while Navidrome responds. Loading more results leaves 
 
 In search results, an album or a playlist, choose **Add to queue** beside a song. On iPhone, tap **…**, touch and hold the song or swipe left to find that action. Open **Queue** in the desktop sidebar or in **Now Playing** on iPhone to see what's coming up.
 
-Once you add songs, the app asks before replacing that queue. You can turn the question off in Settings. When you reconnect to the same account on this device, your queue opens paused at the saved position, with your shuffle, repeat and speed settings.
+Once you add songs, the app asks before replacing that queue. On Linux with X11, click **Replace** or press Tab to focus it, then press Enter or Space. You can turn the question off in Settings. When you reconnect to the same account on this device, your queue opens paused at the saved position, with your shuffle, repeat and speed settings.
 
 ### On iPhone
 
@@ -49,11 +51,13 @@ Use **Ctrl** on Windows and Linux and **Cmd** on macOS.
 | Focus search or filter | Ctrl + F |
 | Submit a search, open a collection or play a focused song | Enter |
 | Move between controls, including song actions | Tab or Shift + Tab |
+| Open the focused song’s menu | Shift + F10 or the Menu key |
+| Choose a menu action | Up or Down, then Enter or Space |
 | Browse album covers | Arrow keys |
 | Move through a list, including Discover and Requests | Up or Down |
 | Jump to the first or last loaded item | Home or End |
 | Adjust a slider | Arrow keys. On the seek bar, arrows move 1% and Page Up or Page Down move 10%. |
-| Clear a search, dismiss a dialog, go back or cancel a seek | Esc |
+| Close a menu, clear a search, dismiss a dialog, go back or cancel a seek | Esc |
 
 Space types a space in a text field. After keyboard navigation it activates the focused button. Raising the volume while muted brings the sound back. Switching away from the window cancels a seek in progress.
 
@@ -65,7 +69,7 @@ Playlists live on Navidrome. When you play one, the queue takes a copy of its so
 
 1. Open **Playlists** to browse by name or choose **New playlist**. On iPhone you can also tap **+**.
 2. Choose **Add to playlist** beside a song. On iPhone tap **…** or touch and hold the song.
-3. To remove a song, choose **Remove from playlist** and check the position before confirming. If a song appears twice, only that occurrence is removed.
+3. To remove a song, choose **Remove from playlist** and check the position before confirming. If a song appears twice, only that occurrence is removed. On Linux with X11, click **Remove** or press Tab to focus it, then press Enter or Space.
 
 You can play a read-only playlist. Edits need a connection and a complete song list. Refresh to see changes from other clients, or pull down on iPhone. You can browse during a refresh, but wait for it to finish before adding a song. [What to do if a save is uncertain](troubleshooting.md#playlist-changes).
 
