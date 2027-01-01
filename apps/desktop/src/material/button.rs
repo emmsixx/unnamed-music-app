@@ -442,8 +442,9 @@ impl RenderOnce for Button {
                         lift(&release_out, index, cx)
                     })
             })
-            // It keeps focus when it is turned off, but can't be pressed.
-            .when(off, |el| el.key_context(crate::shortcuts::IDLE))
+            // A busy button still owns keyboard activation. A second Space
+            // during a save must not turn into a play/pause shortcut.
+            .when(self.disabled, |el| el.key_context(crate::shortcuts::IDLE))
             .when_some(self.open, |el, open| el.aria_expanded(open))
             // The popup already says what its button is for.
             .when_some(
