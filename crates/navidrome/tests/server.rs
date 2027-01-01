@@ -387,3 +387,33 @@ async fn a_failed_play_report_is_not_sent_again() {
         .unwrap();
     assert!(nav.report_play("a:b", 1_790_000_000_000).await.is_err());
 }
+
+#[tokio::test]
+async fn favorite_requires_the_requested_song_and_a_valid_star_date() {
+    let server = MockServer::start().await;
+    Mock::given(path("/rest/ping"))
+        .respond_with(response(json!({"status":"ok"})))
+        .mount(&server)
+        .await;
+    let nav = Navidrome::connect(&server.uri(), Credentials::ApiKey("fixture".into()))
+        .await
+        .unwrap();
+    for song in [
+        json!(null),
+        json!(["a:b", false, "Title"]),
+        json!({"id":"other","title":"Title","isDir":false}),
+        json!({"id":"a:b","title":"Title","isDir":true}),
+        json!({"id":"a:b"}),
+        json!({"id":"a:b","title":"Title","isDir":false,"starred":null}),
+        json!({"id":"a:b","title":"Title","isDir":false,"starred":true}),
+        json!({"id":"a:b","title":"Title","isDir":false,"starred":"not a date"}),
+    ] {
+        let _read = Mock::given(path("/rest/getSong"))
+            .and(query_param("id", "a:b"))
+            .respond_with(response(json!({"status":"ok","song":song})))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        assert!(nav.favorite("a:b").await.is_err());
+    }
+}

@@ -3,6 +3,7 @@
 mod artwork;
 mod catalog;
 mod diagnostics;
+mod favorites;
 mod library;
 mod playback;
 mod playlists;
@@ -26,6 +27,7 @@ use worker::{Event, Worker};
 pub use artwork::{Artwork, ArtworkRequest};
 pub use catalog::{CatalogLinks, CatalogRow, DiscoveryRows, RequestTarget};
 pub use diagnostics::{DeviceEvent, DiagnosticEvent, DiagnosticLog};
+pub use favorites::{Favorite, Favorites};
 pub use music_audio::{DOUBLE, HALF, MAX, MIN, NORMAL};
 pub use music_lidarr::{Candidate, Stage};
 pub use music_navidrome::{
@@ -126,6 +128,7 @@ pub struct Snapshot {
     pub album_duration: Option<u64>,
     pub multiple_discs: bool,
     pub playlists: Playlists,
+    pub favorites: Favorites,
     pub discovering: bool,
     pub discovery_error: Option<String>,
     pub discovery_query: String,
@@ -264,6 +267,10 @@ pub enum Command {
     ClosePlaylist,
     PlayPlaylist(TrackRow),
     EditPlaylist(PlaylistAction),
+    RefreshFavorite { track_revision: u64 },
+    SetFavorite { track_revision: u64, favorite: bool },
+    CheckFavorite(TrackRow),
+    SetRowFavorite { row: TrackRow, favorite: bool },
     Discover { query: String, by_artist: bool },
     RetryDiscovery,
     Request(RequestTarget),

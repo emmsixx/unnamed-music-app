@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::*};
 
 mod artwork;
+mod favorites;
 mod formats;
 mod interruptions;
 mod library;

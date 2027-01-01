@@ -1,6 +1,7 @@
 use crate::{
     Command, DeviceEvent, Journal, Queue, SharedView, Snapshot,
     artwork::{Cover, Covers, SavedCover},
+    favorites::FavoriteTasks,
     library::{Recent, SearchPages},
     playback::{
         PendingSeek, PendingStart, PlaybackEvent, PlaybackSource, PlaybackTiming, Plays, Selection,
@@ -42,6 +43,7 @@ pub(super) enum Notice {
     Playback,
     Output,
     Credentials,
+    Favorite,
     LidarrConnection,
     RequestHistory,
 }
@@ -103,6 +105,7 @@ pub(super) struct Worker {
     pub playlist_read: Option<JoinHandle<()>>,
     pub playlist_write: Option<JoinHandle<()>>,
     pub playlist_epoch: u64,
+    pub favorite_tasks: FavoriteTasks,
     pub lid_generation: u64,
     pub request_tasks: RequestTasks,
     pub foreground: bool,
@@ -184,6 +187,7 @@ impl Worker {
             playlist_read: None,
             playlist_write: None,
             playlist_epoch: 0,
+            favorite_tasks: FavoriteTasks::default(),
             lid_generation: 0,
             request_tasks: RequestTasks::default(),
             foreground: true,
@@ -240,6 +244,7 @@ impl Worker {
     }
 
     pub fn publish(&mut self) {
+        self.follow_favorite();
         self.covers.published();
         // A search or page and an album read can finish in either order.
         // The single-pane view follows the detail until explicitly closed.
@@ -555,6 +560,17 @@ impl Worker {
             Command::ClosePlaylist => self.close_playlist(),
             Command::PlayPlaylist(row) => self.play_playlist(&row),
             Command::EditPlaylist(change) => self.edit_playlist(change),
+            Command::RefreshFavorite { track_revision } => {
+                self.current_favorite(track_revision, None);
+            }
+            Command::SetFavorite {
+                track_revision,
+                favorite,
+            } => {
+                self.current_favorite(track_revision, Some(favorite));
+            }
+            Command::CheckFavorite(row) => self.row_favorite(&row, None),
+            Command::SetRowFavorite { row, favorite } => self.row_favorite(&row, Some(favorite)),
             Command::Discover { query, by_artist } => self.discover(query, by_artist),
             Command::RetryDiscovery => self.retry_discovery(),
             Command::Request(target) => self.request(target),
@@ -668,6 +684,7 @@ impl Worker {
         self.search_pages = SearchPages::default();
         self.import_refresh_pending = false;
         self.request_tasks = RequestTasks::default();
+        self.favorite_tasks = FavoriteTasks::default();
         self.queue = Queue::default();
         self.replacement = None;
         self.snapshot = Snapshot {
