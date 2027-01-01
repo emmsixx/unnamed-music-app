@@ -146,9 +146,9 @@ impl Worker {
                     let message = if this.snapshot.now_playing().is_none_or(|t| t.id != track.id) {
                         "Couldn’t confirm a favorite change. Check the heart when you return to that song."
                     } else if result.is_err() {
-                        "Couldn’t confirm the change. Refresh the song’s favorite status."
+                        "Couldn’t confirm a favorite change. If that song shows a refresh arrow, use it to check."
                     } else {
-                        "Navidrome still shows the previous favorite status. Check again later."
+                        "Navidrome still shows that song’s previous favorite status. Try again later."
                     };
                     this.report(notice, message);
                 } else if result.is_ok() {
