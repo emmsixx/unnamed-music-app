@@ -95,6 +95,6 @@ In GitHub Actions, build `8.1` is the first attempt at run 8. A rerun becomes `8
 
 ### Prepare a release
 
-Bump the workspace minor version for features and the patch version for fixes. Update `Cargo.lock` in the same change. Keep the IPA unsigned for Feather and avoid dependencies on a specific signing team, bundle ID or restricted entitlements.
+Bump the workspace patch version for fixes (`0.5.0` → `0.5.1`) and the minor version for a batch of features (`0.5.1` → `0.6.0`). Update `Cargo.lock` in the same change. This applies during alpha testing too. A tag such as `v0.5.1-alpha.1` goes on a commit with app version `0.5.1`.
 
-Verify the commit, build number and artifact hashes. Review the [device checks](testing.md#before-a-release). Include `SHA256SUMS.txt` and the applicable [third-party notices](../THIRD_PARTY.md) with the downloads. Link to the exact source commit in the release notes.
+Keep the IPA unsigned for Feather and avoid dependencies on a specific signing team, bundle ID or restricted entitlements. Verify the commit, build number and artifact hashes. Review the [device checks](testing.md#before-a-release). Include `SHA256SUMS.txt` and the applicable [third-party notices](../THIRD_PARTY.md) with the downloads. Link to the exact source commit in the release notes.

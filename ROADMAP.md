@@ -2,9 +2,10 @@
 
 We track the backlog in [GitHub issues](https://github.com/emmsixx/unnamed-music-app/issues). There are no release dates here, and opening an issue doesn't commit us to building it.
 
-## 0.4.0 release testing
+## 0.5.0 release testing
 
-The [0.4.0 milestone](https://github.com/emmsixx/unnamed-music-app/milestone/1) includes the sleep timer, queue replacement confirmation and volume leveling on both platforms. Desktop adds keyboard shortcuts, an option to keep the computer awake, media keys and system playback controls.
+- [Song favorites](https://github.com/emmsixx/unnamed-music-app/issues/44) on desktop and iPhone. Check that the heart matches Navidrome and that changing a favorite leaves playback and the queue alone.
+- [Desktop menus](https://github.com/emmsixx/unnamed-music-app/issues/45). Try right-click and Shift + F10 on songs, albums, playlists, queue entries and Now Playing. If a song appears twice, check that the action targets the selected copy.
 
 ## Later
 
