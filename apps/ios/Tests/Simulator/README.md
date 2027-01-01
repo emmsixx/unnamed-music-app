@@ -16,6 +16,8 @@ Use `testFastSwipes` for quick releases over the text and artwork. In `testShort
 
 Use `testPlayerHeadingSizes` to compare a two-line title and artist with a one-line pair. The seek bar, Next and speed controls should stay within one point of their starting positions.
 
+In `testFavoriteSong`, check that the retry arrow beside the title becomes a filled heart. Removing the song from favorites should leave an outline. Add it again and check that the next song shows its own status.
+
 Use `testMiniPlayerRateAndMissingArtwork` to compare a long artist at 1.10× and normal speed. The artist should truncate before the speed, and the title and transport should keep the same space. Check that the disc placeholder on Nights gives way to the correct cover on Radio.
 
 Use `testQueueBoundary` to check Next on the last song, then swipe back one song and try Next again. In `testBufferingNotice`, the player should keep the new song and artist above the seek bar while a delayed status appears between the time labels. The Rust test `cargo test --locked -p music-core buffering_notice` checks the actual delay.

@@ -27,7 +27,7 @@ On desktop, right-click a song in search results, an album, a playlist or the qu
 
 ### Favorite a song
 
-On desktop, click the heart beside the current song to add it to your Navidrome favorites. A filled heart means it’s already a favorite. Click it again to remove it. You can do this while paused or playing. Every copy of that song shares the same status, and the queue stays in order.
+Use the heart beside the song title to add the song to your Navidrome favorites. On iPhone, tap the artwork or title to open **Now Playing** first. A filled heart means the song is already a favorite. Choose it again to remove the song from favorites. This works while paused or playing. Every copy of the song shares the same status, and the queue stays in order.
 
 If you see a refresh arrow in place of the heart, [check the song’s favorite status](troubleshooting.md#song-favorites).
 

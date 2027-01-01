@@ -21,7 +21,7 @@ See [how streaming works](#how-streaming-works) for buffer sizes, timeouts and f
 
 ## Song favorites
 
-If Navidrome can’t confirm a song’s favorite status, the desktop player shows a refresh arrow in place of the heart. Check your connection and choose **Refresh favorite status**. This only reads the song. If the heart still shows the old state, click it to try the change again. The app never queues a favorite change for later.
+If Navidrome can’t confirm a song’s favorite status, the player shows a refresh arrow in place of the heart. On iPhone, open **Now Playing** to find it. Check your connection and choose **Refresh favorite status**. This only reads the song. If the heart still shows the old state, choose it to try the change again. The app never queues a favorite change for later.
 
 ## Playlist changes
 

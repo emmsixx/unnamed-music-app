@@ -405,6 +405,30 @@ final class NativeMusicChecks: XCTestCase {
         ready(app.navigationBars["Queue"])
         shot("queue")
     }
+
+    func testFavoriteSong() {
+        launch("-FavoriteUnavailable")
+        tap(button("Signal"))
+        let heart = app.buttons["nowPlaying.favorite"]
+        hittable(heart)
+        XCTAssertEqual(heart.label, "Refresh favorite status")
+        XCTAssertGreaterThanOrEqual(heart.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(heart.frame.height, 44)
+        shot("favorite-unavailable")
+        heart.tap()
+        XCTAssertTrue(heart.wait(for: \.label, toEqual: "Remove from favorites", timeout: 7))
+        XCTAssertTrue(heart.isSelected)
+        shot("favorite-on")
+        heart.tap()
+        XCTAssertTrue(heart.wait(for: \.label, toEqual: "Add to favorites", timeout: 7))
+        XCTAssertFalse(heart.isSelected)
+        shot("favorite-off")
+        heart.tap()
+        XCTAssertTrue(heart.wait(for: \.isSelected, toEqual: true, timeout: 7))
+        tap(app.buttons["nowPlaying.next"])
+        XCTAssertTrue(heart.wait(for: \.label, toEqual: "Add to favorites", timeout: 7))
+    }
+
     func testSleepTimer() {
         launch()
         tap(button("Signal"))

@@ -187,6 +187,18 @@ extension PlaybackChecks {
         withExtendedLifetime(requests) {}
         precondition(view.tracks.at(index: 5)?.cover == nil)
         precondition(visible.at(index: 134)?.cover == nil)
+        let playing = SystemPlayback(view)
+        let revision = view.trackRevision
+        await waitFor { $0.favorite == .unavailable }
+        session.send(action: .refreshFavorite(trackRevision: revision))
+        await waitFor { $0.favorite == .ready(true) }
+        for favorite in [false, true] {
+            session.send(action: .setFavorite(trackRevision: revision, favorite: favorite))
+            await waitFor { $0.favorite == .ready(favorite) }
+            precondition(SystemPlayback(view) == playing && view.trackRevision == revision)
+            precondition(view.queue.count() == 180 && view.current == 179)
+        }
+        try await listen(from: 100, speed: 100, expectedHz: 440)
         let original = view.timelineRevision
         let beforeAdjustment = session.positionMs()
         // Connecting the second service must not restart the track or
@@ -226,7 +238,7 @@ extension PlaybackChecks {
 
         session.send(action: .signOut)
         await waitFor { !$0.connected }
-        precondition(view.nowPlaying == nil && view.queue.count() == 0 && view.durationMs == 0)
+        precondition(view.nowPlaying == nil && view.favorite == nil && view.queue.count() == 0 && view.durationMs == 0)
         let log = session.logSnapshot()
         let events = log.text()
         precondition(events == session.diagnostics())
