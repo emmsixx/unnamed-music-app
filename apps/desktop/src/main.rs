@@ -369,6 +369,7 @@ impl Shell {
             },
             answer(true),
             answer(false),
+            None,
             window,
             cx,
         ));

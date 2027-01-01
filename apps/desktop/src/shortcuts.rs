@@ -10,9 +10,8 @@ use std::time::{Duration, Instant};
 pub(super) const IDLE: &str = "SpaceIdle";
 
 /// X11 never says that a key is held. It repeats the press, either without a
-/// release or right after one. Allow for rendering a newly opened dialog
-/// between the two events before interpreting another press as confirmation.
-const REPEAT: Duration = Duration::from_millis(120);
+/// release or right after one, faster than anyone lets go and presses again.
+const REPEAT: Duration = Duration::from_millis(40);
 /// Longer than the wait before a held key starts to repeat. A release that
 /// went to another window is forgotten after this.
 const HOLD: Duration = Duration::from_secs(1);
@@ -47,6 +46,12 @@ impl Shortcut {
     }
 }
 
+struct Held {
+    stroke: Keystroke,
+    until: Instant,
+    activation: bool,
+}
+
 pub(super) struct Shortcuts {
     x11: bool,
     /// Off until someone is signed in.
@@ -58,7 +63,7 @@ pub(super) struct Shortcuts {
     clicked: bool,
     claimed: Option<Shortcut>,
     /// Another of these from the same key before then is still the same press.
-    held: Option<(Keystroke, Instant)>,
+    held: Option<Held>,
     _keys: Subscription,
 }
 
@@ -101,11 +106,11 @@ impl Shortcuts {
         // synthesizes. Don't let the repeats activate the new focus, even
         // if it is a dialog or the playlist name field.
         let now = cx.background_executor().now();
-        if let Some((held, until)) = &mut self.held
-            && held == stroke
-            && now < *until
+        if let Some(held) = &mut self.held
+            && held.stroke == *stroke
+            && now < held.until
         {
-            *until = now + HOLD;
+            held.until = now + HOLD;
             cx.stop_propagation();
             return;
         }
@@ -129,10 +134,19 @@ impl Shortcuts {
             return;
         }
         let shortcut = Shortcut::of(stroke, stroke.modifiers.secondary(cx));
+        let for_control = focused.as_ref().is_some_and(|focus| {
+            !self.clicked
+                && *focus != self.home
+                && !event.context_stack.iter().any(|c| c.contains(IDLE))
+        });
         if menu && matches!(key, "escape" | "tab")
             || self.x11 && (key == "enter" || shortcut.is_some_and(|s| !s.repeats()))
         {
-            self.held = Some((stroke.clone(), now + HOLD));
+            self.held = Some(Held {
+                stroke: stroke.clone(),
+                until: now + HOLD,
+                activation: key == "enter" || key == "space" && (menu || for_control),
+            });
         }
         if menu {
             return;
@@ -140,11 +154,6 @@ impl Shortcuts {
         let Some(shortcut) = shortcut else {
             return;
         };
-        let for_control = focused.as_ref().is_some_and(|focus| {
-            !self.clicked
-                && *focus != self.home
-                && !event.context_stack.iter().any(|c| c.contains(IDLE))
-        });
         if shortcut == Shortcut::PlayPause && for_control {
             return;
         }
@@ -173,6 +182,47 @@ impl Shortcuts {
         }
     }
 
+    fn released(&mut self, event: &KeyUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self
+            .held
+            .as_mut()
+            .filter(|h| h.stroke.key == event.keystroke.key)
+        else {
+            return;
+        };
+        let now = cx.background_executor().now();
+        if !self.x11 {
+            self.held = None;
+        } else if !held.activation {
+            held.until = now + REPEAT;
+        } else {
+            // GPUI can redraw the whole window between an X11 release and
+            // its paired repeat. Let the new focus paint before starting
+            // the repeat interval. A newer event supersedes this release.
+            let release = now + HOLD;
+            held.until = release;
+            cx.on_next_frame(window, move |_, window, cx| {
+                cx.on_next_frame(window, move |this, _, cx| {
+                    if let Some(held) = &mut this.held
+                        && held.until == release
+                    {
+                        held.until = cx.background_executor().now() + REPEAT;
+                    }
+                });
+            });
+        }
+    }
+
+    /// The dialog layer is a sibling of the content. If a button opened
+    /// one, the final release goes to its focused Cancel or Confirm button.
+    pub(super) fn dialog_release(event: &KeyUpEvent, window: &mut Window, cx: &mut App) {
+        let root = gpui_component::Root::read(window, cx);
+        if let Ok(app) = root.view().clone().downcast::<super::MusicWindow>() {
+            let keys = app.read(cx).0.read(cx).shortcuts.clone();
+            keys.update(cx, |this, cx| this.released(event, window, cx));
+        }
+    }
+
     /// Goes around everything the shortcuts work in. Dialogs stay outside.
     pub fn listen(this: &Entity<Self>, content: Div, cx: &App) -> Div {
         let (down, up, pointer) = (this.clone(), this.clone(), this.clone());
@@ -181,15 +231,8 @@ impl Shortcuts {
             .capture_key_down(move |event, window, cx| {
                 down.update(cx, |this, cx| this.key_down(event, window, cx));
             })
-            .capture_key_up(move |event, _, cx| {
-                let now = cx.background_executor().now();
-                up.update(cx, |this, _| {
-                    if let Some((held, until)) = &mut this.held
-                        && held.key == event.keystroke.key
-                    {
-                        *until = if this.x11 { now + REPEAT } else { now };
-                    }
-                });
+            .capture_key_up(move |event, window, cx| {
+                up.update(cx, |this, cx| this.released(event, window, cx));
             })
             // A popup hides presses from the elements below it, but not from
             // the window.

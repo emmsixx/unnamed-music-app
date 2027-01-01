@@ -69,7 +69,7 @@ Playlists live on Navidrome. When you play one, the queue takes a copy of its so
 
 1. Open **Playlists** to browse by name or choose **New playlist**. On iPhone you can also tap **+**.
 2. Choose **Add to playlist** beside a song. On iPhone tap **…** or touch and hold the song.
-3. To remove a song, choose **Remove from playlist** and check the position before confirming. If a song appears twice, only that occurrence is removed.
+3. To remove a song, choose **Remove from playlist** and check the position before confirming. If a song appears twice, only that occurrence is removed. On Linux with X11, click **Remove** or press Tab to focus it, then press Enter or Space.
 
 You can play a read-only playlist. Edits need a connection and a complete song list. Refresh to see changes from other clients, or pull down on iPhone. You can browse during a refresh, but wait for it to finish before adding a song. [What to do if a save is uncertain](troubleshooting.md#playlist-changes).
 

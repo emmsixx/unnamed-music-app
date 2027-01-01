@@ -230,8 +230,15 @@ impl Shell {
                 self.navigation.back.focus(window, cx);
             } else if menu.items.is_empty() {
                 window.blur(cx);
-            } else if window.last_input_was_keyboard() && menu.viewport != window.viewport_size() {
-                // Resizing can recycle the original focus handle offscreen.
+            } else if window.last_input_was_keyboard()
+                && (menu.viewport != window.viewport_size()
+                    || !menu
+                        .previous
+                        .as_ref()
+                        .is_some_and(|f| f.is_rendered(window)))
+            {
+                // A row margin has no focus handle. Resizing or following
+                // the queue can also recycle the original handle offscreen.
                 match &menu.target {
                     Target::Track(source, _, index) => {
                         self.focus_row(keyboard::Collection::Tracks(*source), *index, window, cx);

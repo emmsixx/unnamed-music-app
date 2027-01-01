@@ -402,7 +402,10 @@ impl Shell {
         let client = self.client.clone();
         let id = info.id.clone();
         let visible = lists.tracks.clone();
-        confirm(
+        // X11 can turn one held Enter into several presses across a slow
+        // redraw. A repeat alone must never authorize a server write.
+        let remove = (cx.compositor_name() == "X11").then(|| cx.focus_handle().tab_stop(true));
+        ask(
             Confirm {
                 title: title.into(),
                 detail: detail.into(),
@@ -416,6 +419,8 @@ impl Shell {
                     visible: visible.clone(),
                 }))
             },
+            |_, _| (),
+            remove,
             window,
             cx,
         );

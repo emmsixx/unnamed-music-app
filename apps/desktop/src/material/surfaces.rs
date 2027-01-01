@@ -365,20 +365,23 @@ pub fn confirm(
     window: &mut Window,
     cx: &mut App,
 ) {
-    ask(text, accept, |_, _| (), window, cx);
+    ask(text, accept, |_, _| (), None, window, cx);
 }
 
-/// Like `confirm`, for a question that also needs to hear a no.
+/// Like `confirm`, with a decline callback. Pass a focus handle when
+/// confirmation requires selecting the action button explicitly.
 pub fn ask(
     text: Confirm,
     accept: impl Fn(&mut Window, &mut App) + 'static,
     decline: impl Fn(&mut Window, &mut App) + 'static,
+    require_focus: Option<FocusHandle>,
     window: &mut Window,
     cx: &mut App,
 ) -> DialogId {
     let (accept, decline) = (Rc::new(accept), Rc::new(decline));
     window.open_alert_dialog(cx, move |dialog, _, cx| {
         let (accept, decline) = (accept.clone(), decline.clone());
+        let focus = require_focus.clone();
         let s = cx.scheme();
         // The host only names itself from a title in its own type style.
         let body = col()
@@ -394,6 +397,7 @@ pub fn ask(
             )
             .child(supporting(text.detail.clone(), cx));
         let buttons = row()
+            .capture_key_up(crate::shortcuts::Shortcuts::dialog_release)
             .w_full()
             .justify_end()
             .gap_2()
@@ -405,12 +409,12 @@ pub fn ask(
                 ),
             )
             .child(
-                Button::new("dialog-accept", Emphasis::Plain, text.action).on_click(
-                    |_, window, cx| {
+                Button::new("dialog-accept", Emphasis::Plain, text.action)
+                    .when_some(focus.as_ref(), |button, handle| button.track_focus(handle))
+                    .on_click(|_, window, cx| {
                         let action = gpui_base::actions::Confirm { secondary: false };
                         window.dispatch_action(Box::new(action), cx)
-                    },
-                ),
+                    }),
             );
         dialog
             .child(body)
@@ -419,6 +423,12 @@ pub fn ask(
             .width(px(400.))
             .entrance(DialogEntrance::FadeSlide)
             .on_ok(move |_, window, cx| {
+                if focus
+                    .as_ref()
+                    .is_some_and(|handle| !handle.is_focused(window))
+                {
+                    return false;
+                }
                 accept(window, cx);
                 true
             })
