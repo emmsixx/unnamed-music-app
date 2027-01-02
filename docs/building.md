@@ -98,3 +98,9 @@ In GitHub Actions, build `8.1` is the first attempt at run 8. A rerun becomes `8
 Bump the workspace patch version for fixes (`0.5.0` → `0.5.1`) and the minor version for a batch of features (`0.5.1` → `0.6.0`). Update `Cargo.lock` in the same change. This applies during alpha testing too. A tag such as `v0.5.1-alpha.1` goes on a commit with app version `0.5.1`.
 
 Keep the IPA unsigned for Feather and avoid dependencies on a specific signing team, bundle ID or restricted entitlements. Verify the commit, build number and artifact hashes. Review the [device checks](testing.md#before-a-release). Include `SHA256SUMS.txt` and the applicable [third-party notices](../THIRD_PARTY.md) with the downloads. Link to the exact source commit in the release notes.
+
+### Refresh the Feather source
+
+Attach the unsigned IPA before publishing the GitHub release. Publication triggers [Refresh Feather source](../.github/workflows/refresh-feather.yml), which asks [M6’s IPA source](https://github.com/emmsixx/ipa-source/actions/workflows/update.yml) to check for updates. **Unnamed Music (Preview)** lists prereleases only. If you add the IPA later, run **Refresh Feather source** manually or wait for the scheduled check every 30 minutes.
+
+The workflow runs only in `emmsixx/unnamed-music-app`. To renew its `IPA_SOURCE_DISPATCH_TOKEN` Actions secret, use a fine-grained GitHub token limited to `emmsixx/ipa-source` with **Actions** set to **Read and write**.
